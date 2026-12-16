@@ -15,7 +15,7 @@
 
 打开浏览器即可逛唱片架、搜索网易云专辑并播放真实音频，无需安装 Node 或本地服务。根地址 <https://plantegg233.github.io/> 会自动跳转到这里。
 
-> 在线版由公共 CORS 中继与公共音源解析服务支撑，搜索可能需要十几秒，音源可用性也取决于第三方服务；需要登录、会员音源与更稳定的检索时，请使用本地服务。
+> 在线版由公共 CORS 中继与公共音源解析服务支撑，搜索可能需要十几秒，音源可用性也取决于第三方服务。右上角 `Sign in` 已支持网易云扫码登录：登录由 Netlify 上的无状态后端完成，会话以加密令牌保存在当前浏览器，不需要运行本地服务。需要更稳定的检索与完全本机的会话时，仍推荐使用本地服务。
 
 ## 这是什么
 
@@ -27,7 +27,7 @@ Echos 不是一张普通的音乐播放器列表。它把「挑一张唱片、�
 - **播放（Playing）**：CD 从托盘真实飞到唱机、落盘、再开始播放；播放中也能开合盒盖。曲目列表、进度条、上一首 / 下一首、音量控制、完整专辑介绍阅读器都在右侧。
 - **声音**：每次拖动、落盘、开盖、按键都有细腻的拟真音效（自动切歌不出声）。
 - **日 / 夜**：暖纸白与近黑铜橙两套气质，切换有过渡并会记忆。
-- **在线 / 离线**：默认 3 张专辑可完全离线浏览；联网后可搜索网易云专辑、添加到自己的唱片架并播放真实音频。
+- **在线 / 离线**：默认 3 张专辑可完全离线浏览；联网后可搜索网易云专辑、添加到自己的唱片架并播放真实音频；在线版也支持网易云扫码登录。
 
 | 打开盒子 | 播放中 |
 | --- | --- |
@@ -41,7 +41,7 @@ Echos 不是一张普通的音乐播放器列表。它把「挑一张唱片、�
 
 ### 1. 在线版（推荐分享给别人）
 
-直接打开 **<https://plantegg233.github.io/echos/>**。站点发布的是下面单文件版的静态页面：界面、字体子集、3 张封面和在线网络层都在同一个 HTML 里，不需要 Node，也不需要同目录的其他文件。
+直接打开 **<https://plantegg233.github.io/echos/>**。站点发布的是下面单文件版的静态页面：界面、字体子集、3 张封面、在线网络层和托管登录配置都在同一个 HTML 里，不需要 Node，也不需要同目录的其他文件。右上角 `Sign in` 可扫码登录网易云（登录后端：`https://echos-netease-api.netlify.app/api`）。
 
 ### 2. 单文件版（离线 / 自行托管）
 
@@ -49,7 +49,7 @@ Echos 不是一张普通的音乐播放器列表。它把「挑一张唱片、�
 
 - 无论通过 `file://`、聊天 / 网盘的 HTTP 预览，还是静态网站托管打开，它都会先探测本机服务（`127.0.0.1:4173`）；探测不到就自动切到在线模式。
 - 联网时可以直接搜索 / 添加网易云专辑并播放真实音频；离线时仍可浏览、检视和拖放 CD。
-- 在线模式不支持网易云扫码登录和 VIP / 无损音源；需要登录、会员音源与更稳定的搜索时，请用本地服务。
+- 在线模式支持网易云扫码登录：单文件会通过 `meta[name="echos-online-api"]` 找到托管后端 `https://echos-netease-api.netlify.app/api`；后端只返回加密会话令牌，浏览器把它存进 `localStorage["echos.v2.netease.auth"]`，明文 Cookie 不落在页面里。登录后可先请求官方音源，不可用时自动回退公共解析源。VIP / 无损是否可用取决于账号与上游返回；搜索仍依赖公共中继，需要更稳定检索与完全本机会话时请用本地服务。
 
 ### 3. 本地服务（完整功能）
 
@@ -72,7 +72,7 @@ PORT=4180 node server.mjs
 
 ### 4. 直接打开源码版
 
-也可以直接打开 `index.html`：无需 Node 即可看到唱片架、开盒检视与 3 张示例专辑；联网且没有本机服务时，搜索与播放会自动切到在线模式。但完整的登录、会员音源与更稳定的检索仍推荐使用本地服务。
+也可以直接打开 `index.html`：无需 Node 即可看到唱片架、开盒检视与 3 张示例专辑；联网且没有本机服务时，搜索、播放与网易云扫码登录会自动切到在线模式（登录走托管后端）。但更稳定的检索、会员音源与完全本机的会话仍推荐使用本地服务。
 
 ## 快速上手
 
@@ -100,6 +100,7 @@ PORT=4180 node server.mjs
 - 项目**不包含任何音频文件**；v9 起也移除了所有内置试听音频。
 - 默认专辑的元数据与封面来自网易云音乐公开数据，版权归原权利人所有。
 - 播放地址来自网易云音乐官方接口（登录后）或第三方公共解析源（GD Studio / Meting），并不保证长期可用；在线模式依赖公共 CORS 中继，可能限流或失效。
+- 在线登录由无状态后端完成：明文 Cookie 被加密成令牌并由当前浏览器保存，后端不落盘、不保存账号数据库；不要把浏览器令牌、`.cache/netease/session.json` 或 `ECHOS_SESSION_SECRET` 分享、提交或公开分发。
 - 本项目仅用于个人聆听、学习与界面实验，请勿将解析地址、账号会话或本应用用于商业分发；请遵守网易云音乐的用户协议与版权规则。
 
 ## 技术栈
@@ -107,7 +108,8 @@ PORT=4180 node server.mjs
 - 原生 HTML / CSS / JavaScript，无前端框架、无构建步骤、无运行时依赖。
 - 3D 全部由 CSS `transform-style: preserve-3d`、透视与手写姿态数学完成；飞行 / 变形使用 FLIP 与 Web Animations API。
 - 服务端为单文件 Node.js `server.mjs`（零依赖，使用内置 `http` / `https` / `fs`），负责静态托管、网易云 API 代理、二维码登录会话、音频地址解析与缓存。
-- 单文件由 `node tools/build-standalone.mjs` 生成：把脚本、样式、封面、字体子集与在线网络层内联为一个 HTML。
+- 在线登录后端为 `serverless/netease-api.mjs`（Web Fetch handler，零依赖），通过 `netlify/functions/api.mjs` 部署到 Netlify Functions；无状态、AES-GCM 封装会话，浏览器只保存不透明令牌。
+- 单文件由 `node tools/build-standalone.mjs` 生成：把脚本、样式、封面、字体子集、在线网络层与托管登录配置内联为一个 HTML。
 
 ## 仓库结构
 
@@ -118,6 +120,11 @@ PORT=4180 node server.mjs
 ├─ app.js / core.js / extras.js / sound.js / palette.js
 ├─ styles.css / extras.css
 ├─ server.mjs                # 本地服务（Node 20+，零依赖）
+├─ serverless/               # 无状态在线登录后端（netease-api.mjs / dev-server.mjs / vendor）
+├─ netlify.toml              # Netlify Functions 与静态落地页配置
+├─ netlify/
+│  ├─ functions/api.mjs      # Netlify Functions 入口
+│  └─ site/index.html        # 后端落地页
 ├─ start.bat                 # Windows 一键启动
 ├─ assets/                   # 封面、字体、纹理
 ├─ data/                     # 默认专辑（3 张）
@@ -132,7 +139,8 @@ PORT=4180 node server.mjs
 - 修改源文件后重新生成单文件：`node tools/build-standalone.mjs`
 - 构建会校验无外链资源、内嵌数量与脚本闭合，并把 `<meta name="echos-standalone">` 写入单文件。
 - 在线版 <https://plantegg233.github.io/echos/> 由 `gh-pages` 分支发布（`Echos-standalone.html` 作为 `index.html`）；重新构建单文件后需要同步更新该分支。
-- 详细架构、本地 API、验证记录、已知限制与 v4–v10 更新日志见 [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md)。
+- 在线登录后端源码在 `serverless/`，线上实例为 `https://echos-netease-api.netlify.app/api`。部署时用 Netlify Build API 上传包含 `serverless/`、`netlify/`、`netlify.toml` 的 zip，并设置 `ECHOS_SESSION_SECRET`（≥32 字符，仅存 Netlify 环境变量）；不要为 `/api/*` 再添加 redirect，函数已用 `config.path` 暴露路由。
+- 详细架构、本地 API、在线登录流程、验证记录、已知限制与 v4–v11 更新日志见 [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md)。
 
 ## 作者
 

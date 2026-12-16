@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Echos — 一间安静的唱片收藏室。从网易云音乐搜索专辑，抽出一张 CD 盒旋转检阅，把唱片放进唱机聆听。">
   <meta name="theme-color" content="#f2ede3">
+  <!-- Public serverless login backend (empty = online login unavailable). Update before publishing. -->
+  <meta name="echos-online-api" content="https://echos-netease-api.netlify.app/api">
   <title>Echos</title>
   <script>
     /* Paint the persisted / preferred theme before first paint. */
@@ -376,7 +378,7 @@
       <div class="login-copy">
         <p class="login-kicker">NETEASE CLOUD MUSIC · 网易云音乐</p>
         <h2 class="login-title" id="loginTitle">Sign in to hear<br><em>the whole record.</em></h2>
-        <p class="login-desc">扫码登录后，可播放更高音质与会员完整曲目。登录状态只保存在本机服务端。</p>
+        <p class="login-desc">扫码登录后，可播放更高音质与会员完整曲目。登录状态仅保存在你的浏览器或本机服务端中。</p>
         <div class="login-user" id="loginUser" hidden>
           <span class="login-avatar" id="loginAvatar" aria-hidden="true"></span>
           <div class="login-user-copy">

@@ -18,6 +18,14 @@
   const REMOTE_CAPABLE = IS_FILE || IS_STANDALONE;
   const LOCAL_API_BASE = 'http://127.0.0.1:4173';
   const API_BASE = REMOTE_CAPABLE ? LOCAL_API_BASE : '';
+  /* Optional serverless login backend (Netlify Functions / equivalent). When it is
+     present, online mode can do NetEase QR login without a local Echos server.
+     The backend is stateless; the encrypted session token stays in this browser. */
+  const ONLINE_API_BASE = (function () {
+    var meta = document.querySelector && document.querySelector('meta[name="echos-online-api"]');
+    return meta ? String(meta.getAttribute('content') || '').trim().replace(/\/+$/, '') : '';
+  })();
+  const ONLINE_NETEASE_AUTH_KEY = STORAGE_KEY + '.netease.auth';
   const DEFAULT_TITLE = 'Echos';
   const SORTS = ['curated', 'recent', 'year', 'title', 'artist'];
   const SORT_LABELS = { curated: 'Curated', recent: 'Recent', year: 'Year', title: 'Title', artist: 'Artist' };
@@ -1105,6 +1113,106 @@
     throw finalErr;
   }
 
+  /* ---- optional serverless login backend (online / standalone mode) ---- */
+  function onlineReadAuth() {
+    try {
+      const raw = localStorage.getItem(ONLINE_NETEASE_AUTH_KEY);
+      if (!raw) return null;
+      const saved = JSON.parse(raw);
+      if (!saved || typeof saved.token !== 'string' || !saved.token) return null;
+      return saved;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function onlineSaveAuth(token, profile) {
+    try {
+      localStorage.setItem(ONLINE_NETEASE_AUTH_KEY, JSON.stringify({
+        token: String(token),
+        profile: profile || null,
+        savedAt: Date.now()
+      }));
+    } catch (err) { /* storage can be unavailable in private mode */ }
+  }
+
+  function onlineClearAuth() {
+    try { localStorage.removeItem(ONLINE_NETEASE_AUTH_KEY); } catch (err) { /* ignore */ }
+  }
+
+  function onlineApiJson(path, opts) {
+    opts = opts || {};
+    if (!ONLINE_API_BASE) return Promise.reject(netRemoteError('在线登录服务还没有配置，请稍后再试。'));
+    return new Promise(function (resolve, reject) {
+      const ctrl = new AbortController();
+      const outer = opts.signal || null;
+      let timedOut = false;
+      const timer = window.setTimeout(function () {
+        timedOut = true;
+        try { ctrl.abort(); } catch (err) { /* already aborted */ }
+      }, opts.timeout || 12000);
+      function cleanup() {
+        window.clearTimeout(timer);
+        if (outer) outer.removeEventListener('abort', onOuterAbort);
+      }
+      function onOuterAbort() {
+        try { ctrl.abort(); } catch (err) { /* already aborted */ }
+      }
+      if (outer) {
+        if (outer.aborted) {
+          cleanup();
+          const e = new Error('Request cancelled');
+          e.cancelled = true;
+          reject(e);
+          return;
+        }
+        outer.addEventListener('abort', onOuterAbort, { once: true });
+      }
+      const headers = { Accept: 'application/json' };
+      if (opts.auth) {
+        const saved = onlineReadAuth();
+        if (saved && saved.token) headers.Authorization = 'Bearer ' + saved.token;
+      }
+      fetch(ONLINE_API_BASE + path, {
+        method: opts.method || 'GET',
+        cache: 'no-store',
+        headers: headers,
+        signal: ctrl.signal
+      }).then(function (res) {
+        return res.text().then(function (text) {
+          let data = null;
+          if (text) {
+            try { data = JSON.parse(text); } catch (err) { data = null; }
+          }
+          if (!res.ok) {
+            const message = data && (data.message || data.error)
+              ? String(data.message || data.error)
+              : '在线登录服务请求失败（' + res.status + '）。';
+            throw netRemoteError(message, { status: res.status, data: data });
+          }
+          if (data == null) throw netRemoteError('在线登录服务返回了空内容，请稍后再试。', { badReply: true });
+          cleanup();
+          resolve(data);
+        });
+      }).catch(function (err) {
+        if (err && err.remote) { cleanup(); reject(err); return; }
+        if (err && err.name === 'AbortError') {
+          cleanup();
+          if (timedOut) {
+            reject(netRemoteError('在线登录服务响应超时，请稍后再试。', { timeout: true }));
+          } else {
+            const e = new Error('Request cancelled');
+            e.cancelled = true;
+            reject(e);
+          }
+          return;
+        }
+        cleanup();
+        reject(netRemoteError('无法连接在线登录服务，请检查网络后重试。', { network: true }));
+      });
+    });
+  }
+
   function remoteApiGet(path, opts) {
     opts = opts || {};
     let url;
@@ -1112,12 +1220,57 @@
     const p = url.pathname;
 
     if (p === '/api/netease/login/status') {
-      return Promise.resolve({ loggedIn: false, profile: null, verified: false, remote: true });
+      const saved = onlineReadAuth();
+      if (!ONLINE_API_BASE || !saved) {
+        return Promise.resolve({ loggedIn: false, profile: null, verified: false, remote: true });
+      }
+      return onlineApiJson('/netease/login/status', { auth: true, timeout: 8000 }).then(function (data) {
+        if (!data || !data.loggedIn) {
+          onlineClearAuth();
+          return { loggedIn: false, profile: null, verified: true, remote: true };
+        }
+        const profile = data.profile || saved.profile || null;
+        if (data.session) onlineSaveAuth(data.session, profile);
+        else if (profile) onlineSaveAuth(saved.token, profile);
+        return { loggedIn: true, profile: profile, verified: !!data.verified, remote: true };
+      }).catch(function (err) {
+        if (err && err.status === 401) {
+          onlineClearAuth();
+          return { loggedIn: false, profile: null, verified: true, remote: true };
+        }
+        if (saved.profile) {
+          return { loggedIn: true, profile: saved.profile, verified: false, remote: true };
+        }
+        return { loggedIn: false, profile: null, verified: false, remote: true };
+      });
     }
-    if (p === '/api/netease/login/qr/key' || p === '/api/netease/login/qr/check') {
-      return Promise.reject(netRemoteError('单文件在线模式不支持网易云登录。公开音源可直接搜索和播放；要登录会员账号，请先运行本机的 start.bat 并使用本机服务。'));
+    if (p === '/api/netease/login/qr/key') {
+      return onlineApiJson('/netease/login/qr/key', { timeout: 15000 }).then(function (data) {
+        if (!data || typeof data.key !== 'string' || !data.key ||
+            typeof data.qrDataUrl !== 'string' || !/^data:image\//i.test(data.qrDataUrl)) {
+          throw netRemoteError('在线登录服务没有返回可用的二维码，请稍后再试。', { badReply: true });
+        }
+        return data;
+      });
+    }
+    if (p === '/api/netease/login/qr/check') {
+      const key = url.searchParams.get('key') || '';
+      if (!key) return Promise.reject(netRemoteError('登录二维码缺少校验参数，请刷新后重试。', { status: 400 }));
+      return onlineApiJson('/netease/login/qr/check?key=' + encodeURIComponent(key), { timeout: 9000 }).then(function (data) {
+        if (data && data.loggedIn) {
+          if (typeof data.session !== 'string' || !data.session) {
+            throw netRemoteError('登录成功但未收到登录凭证，请刷新二维码后再试。', { badReply: true });
+          }
+          onlineSaveAuth(data.session, data.profile || null);
+          const safe = {};
+          Object.keys(data).forEach(function (k) { if (k !== 'session') safe[k] = data[k]; });
+          return safe;
+        }
+        return data;
+      });
     }
     if (p === '/api/netease/logout') {
+      onlineClearAuth();
       return Promise.resolve({ loggedIn: false, remote: true });
     }
     if (p === '/api/netease/search') {
@@ -1151,7 +1304,27 @@
     if (p === '/api/netease/audio-url') {
       const id = url.searchParams.get('id') || '';
       const skip = (url.searchParams.get('skip') || '').split(',').filter(Boolean);
-      return netRemoteAudio(id, skip, opts);
+      const saved = onlineReadAuth();
+      if (!ONLINE_API_BASE || !saved || skip.indexOf('official') >= 0) return netRemoteAudio(id, skip, opts);
+      function fallback(trial) {
+        return netRemoteAudio(id, skip.concat(['official']), opts).catch(function (err) {
+          if (err && err.cancelled) throw err;
+          if (trial && trial.url) return trial;
+          throw err;
+        });
+      }
+      return onlineApiJson('/netease/audio-url?id=' + encodeURIComponent(id), {
+        auth: true,
+        signal: opts.signal,
+        timeout: Math.min(opts.timeout || 12000, 12000)
+      }).then(function (data) {
+        if (data && data.url && !data.trial) return data;
+        return fallback(data && data.url ? data : null);
+      }).catch(function (err) {
+        if (err && err.status === 401) onlineClearAuth();
+        if (err && err.cancelled) throw err;
+        return fallback(null);
+      });
     }
     if (p === '/api/netease/cover') {
       return Promise.reject(netRemoteError('单文件在线模式不使用本地封面代理。'));

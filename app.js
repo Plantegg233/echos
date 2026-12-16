@@ -5235,6 +5235,7 @@
     }
     if (seq !== loginSeq || !loginOpen) return;
     if (!data) { pollLoginTimer = window.setTimeout(function () { pollLoginQR(seq); }, 2000); return; }
+    if (typeof data.pending === 'string' && data.pending) loginKey = data.pending;
     if (data.loggedIn === true) {
       stopLoginPoll();
       account = { loggedIn: true, user: data.profile || null };
