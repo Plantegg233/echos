@@ -3,11 +3,19 @@
 **把唱片架当作一种界面。**  
 一个可以拿起来、翻开、旋转的私人聆听档案 —— 盒式 CD、三维唱机、唱片架与封面墙，以及从网易云音乐检索来的专辑与真实音源。
 
-中文 · [English](./README.en.md) · [开发文档](./docs/DEVELOPMENT.md) · [GitHub](https://github.com/Plantegg233/echos)
+中文 · [English](./README.en.md) · [在线体验](https://plantegg233.github.io/echos/) · [开发文档](./docs/DEVELOPMENT.md) · [GitHub](https://github.com/Plantegg233/echos)
 
 ![Echos 唱片架](docs/images/shelf.jpg)
 
 > 截图展示了加入更多专辑后的界面；默认示例库包含 3 张专辑：陶喆《I'm OK》、Michael Jackson《Bad》、Justin Bieber《SWAG II》。你可以在线搜索并添加更多。
+
+## 在线体验
+
+**<https://plantegg233.github.io/echos/>**
+
+打开浏览器即可逛唱片架、搜索网易云专辑并播放真实音频，无需安装 Node 或本地服务。根地址 <https://plantegg233.github.io/> 会自动跳转到这里。
+
+> 在线版由公共 CORS 中继与公共音源解析服务支撑，搜索可能需要十几秒，音源可用性也取决于第三方服务；需要登录、会员音源与更稳定的检索时，请使用本地服务。
 
 ## 这是什么
 
@@ -29,9 +37,13 @@ Echos 不是一张普通的音乐播放器列表。它把「挑一张唱片、�
 | --- | --- |
 | ![Wall 封面墙](docs/images/wall.jpg) | ![夜间模式](docs/images/night.jpg) |
 
-## 三种打开方式
+## 四种打开方式
 
-### 1. 单文件版（推荐分享给别人）
+### 1. 在线版（推荐分享给别人）
+
+直接打开 **<https://plantegg233.github.io/echos/>**。站点发布的是下面单文件版的静态页面：界面、字体子集、3 张封面和在线网络层都在同一个 HTML 里，不需要 Node，也不需要同目录的其他文件。
+
+### 2. 单文件版（离线 / 自行托管）
 
 下载 [`Echos-standalone.html`](./Echos-standalone.html)，双击打开即可。所有界面、字体子集、3 张封面和在线网络层都在一个文件里，**不需要 Node，也不需要同目录的其他文件**。
 
@@ -39,7 +51,7 @@ Echos 不是一张普通的音乐播放器列表。它把「挑一张唱片、�
 - 联网时可以直接搜索 / 添加网易云专辑并播放真实音频；离线时仍可浏览、检视和拖放 CD。
 - 在线模式不支持网易云扫码登录和 VIP / 无损音源；需要登录、会员音源与更稳定的搜索时，请用本地服务。
 
-### 2. 本地服务（完整功能）
+### 3. 本地服务（完整功能）
 
 需要 [Node.js 20+](https://nodejs.org/)。在项目目录中：
 
@@ -58,7 +70,7 @@ PORT=4180 node server.mjs
 
 本地服务提供更稳定的搜索 / 专辑详情、本地封面代理与缓存、网易云扫码登录（右上角账号按钮）和会员完整音源。登录状态只保存在本机 `.cache/netease/session.json`，不会上传到任何第三方。
 
-### 3. 直接打开源码版
+### 4. 直接打开源码版
 
 也可以直接打开 `index.html`：无需 Node 即可看到唱片架、开盒检视与 3 张示例专辑；联网且没有本机服务时，搜索与播放会自动切到在线模式。但完整的登录、会员音源与更稳定的检索仍推荐使用本地服务。
 
@@ -119,6 +131,7 @@ PORT=4180 node server.mjs
 
 - 修改源文件后重新生成单文件：`node tools/build-standalone.mjs`
 - 构建会校验无外链资源、内嵌数量与脚本闭合，并把 `<meta name="echos-standalone">` 写入单文件。
+- 在线版 <https://plantegg233.github.io/echos/> 由 `gh-pages` 分支发布（`Echos-standalone.html` 作为 `index.html`）；重新构建单文件后需要同步更新该分支。
 - 详细架构、本地 API、验证记录、已知限制与 v4–v10 更新日志见 [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md)。
 
 ## 作者

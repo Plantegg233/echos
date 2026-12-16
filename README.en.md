@@ -3,11 +3,19 @@
 **A record shelf you can actually pick up.**  
 A private listening archive made of jewel cases, a 3D turntable, a shelf and a cover wall — with albums and real playback sources discovered through NetEase Cloud Music.
 
-[中文](./README.md) · English · [Development docs](./docs/DEVELOPMENT.md) · [GitHub](https://github.com/Plantegg233/echos)
+[中文](./README.md) · English · [Live site](https://plantegg233.github.io/echos/) · [Development docs](./docs/DEVELOPMENT.md) · [GitHub](https://github.com/Plantegg233/echos)
 
 ![Echos shelf](docs/images/shelf.jpg)
 
 > The screenshot shows a library after adding more albums. The default collection ships with three albums: David Tao — *I'm OK* (1999), Michael Jackson — *Bad* (1987), and Justin Bieber — *SWAG II* (2025). Search online to add more.
+
+## Try it online
+
+**<https://plantegg233.github.io/echos/>**
+
+Open it in a browser to browse the shelf, search NetEase albums and play real audio — no Node.js or local service required. The root address <https://plantegg233.github.io/> redirects here automatically.
+
+> The online build relies on public CORS relays and public audio resolvers, so a search may take a dozen seconds and playback availability depends on those third-party services. For login, member-quality audio and more reliable search, use the local service.
 
 ## What is this
 
@@ -29,9 +37,13 @@ Echos is not another list-style music player. It turns “pick a record, open th
 | --- | --- |
 | ![Wall view](docs/images/wall.jpg) | ![Night mode](docs/images/night.jpg) |
 
-## Three ways to run it
+## Four ways to run it
 
-### 1. Single-file build (best for sharing)
+### 1. Online (best for sharing)
+
+Open **<https://plantegg233.github.io/echos/>** directly. It hosts the single-file build described below: the interface, font subsets, three covers and the online network layer all live in one HTML file, with no Node.js and no sibling files required.
+
+### 2. Single-file build (offline / self-hosting)
 
 Download [`Echos-standalone.html`](./Echos-standalone.html) and double-click it. The interface, font subsets, three covers and the online network layer are all inside this one file — **no Node.js and no other files required**.
 
@@ -39,7 +51,7 @@ Download [`Echos-standalone.html`](./Echos-standalone.html) and double-click it.
 - With internet access you can search and add NetEase albums and play real audio. Offline, you can still browse, inspect and drag CDs.
 - Online mode does not support NetEase QR login or VIP/lossless sources. For login, member audio and more reliable search, use the local service.
 
-### 2. Local service (full feature set)
+### 3. Local service (full feature set)
 
 Requires [Node.js 20+](https://nodejs.org/). In the project folder:
 
@@ -58,7 +70,7 @@ PORT=4180 node server.mjs
 
 The local service adds stable search/album APIs, a local cover proxy and cache, NetEase QR login (top-right account button), and member-quality playback. Login is stored only on this machine at `.cache/netease/session.json`; it is never uploaded anywhere.
 
-### 3. Open the source version directly
+### 4. Open the source version directly
 
 You can also open `index.html` directly: the shelf, case inspection and the three bundled albums work without Node. When online and no local service is available, search and playback fall back to online mode, but login, member sources and more reliable search are best with the local service.
 
@@ -119,6 +131,7 @@ See the [development docs](./docs/DEVELOPMENT.md) for more shortcuts and accessi
 
 - Rebuild the single file after editing sources: `node tools/build-standalone.mjs`
 - The build verifies no external resources, checks inline counts and script closure, and writes `<meta name="echos-standalone">` into the file.
+- The live site <https://plantegg233.github.io/echos/> is published from the `gh-pages` branch (with `Echos-standalone.html` as `index.html`); update that branch whenever you rebuild the single-file build.
 - Architecture, local API, verification notes and the v4–v10 changelog are in [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md).
 
 ## Author
