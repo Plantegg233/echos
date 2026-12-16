@@ -1,0 +1,19 @@
+# Runtime cache, login session and local artifacts
+.cache/
+node_modules/
+*.log
+
+# Local screenshots / agent evidence / temporary workspaces
+.shots/
+shots/
+screenshots/
+.tmp-*/
+.v1-backup/
+.backup-*/
+.publish/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

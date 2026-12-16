@@ -1,0 +1,5679 @@
+
+  /* ==========================================================================
+     THEME / BOOT / CHROME
+     ========================================================================== */
+  function applyTheme(theme, opts) {
+    opts = opts || {};
+    state.theme = theme === 'night' ? 'night' : 'day';
+    document.documentElement.dataset.theme = state.theme;
+    dom.themeBtn.setAttribute('aria-checked', String(state.theme === 'night'));
+    dom.themeBtn.setAttribute('title', state.theme === 'night' ? 'Switch to daylight' : 'Switch to night');
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', state.theme === 'night' ? '#12100e' : '#f2ede3');
+    if (opts.persist !== false) saveState();
+    if (opts.announce) announce(state.theme === 'night' ? 'Night mode' : 'Day mode');
+  }
+
+  function showBootError(err) {
+    console.error('[Echos] boot failed:', err);
+    dom.app.dataset.boot = 'error';
+    dom.loader.classList.add('is-error');
+    dom.loaderError.hidden = false;
+    dom.loaderErrorText.textContent = (err && err.message) || 'Something went wrong while opening the archive.';
+  }
+
+  function setBootReady() {
+    if (booted) return;
+    booted = true;
+    dom.app.dataset.boot = 'ready';
+    window.setTimeout(() => {
+      if (dom.loader) dom.loader.setAttribute('aria-hidden', 'true');
+      if (scene === 'shelf') startEntrance();
+      else if (scene === 'wall') { entranceDone = true; renderWall(); updateChrome(); }
+      window.setTimeout(showFirstHintOnce, 1500);
+    }, 650);
+  }
+
+  function showFirstHintOnce() {
+    if (!dom.firstHint || hintTimer) return;
+    if (scene !== 'shelf' && scene !== 'wall') return;
+    dom.firstHint.classList.add('is-visible');
+    hintTimer = window.setTimeout(() => {
+      dom.firstHint.classList.remove('is-visible');
+      hintTimer = 0;
+    }, 3600);
+  }
+
+  function setAppScene(name) {
+    scene = name;
+    dom.app.dataset.scene = name;
+    if (name === 'shelf' || name === 'wall') dom.app.dataset.view = state.view;
+    /* the inspect dock (and its bottom-edge peek) belongs to the inspect scene:
+       leaving inspect must drop the peek class immediately, otherwise a cursor
+       still parked on the Play button keeps the dock on screen in the player */
+    if (name !== 'inspect') dom.app.classList.remove('is-peek-dock');
+    updateDockVisibility();
+  }
+  function updateDockVisibility() {
+    const show = scene === 'inspect' && !busy && !searchOpen && !deckPeek && !caseDiscDrag && !loginOpen && !inspect.locked;
+    dom.app.classList.toggle('is-dock-visible', !!show);
+    /* the bottom-edge peek is a stand-in for is-dock-visible, never an override:
+       once the dock must hide (Play, scene switch, packing) its peek class goes
+       with it, otherwise a pointer resting on the Play button keeps the dock
+       on screen through the whole playing transition. */
+    if (!show) dom.app.classList.remove('is-peek-dock');
+    dom.dock.setAttribute('aria-hidden', String(!show));
+    dom.dock.inert = !show;
+    renderDock();
+    syncReturnPrompt();
+  }
+  function updateChrome() {
+    updateDockVisibility();
+  }
+
+  function syncTopbarControls() {
+    dom.viewBtns.forEach((b) => {
+      const active = b.dataset.view === state.view;
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-pressed', String(active));
+    });
+    dom.sortLabel.textContent = SORT_LABELS[state.sort] || 'Curated';
+    dom.sortItems.forEach((it) => {
+      const active = it.dataset.sort === state.sort;
+      it.classList.toggle('is-active', active);
+      it.setAttribute('aria-selected', String(active));
+    });
+    if (dom.layoutLabel) dom.layoutLabel.textContent = LAYOUT_LABELS[state.layout] || 'Front';
+    if (dom.layoutItems) dom.layoutItems.forEach((it) => {
+      const active = it.dataset.layout === state.layout;
+      it.classList.toggle('is-active', active);
+      it.setAttribute('aria-selected', String(active));
+    });
+  }
+
+  function openSortMenu() {
+    closeLayoutMenu();
+    dom.sortMenu.hidden = false;
+    dom.sortBtn.setAttribute('aria-expanded', 'true');
+    dom.app.classList.add('is-peek-top');
+  }
+  function closeSortMenu() {
+    if (dom.sortMenu.hidden) return;
+    dom.sortMenu.hidden = true;
+    dom.sortBtn.setAttribute('aria-expanded', 'false');
+    refreshTopPeek();
+  }
+  function toggleSortMenu() { if (dom.sortMenu.hidden) openSortMenu(); else closeSortMenu(); }
+  function openLayoutMenu() {
+    if (!dom.layoutMenu) return;
+    closeSortMenu();
+    dom.layoutMenu.hidden = false;
+    dom.layoutBtn.setAttribute('aria-expanded', 'true');
+    dom.app.classList.add('is-peek-top');
+  }
+  function closeLayoutMenu() {
+    if (!dom.layoutMenu || dom.layoutMenu.hidden) return;
+    dom.layoutMenu.hidden = true;
+    dom.layoutBtn.setAttribute('aria-expanded', 'false');
+    refreshTopPeek();
+  }
+  function toggleLayoutMenu() { if (dom.layoutMenu.hidden) openLayoutMenu(); else closeLayoutMenu(); }
+  function closeMenus() { closeSortMenu(); closeLayoutMenu(); }
+  function refreshTopPeek() {
+    const anyOpen = (dom.sortMenu && !dom.sortMenu.hidden) || (dom.layoutMenu && !dom.layoutMenu.hidden);
+    if (anyOpen) return;
+    if (pointer.y > 100 && !dom.topbar.matches(':hover') && !topbarHoldsFocus()) dom.app.classList.remove('is-peek-top');
+  }
+
+  /* ==========================================================================
+     SORT / VIEW / LIBRARY RENDERING
+     ========================================================================== */
+  function applySort(value) {
+    closeMenus();
+    if (!SORTS.includes(value) || value === state.sort) return;
+    if (!entranceDone) finishEntranceInstant();
+    state.sort = value;
+    saveState();
+    buildCatalog();
+    renderWall();
+    rebuildShelf(false);
+    syncTopbarControls();
+    if (scene === 'shelf') {
+      shelfSlots.forEach((s) => { s.el.classList.add('is-ready'); });
+      layoutShelf();
+      syncHoverCardAfterLayout();
+    }
+    announce('Sorted by ' + SORT_LABELS[value]);
+  }
+
+  function applyLayout(value) {
+    closeMenus();
+    if (!LAYOUTS.includes(value) || value === state.layout) return;
+    if (scene === 'shelf' && busy) return;
+    if (scene === 'inspect' || scene === 'playing') return;
+    if (!entranceDone) finishEntranceInstant();
+    state.layout = value;
+    saveState();
+    hideHoverCard();
+    cancelShelfCameraGesture();
+    resetShelfCamera({ direct: true });
+    dom.shelf.classList.add('is-layout-animating');
+    layoutShelf();
+    syncTopbarControls();
+    window.clearTimeout(layoutAnimTimer);
+    const timeout = reduceMotion.matches ? 0 : 880;
+    if (reduceMotion.matches) dom.shelf.classList.remove('is-layout-animating');
+    layoutAnimTimer = window.setTimeout(() => {
+      dom.shelf.classList.remove('is-layout-animating');
+      if (scene === 'shelf') { layoutShelf(); applyParallaxToAll(); syncHoverCardAfterLayout(); }
+    }, timeout);
+    announce('Shelf display: ' + (LAYOUT_LABELS[value] || value));
+  }
+
+  function switchLibraryView(view, opts) {
+    opts = opts || {};
+    view = view === 'wall' ? 'wall' : 'shelf';
+    if (scene !== 'shelf' && scene !== 'wall') return;
+    if (state.view === view && (scene === view)) { if (opts.user) return; }
+    if (view === 'wall' && !entranceDone) finishEntranceInstant();
+    state.view = view;
+    hideHoverCard();
+    if (view === 'shelf') { cancelShelfCameraGesture(); resetShelfCamera({ direct: true }); }
+    closeMenus();
+    dom.app.dataset.view = view;
+    dom.shelfScene.hidden = view !== 'shelf';
+    dom.wallScene.hidden = view !== 'wall';
+    setAppScene(view);
+    syncTopbarControls();
+    if (view === 'wall') {
+      renderWall();
+      entranceDone = true;
+    } else {
+      if (!entranceDone) {
+        if (booted) startEntrance();
+      } else {
+        shelfSlots.forEach((s) => s.el.classList.add('is-ready'));
+        layoutShelf();
+      }
+    }
+    if (opts.persist !== false) saveState();
+    announce(view === 'wall' ? 'Cover wall' : 'Shelf');
+  }
+
+  /* ---------- edge peek ---------- */
+  let edgeScheduled = false;
+  /* Keyboard focus keeps the top bar pinned; a pointer press releases it.
+     :focus-visible tells the two apart even while a clicked button keeps focus. */
+  let topbarKeyFocus = false;
+  function topbarHoldsFocus() {
+    const active = document.activeElement;
+    if (!active || active === document.body || !dom.topbar.contains(active)) return false;
+    if (topbarKeyFocus) return true;
+    try { return active.matches(':focus-visible'); } catch (err) { return false; }
+  }
+  function updateEdgePeek() {
+    edgeScheduled = false;
+    if (searchOpen) { dom.app.classList.remove('is-peek-top', 'is-peek-dock'); return; }
+    const sortOpen = dom.sortMenu && !dom.sortMenu.hidden;
+    const layoutOpen = dom.layoutMenu && !dom.layoutMenu.hidden;
+    const topActive = dom.topbar.matches(':hover') || topbarHoldsFocus() || sortOpen || layoutOpen;
+    const nearTop = topActive || (pointer.y != null && pointer.y <= (sortOpen || layoutOpen ? 200 : 84));
+    dom.app.classList.toggle('is-peek-top', !!nearTop);
+    /* edge-peek only while the dock actually has actions to offer: not during a
+       Play flight (busy / peek stage) or while the case is locked */
+    const dockCanPeek = scene === 'inspect' && !busy && !deckPeek && !caseDiscDrag && !inspect.locked;
+    dom.app.classList.toggle('is-peek-dock', !!dockCanPeek && pointer.y >= window.innerHeight - 104);
+  }
+  function scheduleEdge() {
+    if (edgeScheduled) return;
+    edgeScheduled = true;
+    requestAnimationFrame(updateEdgePeek);
+  }
+
+  /* ==========================================================================
+     COVER WALL
+     ========================================================================== */
+  const WALL_RATIOS = [1, 1.25, 0.8, 1.3333, 0.8333, 0.75, 1.2, 1];
+  let wallCols = 0;
+
+  function wallColumnCount() {
+    const w = window.innerWidth || 1256;
+    if (w <= 560) return 2;
+    if (w <= 820) return 3;
+    if (w <= 980) return 4;
+    return 5;
+  }
+
+  /* 15 · A cover wall of real sleeves: every tile keeps its cover's original
+     aspect ratio (never cropped). Each column is an equal-width masonry stack;
+     cards are placed into whichever column is currently shortest so the ragged
+     bottom stays minimal. The old ratio weights live on as a fallback until an
+     image reports its natural size. */
+  const wallImageAspect = new Map(); // cover src -> measured width / height
+  const wallAlbumAspect = new Map(); // album id -> measured width / height
+
+  function wallAspectFor(album) {
+    const key = String(album.id);
+    if (wallAlbumAspect.has(key)) return wallAlbumAspect.get(key);
+    const src = album.cover ? String(album.cover) : '';
+    if (src && wallImageAspect.has(src)) return wallImageAspect.get(src);
+    const w = Number(album.coverWidth || album.width || 0);
+    const h = Number(album.coverHeight || album.height || 0);
+    if (w > 0 && h > 0) return w / h;
+    return 1;
+  }
+
+  function measureWallTile(tile) {
+    const img = tile.querySelector('.wall-img');
+    if (!img) return;
+    const apply = function () {
+      if (img.naturalWidth > 1 && img.naturalHeight > 1) {
+        const r = img.naturalWidth / img.naturalHeight;
+        tile.style.setProperty('--ar', r.toFixed(5));
+        tile.classList.add('is-measured');
+        wallAlbumAspect.set(String(tile.dataset.wallId), r);
+        if (img.getAttribute('src')) wallImageAspect.set(img.getAttribute('src'), r);
+      }
+    };
+    if (img.complete && img.naturalWidth > 1) apply();
+    else img.addEventListener('load', apply, { once: true });
+  }
+
+  function renderWall() {
+    if (!dom.wall) return;
+    const empty = catalog.length === 0;
+    wallCols = wallColumnCount();
+    dom.wallEmpty.hidden = !empty;
+    dom.wall.classList.toggle('is-empty', empty);
+    dom.wallRestoreBtn.hidden = removedSeeds.size === 0;
+    if (empty) { dom.wall.innerHTML = ''; return; }
+    // greedy shortest-column placement, measured in units of column width
+    const columns = Array.from({ length: wallCols }, () => ({ items: [], h: 0 }));
+    catalog.forEach((a, i) => {
+      let target = columns[0];
+      for (let c = 1; c < columns.length; c++) if (columns[c].h < target.h - 1e-6) target = columns[c];
+      target.items.push({ a, i });
+      target.h += 1 / wallAspectFor(a);
+    });
+    dom.wall.innerHTML = columns.map((col, ci) => {
+      return '<div class="wall-col" data-col="' + ci + '">' + col.items.map(({ a, i }) => {
+        const up = a.cover ? coverUrl(a, 600) : '';
+        const ar = wallAspectFor(a);
+        const style = '--i:' + i + ';--ar:' + ar.toFixed(5) + ';' + styleString(paletteVars(a.palette, a.focal));
+        return '<button class="wall-tile" type="button" data-wall-id="' + esc(a.id) + '" style="' + esc(style) + '" aria-label="' + esc(a.name + ' — ' + a.artist + '. Open record.') + '">' +
+          '<span class="wall-fallback" aria-hidden="true">' + esc(letterOf(a.name)) + '</span>' +
+          (up ? '<img class="wall-img" src="' + esc(up) + '" alt="" loading="lazy" decoding="async" draggable="false" onerror="this.closest(\'.wall-tile\').classList.add(\'img-broken\')">' : '') +
+          '<span class="wall-caption"><strong>' + esc(a.name) + '</strong><span>' + esc(a.artist) + (a.releaseYear ? ' · ' + a.releaseYear : '') + '</span></span>' +
+          '</button>';
+      }).join('') + '</div>';
+    }).join('');
+    Array.prototype.forEach.call(dom.wall.querySelectorAll('.wall-tile'), measureWallTile);
+  }
+
+  function styleString(vars) {
+    return Object.keys(vars).map((k) => k + ':' + vars[k]).join(';');
+  }
+
+  /* ==========================================================================
+     SHELF — face-out jewel cases
+     ========================================================================== */
+  /* The closed jewel case — the very same 340×300×30 model the inspect stage
+     uses (.insp-base + .insp-lid), minus everything hidden in the closed view.
+     Shelf slots and the fly clones render this so a click never swaps models. */
+  /* The back cover of the base — exactly the artwork the inspect stage shows
+     when the case turns around. The shelf renders the same thing so a side-on
+     case never falls back to a bare black shell that the selected model lacks. */
+  function caseBackMarkup(album, opts) {
+    opts = opts || {};
+    const back = album.cover ? coverUrl(album, 520) : '';
+    const p = album.palette;
+    const sw = (p.swatch || []).slice(0, 4);
+    const loading = opts.lazy ? ' loading="lazy" decoding="async"' : '';
+    return (back ? '<img class="back-art" src="' + esc(back) + '" alt="" draggable="false"' + loading + ' onerror="this.style.opacity=0">' : '') +
+      '<span class="back-wash"></span>' +
+      '<span class="back-rule"></span>' +
+      '<div class="back-layout">' +
+        '<p class="back-eyebrow"><span>Echos Archive</span><em>' + esc(album.catalog) + '</em></p>' +
+        '<p class="back-title">' + esc(album.name) + '</p>' +
+        '<p class="back-artist">' + esc(album.artist) + (album.releaseYear ? ' <i>·</i> ' + esc(String(album.releaseYear)) : '') + '</p>' +
+        '<div class="back-foot"><span class="back-line"></span><span class="back-note">Stereo · 44.1 kHz · Compact Disc</span><span class="back-swatches">' + sw.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('') + '</span></div>' +
+      '</div>';
+  }
+
+  /* Tray + disc inside the base. Inspect builds the live copy (ids / button role);
+     the return flights carry an inert copy so the CD stays inside its case until
+     the case lands, instead of blinking out at the start of the animation. */
+  function caseTrayMarkup(album, opts) {
+    opts = opts || {};
+    return '<div class="tray-well"></div><div class="tray-notch"></div><div class="tray-hub"></div>' +
+      '<div class="in-tray"' + (opts.live ? ' id="inTray" role="button" tabindex="-1" aria-label="Lift the disc out"' : ' aria-hidden="true"') + '>' +
+        '<div class="disc"' + (opts.live ? ' id="trayDisc"' : '') + '>' + discInnerMarkup(album) + '</div>' +
+      '</div>';
+  }
+
+  function caseModelMarkup(album, opts) {
+    opts = opts || {};
+    const cover = album.cover ? coverUrl(album, 700) : '';
+    const loading = opts.lazy ? ' loading="lazy" decoding="async"' : '';
+    return '<div class="inspect-case" aria-hidden="true">' +
+      '<div class="insp-base">' +
+        '<div class="ib-face ib-front"></div>' +
+        '<div class="ib-face ib-back">' + caseBackMarkup(album, opts) + '</div>' +
+        '<div class="ib-face ib-left"></div><div class="ib-face ib-right"></div>' +
+        '<div class="ib-face ib-top"></div><div class="ib-face ib-bottom"></div>' +
+        (opts.tray ? caseTrayMarkup(album) : '') +
+      '</div>' +
+      '<div class="insp-lid">' +
+        '<div class="lid-face lf-front">' +
+          '<span class="case-fallback">' + esc(letterOf(album.name)) + '</span>' +
+          (cover ? '<img class="cover-img" src="' + esc(cover) + '" alt="" draggable="false"' + loading + ' onerror="this.closest(\'.lf-front\').classList.add(\'img-broken\')">' : '') +
+        '</div>' +
+        '<div class="lid-face lf-back"></div>' +
+        '<div class="lid-face lf-left"></div><div class="lid-face lf-right"></div>' +
+        '<div class="lid-face lf-top"></div><div class="lid-face lf-bottom"></div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function slotMarkup(album, index) {
+    const vars = paletteVars(album.palette, album.focal);
+    const style = '--i:' + index + ';' + styleString(vars);
+    const label = '「' + album.name + '」 — ' + album.artist + (album.releaseYear ? ', ' + album.releaseYear : '') + '. ' + album.catalog + '. Pull out to inspect.';
+    return '<button class="slot" type="button" data-slot-id="' + esc(album.id) + '" style="' + esc(style) + '" aria-label="' + esc(label) + '">' +
+      '<span class="slot-shadow" aria-hidden="true"></span>' +
+      '<span class="slot-stage" aria-hidden="true">' +
+        caseModelMarkup(album, { lazy: true }) +
+      '</span>' +
+    '</button>';
+  }
+
+  function rebuildShelf(entrance) {
+    shelfEntranceToken++;
+    cancelShelfAnimations();
+    dom.hoverCard.classList.remove('is-visible');
+    dom.hoverCard.setAttribute('aria-hidden', 'true');
+    activeSlot = null; hoveredId = null;
+    dom.shelf.classList.remove('is-shelving', 'is-layout-animating');
+    window.clearTimeout(layoutAnimTimer);
+    cancelShelfCameraGesture();
+    resetShelfCamera({ direct: true });
+    dom.shelf.dataset.layout = state.layout;
+    dom.shelf.innerHTML = catalog.map((a, i) => slotMarkup(a, i)).join('');
+    shelfSlots = $$('.slot', dom.shelf).map((el) => {
+      const rec = { el, id: el.dataset.slotId, album: getAlbum(el.dataset.slotId) };
+      el.dataset.index = String(shelfSlots.length);
+      bindSlotEvents(rec);
+      return rec;
+    });
+  }
+
+  function renderShelf(opts) {
+    opts = opts || {};
+    rebuildShelf(!!opts.entrance);
+  }
+
+  function cancelShelfAnimations() {
+    if (!dom.shelf) return;
+    shelfSlots.forEach((s) => { if (s.anim) { try { s.anim.cancel(); } catch (err) { /* ignore */ } s.anim = null; } });
+  }
+
+  function bindSlotEvents(rec) {
+    const { el, album } = rec;
+    el.style.transform = 'none';
+    el.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'touch' || !entranceDone || dom.shelf.classList.contains('is-shelving') || busy || scene !== 'shelf') return;
+      if (activeSlot && activeSlot !== rec) activeSlot.el.classList.remove('is-hover');
+      activeSlot = rec;
+      el.classList.add('is-hover');
+      hoveredId = rec.id;
+      clearTimeout(hoverHideTimer);
+      showHoverCard(rec);
+    });
+    el.addEventListener('pointerleave', () => {
+      el.classList.remove('is-hover');
+      if (activeSlot === rec) { activeSlot = null; hoveredId = null; }
+      hoverHideTimer = window.setTimeout(() => { if (!activeSlot) hideHoverCard(); }, 80);
+      if (pointerDown && pointerDown.slot === rec) el.classList.remove('is-pressed');
+    });
+    el.addEventListener('focus', () => {
+      if (!entranceDone || dom.shelf.classList.contains('is-shelving') || busy || scene !== 'shelf') return;
+      if (el.matches(':focus-visible')) {
+        if (activeSlot && activeSlot !== rec) activeSlot.el.classList.remove('is-hover');
+        activeSlot = rec; el.classList.add('is-hover'); hoveredId = rec.id;
+        showHoverCard(rec);
+      }
+    });
+    el.addEventListener('blur', () => {
+      if (activeSlot === rec) { activeSlot = null; hoveredId = null; hideHoverCard(); }
+      el.classList.remove('is-hover');
+    });
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button != null && e.button !== 0) return;
+      if (!entranceDone || busy) return;
+      pointerDown = { slot: rec, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, type: e.pointerType };
+      el.classList.add('is-pressed');
+      hideHoverCardSoon();
+    });
+    el.addEventListener('pointerup', (e) => {
+      if (pointerDown && pointerDown.slot === rec && pointerDown.id === e.pointerId) {
+        el.classList.remove('is-pressed');
+        if (pointerDown.moved) suppressClickUntil = performance.now() + 350;
+        pointerDown = null;
+      }
+    });
+    el.addEventListener('pointercancel', () => { el.classList.remove('is-pressed'); pointerDown = null; });
+    el.addEventListener('click', (e) => {
+      if (performance.now() < suppressClickUntil) { e.preventDefault(); return; }
+      if (!entranceDone || busy) return;
+      openInspect(rec.id, { origin: 'shelf' });
+    });
+  }
+
+  function hideHoverCardSoon() {
+    window.setTimeout(() => { if (!activeSlot && !pointerDown) hideHoverCard(); }, 40);
+  }
+
+  function showHoverCard(rec) {
+    const a = rec.album;
+    if (!a || !entranceDone) return;
+    const r = rec.el.getBoundingClientRect();
+    dom.hoverKicker.textContent = a.catalog + ' · ' + (a.releaseYear || '—');
+    dom.hoverTitle.textContent = a.name;
+    dom.hoverSub.textContent = a.artist + ' · ' + a.tracks.length + ' track' + (a.tracks.length === 1 ? '' : 's');
+    const sw = (a.palette.swatch || []).slice(0, 4);
+    dom.hoverDots.innerHTML = sw.map((c) => '<i style="background:' + esc(c) + '"></i>').join('');
+    dom.hoverPalName.textContent = a.palette.name + ' — ' + a.palette.nameEn;
+    positionHoverCard(rec.el);
+    dom.hoverCard.classList.add('is-visible');
+    dom.hoverCard.setAttribute('aria-hidden', 'false');
+  }
+
+  function positionHoverCard(el) {
+    const r = el.getBoundingClientRect();
+    const cardH = dom.hoverCard.offsetHeight || 120;
+    const left = clamp(r.left + r.width / 2, 150, window.innerWidth - 150);
+    const above = r.top - 8 - cardH - 20;
+    const below = above < 12;
+    const top = below ? r.bottom + 2 : Math.max(22, r.top - 8);
+    dom.hoverCard.classList.toggle('is-below', below);
+    dom.hoverCard.style.left = Math.round(left) + 'px';
+    dom.hoverCard.style.top = Math.round(top) + 'px';
+  }
+
+  function syncHoverCardAfterLayout() {
+    if (activeSlot && dom.hoverCard.classList.contains('is-visible')) positionHoverCard(activeSlot.el);
+  }
+
+  function hideHoverCard() {
+    clearTimeout(hoverHideTimer);
+    dom.hoverCard.classList.remove('is-visible');
+    dom.hoverCard.setAttribute('aria-hidden', 'true');
+    if (activeSlot) { activeSlot.el.classList.remove('is-hover'); activeSlot = null; }
+    hoveredId = null;
+  }
+
+  function computeShelfMetrics(n) {
+    const vw = dom.shelf.clientWidth || window.innerWidth;
+    const vh = dom.shelf.clientHeight || window.innerHeight;
+    const layout = LAYOUTS.includes(state.layout) ? state.layout : 'front';
+    const pad = clamp(vw * 0.035, 20, 60);
+    const slots = [];
+    const base = { layout, vw, vh, pad, cw: 176, ch: 156, cd: 16, gap: 0, rowW: 0, scrollable: false, slots, cy: vh * 0.53, cx: vw / 2 };
+    if (!n) return base;
+
+    if (layout === 'ring') {
+      const cx = vw / 2;
+      const cy = vh * 0.52;
+      const ax = Math.min(vw * 0.30, 352);
+      const ay = Math.min(vh * 0.245, 196);
+      const rings = [];
+      if (n <= 12) rings.push({ ax, ay, count: n });
+      else {
+        const outer = Math.ceil(n * 0.58);
+        rings.push({ ax, ay, count: outer });
+        rings.push({ ax: ax * 0.58, ay: ay * 0.56, count: n - outer });
+      }
+      const perim = (a, b) => {
+        const h = Math.pow(a - b, 2) / Math.pow(a + b, 2);
+        return Math.PI * (a + b) * (1 + (3 * h) / (10 + Math.sqrt(4 - 3 * h)));
+      };
+      rings.forEach((ring, r) => {
+        const P = perim(ring.ax, ring.ay);
+        const s = clamp(Math.round((P / ring.count) * (r === 0 ? 0.78 : 0.74)), 58, 152);
+        const ch = Math.round(s * 0.885);
+        const cd = Math.max(7, Math.round(s * 0.10));
+        for (let k = 0; k < ring.count; k++) {
+          const theta = (k / ring.count) * Math.PI * 2;
+          const x = cx + ring.ax * Math.sin(theta);
+          const y = cy - ring.ay * Math.cos(theta);
+          slots.push({
+            x, y, left: Math.round(x - s / 2), top: Math.round(y - ch / 2), w: s, h: ch,
+            cw: s, ch, cd, rz: (theta * 180) / Math.PI, ry: -32, rx: 0,
+            z: 100 + Math.round(y / 2) - (r ? 12 : 0)
+          });
+        }
+      });
+      return Object.assign(base, {
+        cw: slots[0].cw, ch: slots[0].ch, cd: slots[0].cd, slots, cx, cy, rowW: vw, scrollable: false
+      });
+    }
+
+    if (layout === 'side') {
+      const yaw = 86;
+      const cosY = Math.cos((yaw * Math.PI) / 180);
+      const sinY = Math.sin((yaw * Math.PI) / 180);
+      const tr = 30 / 340; /* real closed-case depth of the shared 340×300×30 model */
+      const gapRatio = 0.24;
+      const avail = Math.max(120, vw - pad * 2);
+      let cw = clamp(Math.floor((avail - 4 * n) / (n * (cosY + tr * sinY) + Math.max(0, n - 1) * gapRatio)), 118, 264);
+      let ch = Math.round(cw * 0.885);
+      let cd = Math.round(cw * tr);
+      let gap = Math.round(cw * gapRatio);
+      const footOf = () => Math.round(cw * cosY + cd * sinY + 4);
+      let foot = footOf();
+      let rowW = n * foot + Math.max(0, n - 1) * gap;
+      while (rowW > avail && cw > 118) {
+        cw -= 1; ch = Math.round(cw * 0.885); cd = Math.round(cw * tr); gap = Math.round(cw * gapRatio);
+        foot = footOf(); rowW = n * foot + Math.max(0, n - 1) * gap;
+      }
+      const scrollable = rowW > avail + 1;
+      const x0 = scrollable ? pad : (vw - rowW) / 2;
+      const cy = vh * 0.53;
+      for (let i = 0; i < n; i++) {
+        const left = x0 + i * (foot + gap);
+        slots.push({
+          x: left + foot / 2, y: cy, left, top: Math.round(cy - ch / 2), w: foot, h: ch,
+          cw, ch, cd, rz: 0, ry: -yaw, rx: 0,
+          /* side-on, every case shows its back / spine at an angle and overlaps
+             its neighbour. v9 #3: stacking is centre-symmetric across the N slots —
+             the middle case sits on top, the cases step down toward both ends
+             (N=9 → 36, 52, 68, 84, 100, 84, 68, 52, 36; even N ties the two middle
+             slots); the hovered slot still jumps to z-index 400 in styles.css */
+          z: 100 - Math.round(Math.abs(i - (n - 1) / 2) * 16)
+        });
+      }
+      return Object.assign(base, { cw, ch, cd, gap, rowW, scrollable, slots, cy });
+    }
+
+    const maxW = 176;
+    const minW = vw < 720 ? 76 : 86;
+    const gapRatio = 0.20;
+    const avail = Math.max(120, vw - pad * 2);
+    const cw = clamp(Math.floor(avail / (n + Math.max(0, n - 1) * gapRatio)), minW, maxW);
+    const gap = Math.round(cw * gapRatio);
+    const ch = Math.round(cw * 0.885);
+    const cd = Math.max(9, Math.round(cw * 0.09));
+    const rowW = n * cw + Math.max(0, n - 1) * gap;
+    const scrollable = rowW > avail + 1;
+    const x0 = scrollable ? pad : (vw - rowW) / 2;
+    const cy = vh * 0.53;
+    for (let i = 0; i < n; i++) {
+      const left = Math.round(x0 + i * (cw + gap));
+      const u = n > 1 ? (i - (n - 1) / 2) / ((n - 1) / 2) : 0;
+      slots.push({
+        x: left + cw / 2, y: cy, left, top: Math.round(cy - ch / 2), w: cw, h: ch,
+        cw, ch, cd, rz: 0, ry: -u * 3.6, rx: 0, z: 0
+      });
+    }
+    return Object.assign(base, { cw, ch, cd, gap, rowW, scrollable, slots, cy });
+  }
+
+  function shelfBaseCenter(rec, i) {
+    const m = shelfMetrics;
+    const s = m && m.slots[i];
+    return s ? { x: s.x, y: s.y } : { x: m.vw / 2, y: m.vh / 2 };
+  }
+
+  function layoutShelf() {
+    const n = shelfSlots.length;
+    const m = computeShelfMetrics(n);
+    shelfMetrics = m;
+    dom.shelf.dataset.layout = m.layout;
+    dom.shelf.style.setProperty('--cw', m.cw + 'px');
+    dom.shelf.style.setProperty('--ch', m.ch + 'px');
+    dom.shelf.style.setProperty('--cd', m.cd + 'px');
+    dom.shelf.classList.toggle('is-scrollable', m.scrollable);
+    dom.shelf.style.overflowX = m.scrollable ? 'auto' : '';
+    shelfSlots.forEach((rec, i) => {
+      const s = m.slots[i];
+      if (!s) return;
+      rec.el.style.left = s.left + 'px';
+      rec.el.style.top = s.top + 'px';
+      rec.el.style.width = s.w + 'px';
+      rec.el.style.height = s.h + 'px';
+      rec.el.style.setProperty('--cw', s.cw + 'px');
+      rec.el.style.setProperty('--ch', s.ch + 'px');
+      rec.el.style.setProperty('--cd', s.cd + 'px');
+      rec.el.style.setProperty('--base-rz', s.rz + 'deg');
+      rec.el.style.setProperty('--base-ry', s.ry + 'deg');
+      rec.el.style.setProperty('--base-rx', s.rx + 'deg');
+      /* the slot's jewel case is the 340×300 inspect model, scaled to the slot;
+         hover/pressed lift is defined in model px so the lift stays ~46/18 CSS px */
+      rec.el.style.setProperty('--slot-scale', (s.cw / 340).toFixed(5));
+      rec.el.style.setProperty('--slot-lift', (46 * 340 / s.cw).toFixed(1) + 'px');
+      rec.el.style.setProperty('--slot-lift-press', (18 * 340 / s.cw).toFixed(1) + 'px');
+      rec.el.style.zIndex = String(s.z || '');
+      s.el = rec.el;
+    });
+    if (entranceDone && !dom.shelf.classList.contains('is-layout-animating')) applyParallaxToAll();
+    else if (entranceDone) applyParallaxToAll();
+    clampShelfCameraToMetrics();
+  }
+
+  /* ==========================================================================
+     SHELF CAMERA — zoom & pan the whole selection stage
+     The transform lives on .shelf itself, so every slot's getBoundingClientRect
+     (hover card, inspect FLIP source, return target) already includes it.
+     ========================================================================== */
+  const SHELF_CAMERA = { zoom: 1, x: 0, y: 0 };
+  const SHELF_ZOOM_MIN = 0.42;
+  const SHELF_ZOOM_MAX = 3;
+  let shelfPointerDrag = null;
+  let shelfPinch = null;
+  const shelfTouchPoints = new Map();
+  let shelfZoomHud = null;
+
+  function shelfSceneBox() {
+    const r = dom.shelfScene && dom.shelfScene.getBoundingClientRect();
+    if (r && r.width > 1 && r.height > 1) {
+      return { left: r.left, top: r.top, width: r.width, height: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+    }
+    return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight, cx: window.innerWidth / 2, cy: window.innerHeight / 2 };
+  }
+
+  function shelfCameraBounds() {
+    const box = shelfSceneBox();
+    const halfW = box.width / 2;
+    const halfH = box.height / 2;
+    const m = shelfMetrics;
+    if (!m || !m.slots || !m.slots.length) {
+      return { minUx: -halfW, maxUx: halfW, minUy: -halfH, maxUy: halfH, padX: 0, padY: 0, box };
+    }
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    m.slots.forEach(function (s) {
+      minX = Math.min(minX, s.left); maxX = Math.max(maxX, s.left + s.w);
+      minY = Math.min(minY, s.top); maxY = Math.max(maxY, s.top + s.h);
+    });
+    if (m.layout === 'ring') {
+      // include the decorative halo so the whole ring can be brought into view
+      const ax = Math.min(m.vw * 0.30, 352) + 14;
+      const ay = Math.min(m.vh * 0.245, 196) + 14;
+      minX = Math.min(minX, m.cx - ax); maxX = Math.max(maxX, m.cx + ax);
+      minY = Math.min(minY, m.cy - ay); maxY = Math.max(maxY, m.cy + ay);
+    }
+    const padX = clamp(m.pad || 0, 12, 60);
+    const padY = clamp((m.pad || 0) + 26, 24, 90);
+    return { minUx: minX - halfW, maxUx: maxX - halfW, minUy: minY - halfH, maxUy: maxY - halfH, padX, padY, box };
+  }
+
+  function clampShelfAxis(value, minU, maxU, size, zoom, pad) {
+    const padC = Math.min(pad, Math.max(0, size / 2 - 1));
+    const scaled = zoom * (maxU - minU);
+    const room = Math.max(1, size - padC * 2);
+    let lo, hi;
+    if (scaled <= room) {
+      // content fits: let it slide, but stay inside the padded viewport
+      lo = -size / 2 + padC - zoom * minU;
+      hi = size / 2 - padC - zoom * maxU;
+    } else {
+      // content overflows: never let the viewport drift past its edges
+      lo = size / 2 - padC - zoom * maxU;
+      hi = -size / 2 + padC - zoom * minU;
+    }
+    if (lo > hi) { const mid = (lo + hi) / 2; lo = mid; hi = mid; }
+    return clamp(value, lo, hi);
+  }
+
+  function clampShelfCamera(zoom, x, y) {
+    const b = shelfCameraBounds();
+    return {
+      x: clampShelfAxis(x, b.minUx, b.maxUx, b.box.width, zoom, b.padX),
+      y: clampShelfAxis(y, b.minUy, b.maxUy, b.box.height, zoom, b.padY)
+    };
+  }
+
+  function shelfCameraIsIdle() {
+    return Math.abs(SHELF_CAMERA.zoom - 1) < 0.001 && Math.abs(SHELF_CAMERA.x) < 0.5 && Math.abs(SHELF_CAMERA.y) < 0.5;
+  }
+
+  function ensureShelfZoomHud() {
+    if (shelfZoomHud || !dom.shelfScene) return;
+    shelfZoomHud = document.createElement('div');
+    shelfZoomHud.className = 'shelf-zoom-hud';
+    shelfZoomHud.setAttribute('role', 'group');
+    shelfZoomHud.setAttribute('aria-label', 'Shelf view controls');
+    shelfZoomHud.innerHTML =
+      '<span class="shelf-zoom-pan" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.6v12.8M1.6 8h12.8M8 1.6 5.9 3.7M8 1.6l2.1 2.1M8 14.4l-2.1-2.1M8 14.4l2.1-2.1M1.6 8l2.1-2.1M1.6 8l2.1 2.1M14.4 8l-2.1-2.1M14.4 8l-2.1 2.1"/></svg></span>' +
+      '<button class="shelf-zoom-btn" type="button" data-shelf-zoom="out" aria-label="Zoom out">−</button>' +
+      '<output class="shelf-zoom-readout" aria-label="Zoom level">100%</output>' +
+      '<button class="shelf-zoom-btn" type="button" data-shelf-zoom="in" aria-label="Zoom in">+</button>' +
+      '<span class="shelf-zoom-sep" aria-hidden="true"></span>' +
+      '<button class="shelf-zoom-reset" type="button" data-shelf-zoom="reset">Reset view</button>';
+    dom.shelfScene.appendChild(shelfZoomHud);
+    shelfZoomHud.addEventListener('click', function (e) {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-shelf-zoom]') : null;
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const act = btn.dataset.shelfZoom;
+      if (act === 'in') shelfZoomAt(1.22);
+      else if (act === 'out') shelfZoomAt(1 / 1.22);
+      else resetShelfCamera();
+    });
+    shelfZoomHud.addEventListener('wheel', function (e) { e.stopPropagation(); }, { passive: true });
+    shelfZoomHud.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+  }
+
+  function updateShelfZoomHud(idle) {
+    if (!shelfZoomHud) return;
+    if (idle == null) idle = shelfCameraIsIdle();
+    const readout = shelfZoomHud.querySelector('.shelf-zoom-readout');
+    if (readout) readout.textContent = Math.round(SHELF_CAMERA.zoom * 100) + '%';
+    shelfZoomHud.classList.toggle('is-panned', Math.abs(SHELF_CAMERA.x) > 0.5 || Math.abs(SHELF_CAMERA.y) > 0.5);
+    shelfZoomHud.setAttribute('aria-hidden', String(idle));
+  }
+
+  function applyShelfCamera(opts) {
+    opts = opts || {};
+    if (!dom.shelf) return;
+    const idle = shelfCameraIsIdle();
+    if (idle) { SHELF_CAMERA.zoom = 1; SHELF_CAMERA.x = 0; SHELF_CAMERA.y = 0; }
+    if (opts.direct) {
+      dom.shelf.classList.add('is-camera-direct');
+      window.clearTimeout(applyShelfCamera._timer);
+      applyShelfCamera._timer = window.setTimeout(function () {
+        if (dom.shelf) dom.shelf.classList.remove('is-camera-direct');
+      }, 90);
+    }
+    if (idle) {
+      dom.shelf.style.transform = '';
+      dom.shelf.style.removeProperty('--shelf-zoom');
+    } else {
+      dom.shelf.style.transform = 'translate3d(' + SHELF_CAMERA.x.toFixed(2) + 'px, ' + SHELF_CAMERA.y.toFixed(2) + 'px, 0) scale(' + SHELF_CAMERA.zoom.toFixed(4) + ')';
+      dom.shelf.style.setProperty('--shelf-zoom', SHELF_CAMERA.zoom.toFixed(4));
+    }
+    if (dom.shelfScene) dom.shelfScene.classList.toggle('is-camera-active', !idle);
+    updateShelfZoomHud(idle);
+    if (activeSlot && dom.hoverCard && dom.hoverCard.classList.contains('is-visible')) positionHoverCard(activeSlot.el);
+  }
+
+  function resetShelfCamera(opts) {
+    SHELF_CAMERA.zoom = 1; SHELF_CAMERA.x = 0; SHELF_CAMERA.y = 0;
+    applyShelfCamera(opts || { direct: true });
+  }
+
+  function clampShelfCameraToMetrics() {
+    if (shelfCameraIsIdle()) {
+      if (dom.shelf && dom.shelf.style.transform) resetShelfCamera({ direct: true });
+      else { if (dom.shelfScene) dom.shelfScene.classList.remove('is-camera-active'); updateShelfZoomHud(true); }
+      return;
+    }
+    const p = clampShelfCamera(SHELF_CAMERA.zoom, SHELF_CAMERA.x, SHELF_CAMERA.y);
+    SHELF_CAMERA.x = p.x; SHELF_CAMERA.y = p.y;
+    applyShelfCamera({ direct: true });
+  }
+
+  function shelfZoomAt(factor, clientX, clientY, opts) {
+    const box = shelfSceneBox();
+    let px = box.cx, py = box.cy;
+    if (typeof clientX === 'number' && isFinite(clientX) && clientX >= box.left && clientX <= box.left + box.width &&
+        typeof clientY === 'number' && isFinite(clientY) && clientY >= box.top && clientY <= box.top + box.height) {
+      px = clientX; py = clientY;
+    }
+    const next = clamp(SHELF_CAMERA.zoom * factor, SHELF_ZOOM_MIN, SHELF_ZOOM_MAX);
+    if (Math.abs(next - SHELF_CAMERA.zoom) < 0.0005) return false;
+    const ratio = next / SHELF_CAMERA.zoom;
+    const dx = px - box.cx, dy = py - box.cy;
+    const nx = dx - ratio * (dx - SHELF_CAMERA.x);
+    const ny = dy - ratio * (dy - SHELF_CAMERA.y);
+    const p = clampShelfCamera(next, nx, ny);
+    SHELF_CAMERA.zoom = next; SHELF_CAMERA.x = p.x; SHELF_CAMERA.y = p.y;
+    applyShelfCamera(opts || { direct: true });
+    return true;
+  }
+
+  function panShelfBy(dx, dy, opts) {
+    const p = clampShelfCamera(SHELF_CAMERA.zoom, SHELF_CAMERA.x + dx, SHELF_CAMERA.y + dy);
+    if (Math.abs(p.x - SHELF_CAMERA.x) < 0.05 && Math.abs(p.y - SHELF_CAMERA.y) < 0.05) return false;
+    SHELF_CAMERA.x = p.x; SHELF_CAMERA.y = p.y;
+    applyShelfCamera(opts || { direct: true });
+    return true;
+  }
+
+  function shelfCameraAllowed() {
+    if (!dom.shelf || !dom.shelfScene) return false;
+    if (scene !== 'shelf' || state.view !== 'shelf' || !entranceDone || busy) return false;
+    if (!shelfSlots.length) return false;
+    return !dom.shelf.classList.contains('is-layout-animating');
+  }
+
+  function onShelfWheel(e) {
+    if (!shelfCameraAllowed()) return;
+    if (e.target && e.target.closest && e.target.closest('.shelf-zoom-hud')) return;
+    let dx = e.deltaX || 0, dy = e.deltaY || 0;
+    if (e.deltaMode === 1) { dx *= 16; dy *= 16; } else if (e.deltaMode === 2) { dx *= 400; dy *= 400; }
+    if (!dx && !dy) return;
+    if (e.ctrlKey || e.metaKey) {
+      // trackpad pinch arrives as ctrl+wheel
+      e.preventDefault();
+      shelfZoomAt(Math.exp(-clamp(dy, -240, 240) * 0.011), e.clientX, e.clientY);
+      return;
+    }
+    if (e.shiftKey || Math.abs(dx) > Math.abs(dy) * 1.35) {
+      e.preventDefault();
+      panShelfBy(-clamp(e.shiftKey ? (dy || dx) : dx, -120, 120), 0);
+      return;
+    }
+    e.preventDefault();
+    shelfZoomAt(Math.exp(-clamp(dy, -180, 180) * 0.0016), e.clientX, e.clientY);
+  }
+
+  function shelfTouchPair() {
+    const pts = [];
+    shelfTouchPoints.forEach(function (p, id) { pts.push({ id: id, x: p.x, y: p.y }); });
+    return pts;
+  }
+
+  function beginShelfPinch() {
+    const pts = shelfTouchPair();
+    if (pts.length < 2) return;
+    const a = pts[0], b = pts[1];
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    const box = shelfSceneBox();
+    const world = {
+      x: ((mid.x - box.cx) - SHELF_CAMERA.x) / SHELF_CAMERA.zoom,
+      y: ((mid.y - box.cy) - SHELF_CAMERA.y) / SHELF_CAMERA.zoom
+    };
+    const wasMoved = !!(shelfPointerDrag && shelfPointerDrag.moved);
+    shelfPointerDrag = null;
+    shelfPinch = { dist, zoom: SHELF_CAMERA.zoom, world, moved: wasMoved, mid };
+    dom.shelf.classList.add('is-camera-direct', 'is-panning');
+    dom.shelfScene.classList.add('is-shelf-panning');
+  }
+
+  function updateShelfPinch() {
+    if (!shelfPinch) return;
+    const pts = shelfTouchPair();
+    if (pts.length < 2) return;
+    const a = pts[0], b = pts[1];
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    const box = shelfSceneBox();
+    const nextZoom = clamp(shelfPinch.zoom * (dist / shelfPinch.dist), SHELF_ZOOM_MIN, SHELF_ZOOM_MAX);
+    const p = clampShelfCamera(nextZoom, mid.x - box.cx - nextZoom * shelfPinch.world.x, mid.y - box.cy - nextZoom * shelfPinch.world.y);
+    if (!shelfPinch.moved && (Math.abs(nextZoom - shelfPinch.zoom) > 0.015 || Math.hypot(mid.x - shelfPinch.mid.x, mid.y - shelfPinch.mid.y) > 7)) shelfPinch.moved = true;
+    SHELF_CAMERA.zoom = nextZoom; SHELF_CAMERA.x = p.x; SHELF_CAMERA.y = p.y;
+    applyShelfCamera({ direct: true });
+  }
+
+  function onShelfCameraPointerDown(e) {
+    if (!shelfCameraAllowed()) return;
+    if (e.target && e.target.closest && e.target.closest('.shelf-zoom-hud')) return;
+    const touch = e.pointerType === 'touch' || e.pointerType === 'pen';
+    if (!touch && e.button !== 0) return;
+    const onSlot = !!(e.target && e.target.closest && e.target.closest('.slot'));
+    if (touch) {
+      shelfTouchPoints.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (shelfTouchPoints.size === 1) {
+        shelfPointerDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, panX: SHELF_CAMERA.x, panY: SHELF_CAMERA.y, moved: false, touch: true, onSlot };
+      } else if (shelfTouchPoints.size === 2) {
+        beginShelfPinch();
+      }
+      return;
+    }
+    // mouse / pen: only the blank stage pans, so a press on a sleeve still clicks it
+    if (onSlot) return;
+    shelfPointerDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, panX: SHELF_CAMERA.x, panY: SHELF_CAMERA.y, moved: false, touch: false, onSlot: false };
+  }
+
+  function onShelfCameraPointerMove(e) {
+    if (shelfTouchPoints.has(e.pointerId)) shelfTouchPoints.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (shelfPinch) {
+      if (shelfTouchPoints.size >= 2) updateShelfPinch();
+      return;
+    }
+    const drag = shelfPointerDrag;
+    if (!drag || drag.id !== e.pointerId) return;
+    const dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
+    if (!drag.moved) {
+      if (Math.hypot(dx, dy) < 5) return;
+      drag.moved = true;
+      dom.shelf.classList.add('is-camera-direct', 'is-panning');
+      dom.shelfScene.classList.add('is-shelf-panning');
+      if (drag.onSlot && pointerDown && pointerDown.slot && pointerDown.id === e.pointerId) pointerDown.moved = true;
+    }
+    const p = clampShelfCamera(SHELF_CAMERA.zoom, drag.panX + dx, drag.panY + dy);
+    SHELF_CAMERA.x = p.x; SHELF_CAMERA.y = p.y;
+    applyShelfCamera({ direct: true });
+  }
+
+  function endShelfCameraDragVisuals() {
+    if (dom.shelf) dom.shelf.classList.remove('is-panning');
+    if (dom.shelfScene) dom.shelfScene.classList.remove('is-shelf-panning');
+  }
+
+  function onShelfCameraPointerUp(e) {
+    const wasTouch = shelfTouchPoints.has(e.pointerId);
+    if (wasTouch) shelfTouchPoints.delete(e.pointerId);
+    if (shelfPinch) {
+      if (shelfTouchPoints.size >= 2) return;
+      const moved = shelfPinch.moved;
+      shelfPinch = null;
+      if (wasTouch || moved) suppressClickUntil = performance.now() + 380;
+      endShelfCameraDragVisuals();
+      if (shelfTouchPoints.size === 1) {
+        const p = shelfTouchPair()[0];
+        shelfPointerDrag = { id: p.id, startX: p.x, startY: p.y, panX: SHELF_CAMERA.x, panY: SHELF_CAMERA.y, moved: true, touch: true, onSlot: false };
+        return;
+      }
+    }
+    const drag = shelfPointerDrag;
+    if (!drag || drag.id !== e.pointerId) return;
+    shelfPointerDrag = null;
+    if (drag.moved) {
+      if (drag.touch || drag.onSlot) suppressClickUntil = performance.now() + 380;
+      endShelfCameraDragVisuals();
+    }
+  }
+
+  function cancelShelfCameraGesture() {
+    shelfTouchPoints.clear();
+    shelfPinch = null;
+    shelfPointerDrag = null;
+    endShelfCameraDragVisuals();
+  }
+
+  function bindShelfCameraEvents() {
+    if (!dom.shelf || !dom.shelfScene) return;
+    ensureShelfZoomHud();
+    if (dom.shelfScene.dataset.cameraBound === '1') return;
+    dom.shelfScene.dataset.cameraBound = '1';
+    dom.shelfScene.addEventListener('wheel', onShelfWheel, { passive: false });
+    dom.shelf.addEventListener('pointerdown', onShelfCameraPointerDown);
+    window.addEventListener('pointermove', onShelfCameraPointerMove, { passive: true });
+    window.addEventListener('pointerup', onShelfCameraPointerUp);
+    window.addEventListener('pointercancel', onShelfCameraPointerUp);
+    window.addEventListener('blur', cancelShelfCameraGesture);
+  }
+
+  function neutralTransform() { return 'translate3d(0px, 0px, 0px) rotateY(0deg) rotateX(0deg)'; }
+
+  function slotRestTransform(rec, i, n) {
+    return 'none';
+  }
+
+  function computeSlotTransform(rec, i, n) {
+    const m = shelfMetrics;
+    const s = m && m.slots[i];
+    if (!s) return 'none';
+    const layout = m.layout;
+    const base = { x: s.x, y: s.y };
+    const u = layout === 'ring'
+      ? clamp((s.x - m.cx) / Math.max(1, m.vw * 0.3), -1, 1)
+      : (n > 1 ? (i - (n - 1) / 2) / ((n - 1) / 2) : 0);
+    let hoverIdx = -1;
+    if (hoveredId) hoverIdx = shelfSlots.findIndex((x) => x.id === hoveredId);
+    const dxp = pointer.x - base.x;
+    const dyp = pointer.y - base.y;
+    const sig = Math.max(window.innerWidth * 0.16, 150);
+    const local = Math.exp(-(dxp * dxp + dyp * dyp) / (2 * sig * sig));
+    const dxAmp = layout === 'front' ? 6 : layout === 'side' ? 5 : 4;
+    const dyAmp = layout === 'front' ? 4 : 3;
+    let dx = pointer.nx * (dxAmp + (layout === 'front' ? 7 : 4) * Math.abs(u));
+    let dy = pointer.ny * (dyAmp + (layout === 'front' ? 4 : 2) * Math.abs(u));
+    let ry = pointer.nx * (layout === 'front' ? 8 + 6 * Math.abs(u) : layout === 'side' ? 7 + 4 * Math.abs(u) : 5 + 3 * Math.abs(u));
+    let rx = -pointer.ny * 4.2;
+    let dz = 0;
+    const sizeW = layout === 'front' ? s.cw : Math.max(s.w, s.cw * 0.62);
+    const sizeH = s.ch;
+    if (pointer.active) {
+      ry += clamp(dxp / Math.max(120, sizeW * 2.4), -1, 1) * (layout === 'ring' ? 4 : 7) * local;
+      rx += -clamp(dyp / Math.max(100, sizeH * 2.4), -1, 1) * (layout === 'ring' ? 4 : 6) * local;
+      dz += local * (layout === 'ring' ? 14 : 10);
+      dy += -local * 3;
+    }
+    if (hoverIdx !== -1 && hoverIdx !== i) {
+      const d = i - hoverIdx;
+      const spread = Math.max(0, 1 - Math.abs(d) / 3);
+      const spreadPx = layout === 'front' ? 11 : layout === 'side' ? 7 : 4;
+      dx += Math.sign(d) * spreadPx * spread;
+      ry += Math.sign(d) * (layout === 'ring' ? 1.3 : 2.2) * spread;
+    }
+    /* one shared lens lives on .shelf (2100px @ 50% 46%), exactly like the
+       inspect layer — no per-slot perspective anymore */
+    return 'translate3d(' + dx.toFixed(2) + 'px, ' + dy.toFixed(2) + 'px, ' + dz.toFixed(2) + 'px) rotateY(' + ry.toFixed(2) + 'deg) rotateX(' + rx.toFixed(2) + 'deg)';
+  }
+
+  /* true while a fly clone has taken over from a slot / the inspect rig, so the
+     live slots keep the exact pose the clone starts from / lands on */
+  let shelfFlightActive = false;
+
+  function applyParallaxToAll() {
+    if (!shelfSlots.length) return;
+    if (shelfFlightActive) return;
+    if (!entranceDone || reduceMotion.matches || dom.shelf.classList.contains('is-shelving') || dom.shelf.classList.contains('is-layout-animating')) return;
+    if (scene !== 'shelf') return;
+    const n = shelfSlots.length;
+    shelfSlots.forEach((rec, i) => {
+      rec.el.style.transform = computeSlotTransform(rec, i, n);
+    });
+    if (activeSlot && dom.hoverCard.classList.contains('is-visible')) positionHoverCard(activeSlot.el);
+  }
+
+  function startParallaxLoop() {
+    if (parallaxRaf) return;
+    let settledFrames = 0;
+    const step = () => {
+      parallaxRaf = 0;
+      if (reduceMotion.matches || !entranceDone) { pointer.nx = 0; pointer.ny = 0; applyParallaxToAll(); return; }
+      const prevX = pointer.nx;
+      const prevY = pointer.ny;
+      pointer.nx += (pointer.tx - pointer.nx) * 0.14;
+      pointer.ny += (pointer.ty - pointer.ny) * 0.14;
+      if (Math.abs(pointer.tx - pointer.nx) < 0.004) pointer.nx = pointer.tx;
+      if (Math.abs(pointer.ty - pointer.ny) < 0.004) pointer.ny = pointer.ty;
+      applyParallaxToAll();
+      const moving = pointer.tx !== pointer.nx || pointer.ty !== pointer.ny;
+      if (moving || prevX !== pointer.nx || prevY !== pointer.ny || (activeSlot && hoveredId)) {
+        settledFrames = 0;
+        parallaxRaf = requestAnimationFrame(step);
+      } else {
+        settledFrames++;
+        if (settledFrames < 2) parallaxRaf = requestAnimationFrame(step);
+        else if (pointer.active === false) { pointer.nx = 0; pointer.ny = 0; }
+      }
+    };
+    parallaxRaf = requestAnimationFrame(step);
+  }
+  function requestParallax() {
+    if (!entranceDone || reduceMotion.matches) return;
+    if (!parallaxRaf) startParallaxLoop();
+  }
+
+  /* ---------- entrance ---------- */
+  let entranceResolve = null;
+  function finishEntranceInstant() {
+    cancelShelfAnimations();
+    dom.shelf.classList.remove('is-shelving');
+    shelfSlots.forEach((rec) => { rec.el.classList.add('is-ready'); rec.el.style.opacity = ''; rec.el.style.transform = slotRestTransform(rec, 0, shelfSlots.length); });
+    if (!entranceDone) {
+      entranceDone = true;
+      updateChrome();
+      if (entranceResolve) { const r = entranceResolve; entranceResolve = null; r(); }
+      startParallaxLoop();
+    }
+  }
+
+  function startEntrance() {
+    if (scene !== 'shelf') return Promise.resolve();
+    if (!shelfSlots.length) {
+      entranceDone = true; updateChrome(); return Promise.resolve();
+    }
+    if (entranceDone) { layoutShelf(); applyParallaxToAll(); return Promise.resolve(); }
+    if (reduceMotion.matches || typeof dom.shelf.animate !== 'function' || !shelfSlots[0].el.animate) {
+      finishEntranceInstant();
+      showFirstHintOnce();
+      return Promise.resolve();
+    }
+    cancelShelfAnimations();
+    const n = shelfSlots.length;
+    entranceDone = false;
+    const m = (shelfMetrics = computeShelfMetrics(n));
+    layoutShelf();
+    shelfEntranceToken++;
+    const token = shelfEntranceToken;
+    dom.shelf.classList.add('is-shelving');
+    if (entranceResolve) { entranceResolve(); entranceResolve = null; }
+    const promise = new Promise((resolve) => { entranceResolve = resolve; });
+    let remaining = n;
+    const center = { x: m.cx, y: m.cy };
+    const order = shelfSlots.map(function (rec, i) {
+      const s = m.slots[i] || { x: center.x, y: center.y };
+      return { i: i, d: Math.hypot(s.x - center.x, (s.y - center.y) * 0.7) };
+    }).sort(function (a, b) { return a.d - b.d; });
+    const rank = {};
+    order.forEach(function (o, k) { rank[o.i] = k; });
+    shelfSlots.forEach((rec, i) => {
+      const s = m.slots[i] || { x: center.x, y: center.y, ch: m.ch, cw: m.cw };
+      const baseX = s.x;
+      const baseY = s.y;
+      const side = baseX < center.x ? -1 : 1;
+      const edgeBias = clamp(Math.abs(baseX - center.x) / Math.max(1, m.vw * 0.5), 0, 1);
+      const startX = baseX + (baseX - center.x) * 0.75 + side * (m.vw * 0.16 + 40);
+      const startY = window.innerHeight + (s.ch || m.ch) * 1.3 + (m.layout === 'ring' ? 120 : 40) + edgeBias * 40;
+      const startRot = side * (30 + edgeBias * 16) + (m.layout === 'ring' ? side * 60 : 0);
+      const midX = baseX + (startX - baseX) * 0.32 - side * 40;
+      const midY = baseY + Math.max(120, (s.ch || m.ch) * 1.05);
+      const overX = baseX - side * 10;
+      const overY = baseY - 7;
+      const keyframes = [{
+        opacity: 0,
+        transform: 'translate3d(' + (startX - baseX).toFixed(1) + 'px, ' + (startY - baseY).toFixed(1) + 'px, 0px) rotateZ(' + startRot.toFixed(1) + 'deg) rotateY(' + (-side * 58).toFixed(1) + 'deg) rotateX(16deg) scale(.82)',
+      }, {
+        opacity: 0.55,
+        offset: 0.42,
+        transform: 'translate3d(' + (midX - baseX).toFixed(1) + 'px, ' + (midY - baseY).toFixed(1) + 'px, 26px) rotateZ(' + (startRot * 0.42).toFixed(1) + 'deg) rotateY(' + (-side * 26).toFixed(1) + 'deg) rotateX(8deg) scale(.94)',
+      }, {
+        opacity: 1,
+        offset: 0.8,
+        transform: 'translate3d(' + (overX - baseX).toFixed(1) + 'px, ' + (overY - baseY).toFixed(1) + 'px, 0px) rotateZ(' + (-side * 2).toFixed(1) + 'deg) rotateY(' + (side * 2.4).toFixed(1) + 'deg) rotateX(-1.2deg) scale(1.012)',
+      }, {
+        opacity: 1,
+        transform: neutralTransform(),
+      }];
+      const delay = (rank[i] || 0) * 48 + (i % 2) * 14;
+      let anim;
+      try {
+        anim = rec.el.animate(keyframes, { duration: 1160, delay, easing: 'cubic-bezier(.2,.72,.2,1)', fill: 'both' });
+      } catch (err) { anim = null; }
+      rec.anim = anim;
+      const done = () => {
+        if (token !== shelfEntranceToken || !rec.anim) { if (anim && token !== shelfEntranceToken) { try { anim.cancel(); } catch (err) { /* ignore */ } } return; }
+        rec.el.classList.add('is-ready');
+        try { anim.cancel(); } catch (err) { /* ignore */ }
+        rec.anim = null;
+        rec.el.style.opacity = '';
+        const idx = shelfSlots.indexOf(rec);
+        rec.el.style.transform = slotRestTransform(rec, idx, n);
+        remaining--;
+        if (remaining <= 0 && token === shelfEntranceToken) {
+          dom.shelf.classList.remove('is-shelving');
+          entranceDone = true;
+          if (entranceResolve) { const r = entranceResolve; entranceResolve = null; r(); }
+          updateChrome();
+          requestParallax();
+          applyParallaxToAll();
+          if (scene === 'shelf') showFirstHintOnce();
+        }
+      };
+      if (anim) anim.finished.then(done).catch(() => { /* cancelled */ });
+      else { window.setTimeout(done, 0); }
+    });
+    // safety fallback
+    window.setTimeout(() => {
+      if (token === shelfEntranceToken && !entranceDone) finishEntranceInstant();
+    }, 2600);
+    return promise;
+  }
+
+  /* ---------- global pointer tracking ---------- */
+  function onPointerMove(e) {
+    if (e.pointerType === 'touch') {
+      pointer.x = e.clientX; pointer.y = e.clientY;
+      return;
+    }
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
+    pointer.tx = clamp((e.clientX / window.innerWidth) * 2 - 1, -1, 1);
+    pointer.ty = clamp((e.clientY / window.innerHeight) * 2 - 1, -1, 1);
+    pointer.active = true;
+    scheduleEdge();
+    if (scene === 'shelf' && entranceDone) requestParallax();
+  }
+  function onPointerLeaveWindow() {
+    pointer.active = false;
+    pointer.tx = 0; pointer.ty = 0;
+    dom.app.classList.remove('is-peek-top', 'is-peek-dock');
+    if (scene === 'shelf' && entranceDone) requestParallax();
+  }
+  function onPointerDownGlobal(e) {
+    if (e.pointerType === 'touch') return;
+    if (pointerDown && pointerDown.slot) {
+      pointerDown.startX = e.clientX;
+      pointerDown.startY = e.clientY;
+    }
+  }
+  function onPointerMoveGlobal(e) {
+    if (!pointerDown || !pointerDown.slot) return;
+    if (Math.abs(e.clientX - pointerDown.x) > 7 || Math.abs(e.clientY - pointerDown.y) > 7) pointerDown.moved = true;
+  }
+  function onPointerUpGlobal() {
+    if (pointerDown && pointerDown.slot) { pointerDown.slot.el.classList.remove('is-pressed'); }
+    pointerDown = null;
+  }
+
+  /* ---------- empty states + restore ---------- */
+  function updateEmptyStates() {
+    const empty = catalog.length === 0;
+    if (dom.shelfEmpty) dom.shelfEmpty.hidden = !empty;
+    if (dom.wallEmpty) dom.wallEmpty.hidden = ! empty;
+    if (dom.wall) dom.wall.classList.toggle('is-empty', empty);
+    if (dom.emptyRestoreBtn) dom.emptyRestoreBtn.hidden = removedSeeds.size === 0;
+    if (dom.wallRestoreBtn) dom.wallRestoreBtn.hidden = removedSeeds.size === 0;
+  }
+
+  function restoreSeeds() {
+    if (removedSeeds.size === 0) { showToast('All nine records are already in the room.', { plain: true, icon: 'info' }); return; }
+    removedSeeds.clear();
+    saveState();
+    buildCatalog();
+    renderWall();
+    rebuildShelf(false);
+    updateEmptyStates();
+    syncHoverCardAfterLayout();
+    if (scene === 'shelf') {
+      shelfSlots.forEach((s) => { if (!s.anim) s.el.classList.remove('is-ready'); });
+      layoutShelf();
+      entranceDone = false;
+      startEntrance();
+    } else if (scene === 'wall') {
+      renderWall();
+    }
+    showToast('The nine original records are back on the shelf.', { icon: 'check' });
+    announce('Collection restored');
+  }
+
+  /* ==========================================================================
+     PART 3 — INSPECT, THE CD MACHINE, PACKING, DOCK
+     ========================================================================== */
+  const AUDIO = dom.audio;
+  let pendingSeek = 0;
+  /* v4 stage state: deck preview while dragging a disc out of the case, plus
+     the case-disc drag session and account state. */
+  let deckPeek = false;
+  let caseDiscDrag = null;
+  let discHoverId = 0;
+  let account = { loggedIn: false, user: null };
+  let loginOpen = false;
+  let loginSeq = 0;
+  let loginPollTimer = 0;
+  let loginKey = '';
+  let qrLibPromise = null;
+  let playFlow = 0;
+  let promptNudgeTimer = 0;
+
+  function inspectIsMobile() { return window.innerWidth <= 820; }
+
+  /* world-space layout of the inspect composition (px, relative to the rig centre).
+     Case base is 340x300; the open lid swings left ~300px; a loose disc is 236px. */
+  const INSPECT_OPEN_SPAN = 692;
+  const INSPECT_OPEN_DISC_SPAN = 975;
+  const INSPECT_DISC_SIZE = 236;
+  const INSPECT_OPEN_DX = 174;
+  const INSPECT_OPEN_DISC_DX = 32;
+  const INSPECT_OPEN_DISC_X = 370;
+  function compositionMetrics() {
+    const mobile = inspectIsMobile();
+    if (!inspect.open) return { caseDx: 0, discX: 0, discY: 0, spanX: 340, spanY: 300, groupOffsetY: 0 };
+    if (!inspect.discOut) return { caseDx: INSPECT_OPEN_DX, discX: 0, discY: 0, spanX: INSPECT_OPEN_SPAN, spanY: 300, groupOffsetY: 0 };
+    if (mobile) return { caseDx: INSPECT_OPEN_DX, discX: 0, discY: 302, spanX: INSPECT_OPEN_SPAN, spanY: 570, groupOffsetY: 135 };
+    return { caseDx: INSPECT_OPEN_DISC_DX, discX: INSPECT_OPEN_DISC_X, discY: 0, spanX: INSPECT_OPEN_DISC_SPAN, spanY: 300, groupOffsetY: 0 };
+  }
+
+  /* ---------- discs + inspect markup ---------- */
+  function discInnerMarkup(album) {
+    const label = album.cover ? coverUrl(album, 420) : '';
+    return '<div class="disc-rotor" aria-hidden="true">' +
+      '<div class="disc-face disc-face--label">' +
+        '<span class="disc-label-fallback">' + esc(letterOf(album.name)) + '</span>' +
+        (label ? '<img class="disc-label-art" src="' + esc(label) + '" alt="" draggable="false" onerror="this.style.opacity=0">' : '') +
+      '</div>' +
+      '<div class="disc-face disc-face--data"></div>' +
+    '</div>' +
+    '<span class="disc-hole" aria-hidden="true"></span>' +
+    '<span class="disc-gloss" aria-hidden="true"></span>';
+  }
+
+  function getInspectEls() {
+    return {
+      caseEl: dom.inspectRig.querySelector('.inspect-case'),
+      lidEl: dom.inspectRig.querySelector('.insp-lid'),
+      trayWrap: dom.inspectRig.querySelector('.in-tray'),
+      trayDisc: dom.inspectRig.querySelector('#trayDisc'),
+      baseEl: dom.inspectRig.querySelector('.insp-base')
+    };
+  }
+
+  function inspectMarkup(album) {
+    const p = album.palette;
+    const cover = album.cover ? coverUrl(album, 700) : '';
+    const back = album.cover ? coverUrl(album, 520) : '';
+    const sw = (p.swatch || []).slice(0, 4);
+    const tags = (album.tags || []).slice(0, 5).join(' · ');
+    return '<div class="inspect-case" id="inspectCase">' +
+      '<div class="insp-base" aria-hidden="true">' +
+        '<div class="ib-face ib-front"></div>' +
+        '<div class="ib-face ib-back">' + caseBackMarkup(album) + '</div>' +
+        '<div class="ib-face ib-left"></div><div class="ib-face ib-right"></div>' +
+        '<div class="ib-face ib-top"></div><div class="ib-face ib-bottom"></div>' +
+        caseTrayMarkup(album, { live: true }) +
+      '</div>' +
+      '<div class="insp-lid" id="inspLid" role="button" tabindex="-1" aria-label="Open or close the lid">' +
+        '<div class="lid-face lf-front">' +
+          '<span class="case-fallback">' + esc(letterOf(album.name)) + '</span>' +
+          (cover ? '<img class="cover-img" src="' + esc(cover) + '" alt="" draggable="false" onerror="this.closest(\'.lf-front\').classList.add(\'img-broken\')">' : '') +
+        '</div>' +
+        '<div class="lid-face lf-back">' +
+          '<div class="booklet">' +
+            (back ? '<img class="booklet-art" src="' + esc(back) + '" alt="" draggable="false" onerror="this.style.opacity=0">' : '') +
+            '<span class="booklet-veil"></span><span class="booklet-grain"></span>' +
+            '<div class="booklet-copy">' +
+              '<p class="booklet-kicker">' + esc(album.catalog + ' · ' + (album.releaseYear || '—')) + '</p>' +
+              '<p class="booklet-title">' + esc(album.name) + '</p>' +
+              '<p class="booklet-artist">' + esc(album.artist) + '</p>' +
+              '<span class="booklet-rule"></span>' +
+              (tags ? '<p class="booklet-tags">' + esc(tags) + '</p>' : '') +
+              '<div class="booklet-palette"><span class="booklet-palette-label">Palette</span><span class="booklet-palette-name">' + esc(p.name) + ' <em>' + esc(p.nameEn || '') + '</em></span><span class="booklet-dots">' +
+                sw.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('') +
+              '</span></div>' +
+              '<div class="booklet-foot"><span>Echos Archive</span><span>' + esc(album.catalog) + '</span></div>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="lid-face lf-left"></div><div class="lid-face lf-right"></div>' +
+        '<div class="lid-face lf-top"></div><div class="lid-face lf-bottom"></div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function applyStageAmbient(album, opts) {
+    if (!album) return;
+    opts = opts || {};
+    const p = album.palette || {};
+    dom.app.style.setProperty('--ambient-a', p.bg || '#e6c7c0');
+    dom.app.style.setProperty('--ambient-b', p.accent || '#c7d0b7');
+    dom.app.style.setProperty('--ambient-c', p.alt || '#e7d8b9');
+    if (opts.cover) {
+      const src = album.cover ? coverUrl(album, 700) : '';
+      if (dom.ambientCoverImg) {
+        if (src) dom.ambientCoverImg.src = src;
+        dom.app.classList.toggle('has-cover-ambient', !!src);
+      }
+    }
+  }
+  function clearStageAmbient() {
+    dom.app.style.removeProperty('--ambient-a');
+    dom.app.style.removeProperty('--ambient-b');
+    dom.app.style.removeProperty('--ambient-c');
+    dom.app.classList.remove('has-cover-ambient');
+  }
+
+  /* ---------- composition solver: inspect, loose disc, playing stage ---------- */
+  function computeDesiredRig() {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const mobile = vw <= 820;
+    if (scene === 'inspect') {
+      const comp = compositionMetrics();
+      if (deckPeek) {
+        /* the deck quietly slides in while a disc is lifted out of the case */
+        if (mobile) {
+          const stageTop = 58;
+          const stageBottom = Math.max(stageTop + 230, vh - 150);
+          const stageH = stageBottom - stageTop;
+          const cy = stageTop + stageH / 2;
+          const availW = vw - 22;
+          const gap = 10;
+          const deckSize = clamp(Math.min(availW * 0.4, stageH * 0.56), 132, 212);
+          /* An opened jewel case projects past its layout box on the hinge side
+             (its lid is rotated in 3D). Reserve that overhang so the lid never
+             clips against the viewport edge under the stronger perspective. */
+          const lidPad = inspect.open ? 216 : 0;
+          let scale = Math.min(0.72, (availW - gap - deckSize) / (comp.spanX + lidPad), Math.max(0.2, (stageH - 14) / 300));
+          scale = Math.max(0.2, scale);
+          const caseW = comp.spanX * scale;
+          const total = caseW + gap + deckSize;
+          const left = Math.max(8, (vw - total) / 2);
+          return {
+            x: left + caseW / 2, y: cy, scale: scale, caseDx: comp.caseDx, discX: 0, discY: 0,
+            deckX: left + caseW + gap + deckSize / 2, deckY: cy, deckSize: deckSize
+          };
+        }
+        const pad = clamp(vw * 0.04, 28, 88);
+        const deckSize = clamp(vw * 0.24, 240, 332);
+        const gap = clamp(vw * 0.035, 22, 54);
+        const avail = Math.max(280, vw - pad * 2);
+        const scale = Math.max(0.24, Math.min(0.82, (avail - gap - deckSize) / comp.spanX, (vh - 120) / comp.spanY));
+        const caseW = comp.spanX * scale;
+        const total = caseW + gap + deckSize;
+        const left = Math.max(12, pad + Math.max(0, (avail - total) / 2));
+        const y = vh * 0.49;
+        return {
+          x: left + caseW / 2, y: y, scale: scale, caseDx: comp.caseDx, discX: 0, discY: 0,
+          deckX: left + caseW + gap + deckSize / 2, deckY: y, deckSize: deckSize
+        };
+      }
+      if (mobile) {
+        const stageTop = 66;
+        const stageBottom = vh - 150;
+        const stageH = Math.max(230, stageBottom - stageTop);
+        const cy = stageTop + stageH / 2;
+        const fitW = Math.min(0.9, (vw - 26) / comp.spanX);
+        const fitH = Math.min(0.9, (stageH - 16) / comp.spanY);
+        const scale = Math.max(0.16, Math.min(fitW, fitH));
+        const y = cy - comp.groupOffsetY * scale;
+        return { x: vw / 2, y: y, scale: scale, caseDx: comp.caseDx, discX: comp.discX, discY: comp.discY };
+      }
+      const pad = clamp(vw * 0.06, 44, 130);
+      const scale = Math.max(0.28, Math.min(0.94, (vw - pad * 2) / comp.spanX, (vh - 110) / comp.spanY));
+      return { x: vw / 2, y: vh * 0.5 - comp.groupOffsetY * scale, scale: scale, caseDx: comp.caseDx, discX: comp.discX, discY: comp.discY };
+    }
+    if (scene === 'playing') {
+      const open = inspect.open;
+      const spanX = open ? INSPECT_OPEN_SPAN : 340;
+      const showDeck = player.discOnDeck || deckPeek || player.state === 'loading' || inspect.holdStage;
+      if (!showDeck) {
+        /* the disc is back in its case and the deck has faded out: the
+           record owns the stage again, with only the info panel beside it */
+        const comp = compositionMetrics();
+        if (mobile) {
+          const panelH = Math.min(Math.max(dom.infoPanel.offsetHeight || 300, 190), vh * 0.52);
+          const stageTop = 58;
+          const stageBottom = Math.max(stageTop + 190, vh - panelH - 40);
+          const stageH = stageBottom - stageTop;
+          const cy = stageTop + stageH / 2;
+          const scale = Math.max(0.16, Math.min(0.62, (vw - 24) / comp.spanX, (stageH - 14) / comp.spanY));
+          return {
+            x: vw / 2, y: cy - comp.groupOffsetY * scale, scale: scale,
+            caseDx: open ? INSPECT_OPEN_DX : 0, discX: 0, discY: 0
+          };
+        }
+        const pad = clamp(vw * 0.03, 18, 54);
+        const panelW = dom.infoPanel.offsetWidth || Math.min(vw * 0.29, 360);
+        const cs = getComputedStyle(dom.infoPanel);
+        const rightPx = parseFloat(cs.right) || 0;
+        const rightLimit = vw - rightPx - panelW - 14;
+        const avail = Math.max(220, rightLimit - pad * 2);
+        const scale = Math.max(0.2, Math.min(0.78, avail / comp.spanX, (vh - 120) / comp.spanY));
+        return {
+          x: pad + avail / 2, y: vh * 0.49, scale: scale,
+          caseDx: open ? INSPECT_OPEN_DX : 0, discX: 0, discY: 0
+        };
+      }
+      if (mobile) {
+        const panelH = Math.min(Math.max(dom.infoPanel.offsetHeight || 300, 190), vh * 0.52);
+        const stageTop = 58;
+        const stageBottom = Math.max(stageTop + 190, vh - panelH - 40);
+        const stageH = stageBottom - stageTop;
+        const cy = stageTop + stageH / 2;
+        const availW = vw - 22;
+        const gap = 10;
+        let deckSize = clamp(Math.min(availW * 0.4, stageH * 0.56), 132, 212);
+        const maxCaseW = Math.max(110, availW - gap - deckSize);
+        const lidPad = open ? 216 : 0;
+        let scale = Math.min(maxCaseW / (spanX + lidPad), Math.max(0.18, (stageH - 14) / 300), 0.62);
+        scale = Math.max(0.16, scale);
+        const caseW = spanX * scale;
+        const total = caseW + gap + deckSize;
+        const left = Math.max(8, (vw - total) / 2);
+        return {
+          x: left + caseW / 2, y: cy, scale: scale, caseDx: open ? INSPECT_OPEN_DX : 0, discX: 0, discY: 0,
+          deckX: left + caseW + gap + deckSize / 2, deckY: cy, deckSize: deckSize
+        };
+      }
+      const pad = clamp(vw * 0.03, 18, 54);
+      const panelW = dom.infoPanel.offsetWidth || Math.min(vw * 0.29, 360);
+      const cs = getComputedStyle(dom.infoPanel);
+      const rightPx = parseFloat(cs.right) || 0;
+      const rightLimit = vw - rightPx - panelW - 14;
+      const deckSize = clamp(vw * 0.24, 240, 336);
+      const gap = clamp(vw * 0.035, 22, 54);
+      const avail = Math.max(220, rightLimit - pad * 2);
+      let scale = Math.min(0.82, (avail - gap - deckSize) / spanX);
+      scale = Math.max(0.22, scale);
+      const caseW = spanX * scale;
+      const total = caseW + gap + deckSize;
+      let left = Math.max(12, pad + Math.max(0, (avail - total) / 2));
+      if (open) {
+        /* The opened lid swings toward the viewer and projects ~100 local px
+           past the book's layout box; nudge the stage right so it keeps a
+           margin at the viewport edge while staying clear of the info panel. */
+        const minLeft = 102 * scale + 10;
+        const maxLeft = Math.max(12, rightLimit - total - 8);
+        left = Math.min(Math.max(left, minLeft), maxLeft);
+      }
+      const y = vh * 0.49;
+      return {
+        x: left + caseW / 2, y: y, scale: scale, caseDx: open ? INSPECT_OPEN_DX : 0, discX: 0, discY: 0,
+        deckX: left + caseW + gap + deckSize / 2, deckY: y, deckSize: deckSize
+      };
+    }
+    return null;
+  }
+  function applySceneLayout(instant) {
+    const t = computeDesiredRig();
+    if (!t) return;
+    const apply = function () {
+      dom.inspectRig.style.setProperty('--rig-x', t.x + 'px');
+      dom.inspectRig.style.setProperty('--rig-y', t.y + 'px');
+      dom.inspectRig.style.setProperty('--rig-scale', String(t.scale));
+      dom.inspectRig.style.setProperty('--case-dx', (t.caseDx || 0) + 'px');
+      dom.inspectRig.style.setProperty('--disc-x', (t.discX || 0) + 'px');
+      dom.inspectRig.style.setProperty('--disc-y', (t.discY || 0) + 'px');
+      if (t.deckX != null) {
+        dom.deck.style.setProperty('--deck-x', t.deckX + 'px');
+        dom.deck.style.setProperty('--deck-y', (t.deckY != null ? t.deckY : window.innerHeight / 2) + 'px');
+        if (t.deckSize) dom.deck.style.setProperty('--ds', t.deckSize + 'px');
+      }
+      if (dom.returnPrompt) {
+        /* anchor the return prompt just below the case, inside the record area */
+        const cx = t.x + (t.caseDx || 0) * t.scale;
+        let cy = t.y + 150 * t.scale + 36;
+        const maxY = window.innerHeight - 64;
+        cy = Math.max(96, Math.min(maxY, cy));
+        dom.returnPrompt.style.setProperty('--prompt-x', clamp(cx, 112, window.innerWidth - 112) + 'px');
+        dom.returnPrompt.style.setProperty('--prompt-y', cy + 'px');
+      }
+    };
+    dom.inspectLayer.classList.toggle('is-deck-peek', !!deckPeek);
+    if (!instant && !reduceMotion.matches) { apply(); return; }
+    dom.inspectLayer.classList.add('is-instant');
+    apply();
+    void dom.inspectRig.offsetWidth;
+    dom.inspectLayer.classList.remove('is-instant');
+  }
+
+  /* ---------- unified jewel-case hand-off: model ⇄ shelf slot / wall tile -----
+     Every shelf slot, wall morph and inspect rig now shows the SAME 340×300×30
+     model (.insp-base + .insp-lid). A flight is one real object moving — no
+     cross-fade between two different boxes.
+       flyShelfOpen   : shelf slot pose (parallax + camera) → inspect rest pose
+       flyShelfReturn : inspect pose (rotation / lid / off-centre) → slot pose
+       flyWallOpen    : flat sleeve → front-view case at the rig → inspect pose
+       flyWallReturn  : front-view case → flat sleeve melting into the wall tile
+     Only the shelf / wall branches of openInspect / returnCaseToLibraryView
+     use these; reduced-motion keeps the short legacy paths. */
+  const CASE_W = 340;
+  const CASE_H = 300;
+  /* closed jewel-case depth = 30 (a real jewel case is ~10mm on a 142mm sleeve,
+     ≈ 24px on this 340px model; 30 keeps the plastic shell readable):
+     base −8…+8, lid hinge plane +17, lid faces ±5 → outer faces +12…+22 */
+  const CASE_LID_Z = 17; /* the lid's hinge plane (was 25 in the 46-deep model) */
+  const CASE_FACE_Z = 5; /* lf-front / lf-back sit ±5 around the lid plane */
+  const CASE_FLAT_Z = -CASE_LID_Z; /* lid-front local z that lands on the wall plane (z 0) */
+
+  function shelfCameraCss() {
+    if (shelfCameraIsIdle()) return 'translate3d(0px, 0px, 0px) scale(1)';
+    return 'translate3d(' + SHELF_CAMERA.x.toFixed(2) + 'px, ' + SHELF_CAMERA.y.toFixed(2) + 'px, 0px) scale(' + SHELF_CAMERA.zoom.toFixed(4) + ')';
+  }
+
+  function baseStageTransform(s) {
+    return 'translate(-50%, -50%) rotateZ(' + s.rz + 'deg) rotateY(' + s.ry + 'deg) rotateX(' + s.rx + 'deg) scale(' + (s.cw / 340).toFixed(5) + ')';
+  }
+
+  function buildShelfStage(album, opts) {
+    opts = opts || {};
+    const root = document.createElement('div');
+    root.className = 'fly-shelf';
+    root.setAttribute('aria-hidden', 'true');
+    const cam = document.createElement('div');
+    cam.className = 'fly-shelf-cam';
+    const slot = document.createElement('div');
+    slot.className = 'fly-shelf-slot';
+    let shadow = null;
+    if (opts.shadow !== false) {
+      shadow = document.createElement('span');
+      shadow.className = 'slot-shadow';
+      slot.appendChild(shadow);
+    }
+    const stage = document.createElement('div');
+    stage.className = 'slot-stage';
+    stage.innerHTML = caseModelMarkup(album, { tray: !!opts.tray });
+    slot.appendChild(stage);
+    cam.appendChild(slot);
+    root.appendChild(cam);
+    setVars(root, paletteVars(album.palette, album.focal));
+    return { root: root, cam: cam, slot: slot, stage: stage, model: stage.firstElementChild, shadow: shadow };
+  }
+
+  function buildWallStage(album, ar, opts) {
+    opts = opts || {};
+    const root = document.createElement('div');
+    root.className = 'fly-wall';
+    root.setAttribute('aria-hidden', 'true');
+    const holder = document.createElement('div');
+    holder.className = 'fly-wall-holder';
+    holder.innerHTML = caseModelMarkup(album, { tray: !!opts.tray });
+    root.appendChild(holder);
+    setVars(root, paletteVars(album.palette, album.focal));
+    return { root: root, holder: holder, model: holder.firstElementChild, ar: clamp(ar || 1, 0.4, 2.6) };
+  }
+
+  function wallHolderTransform(cx, cy, scale) {
+    return 'translate3d(' + (cx - 170).toFixed(1) + 'px, ' + (cy - 150).toFixed(1) + 'px, 0px) scale(' + scale.toFixed(4) + ')';
+  }
+
+  function caseSideFaces(model) {
+    return ['lf-back', 'lf-left', 'lf-right', 'lf-top', 'lf-bottom']
+      .map(function (cls) { return model.querySelector('.' + cls); })
+      .filter(Boolean);
+  }
+
+  /* Re-create the tray's state inside a return flight: the disc either still
+     sits in the tray (possibly rotated by a hand drag) or the tray is empty
+     because the disc is currently out — the same thing the inspect rig shows. */
+  function applyFlightTray(root, tray) {
+    if (!root || !tray) return;
+    const wrap = root.querySelector('.in-tray');
+    if (wrap) wrap.classList.toggle('is-away', !!tray.away);
+    const disc = root.querySelector('.in-tray .disc');
+    if (disc) disc.style.transform = 'rotateX(' + (tray.rx || 0).toFixed(2) + 'deg) rotateY(' + (tray.ry || 0).toFixed(2) + 'deg)';
+  }
+
+  function flyWallOpen(album, source, target, finishOpen) {
+    const parts = buildWallStage(album, source.ratio);
+    const root = parts.root;
+    const holder = parts.holder;
+    const model = parts.model;
+    const cover = model.querySelector('.lf-front');
+    const base = model.querySelector('.insp-base');
+    const sides = caseSideFaces(model);
+    if (!cover || !base) { parts.root.remove(); return false; }
+    const ar = parts.ar;
+    const H0 = CASE_W / ar;
+    const s0 = source.scale || 0.3;
+    const s1 = target.scale;
+    const targetCx = target.x + (target.caseDx || 0) * target.scale;
+    const targetCy = target.y;
+    const DUR = 860;
+    root.classList.add('is-flat');
+    holder.style.transform = wallHolderTransform(source.cx, source.cy, s0);
+    cover.style.height = H0.toFixed(2) + 'px';
+    cover.style.marginTop = (-H0 / 2).toFixed(2) + 'px';
+    cover.style.transform = 'translateZ(' + CASE_FLAT_Z + 'px)';
+    dom.flyLayer.appendChild(root);
+    let settled = false;
+    const anims = [];
+    let flatTimer = 0;
+    const land = function () {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(flatTimer);
+      anims.forEach(function (a) { try { a.cancel(); } catch (err) { /* ignore */ } });
+      try { root.remove(); } catch (err) { /* ignore */ }
+      if (inspect.albumId !== album.id) return;
+      /* hand over in the front-view pose with no transition, then settle into
+         the resting inspection angle so the turn continues seamlessly */
+      const caseEl = dom.inspectRig.querySelector('.inspect-case');
+      dom.inspectLayer.classList.add('is-instant');
+      if (caseEl) {
+        caseEl.style.setProperty('--irx', '0deg');
+        caseEl.style.setProperty('--iry', '0deg');
+        caseEl.style.setProperty('--irz', '0deg');
+      }
+      dom.inspectRig.classList.remove('is-arriving');
+      void dom.inspectRig.offsetWidth;
+      dom.inspectLayer.classList.remove('is-instant');
+      finishOpen();
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          if (inspect.albumId === album.id) applyInspectRotation();
+        });
+      });
+    };
+    window.setTimeout(land, 1400);
+    try {
+      /* the sleeve flies to the rig while folding into the case */
+      anims.push(holder.animate([
+        { transform: wallHolderTransform(source.cx, source.cy, s0) },
+        { transform: wallHolderTransform(targetCx, targetCy, s1) }
+      ], { duration: DUR, easing: 'cubic-bezier(.22,.8,.16,1)', fill: 'both' }));
+      /* the lid front: grows from the sleeve's ratio to the 340×300 face while
+         rising off the wall plane (z 0) to its resting depth (z +22 = lid 17 + face 5) */
+      anims.push(cover.animate([
+        { height: H0.toFixed(2) + 'px', marginTop: (-H0 / 2).toFixed(2) + 'px', transform: 'translateZ(' + CASE_FLAT_Z + 'px)' },
+        { height: CASE_H + 'px', marginTop: (-CASE_H / 2) + 'px', transform: 'translateZ(' + CASE_FACE_Z + 'px)' }
+      ], { duration: DUR, easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'both' }));
+      /* the rest of the case materialises as the sleeve peels off the wall */
+      anims.push(base.animate([
+        { opacity: 0, offset: 0 }, { opacity: 0, offset: 0.44 }, { opacity: 1, offset: 0.8 }, { opacity: 1, offset: 1 }
+      ], { duration: DUR, easing: 'linear', fill: 'both' }));
+      sides.forEach(function (face) {
+        anims.push(face.animate([
+          { opacity: 0, offset: 0 }, { opacity: 0, offset: 0.44 }, { opacity: 1, offset: 0.8 }, { opacity: 1, offset: 1 }
+        ], { duration: DUR, easing: 'linear', fill: 'both' }));
+      });
+      /* the case turns in the hand mid-flight, ending front-facing */
+      anims.push(model.animate([
+        { transform: 'rotateZ(0deg) rotateY(0deg) rotateX(0deg)' },
+        { transform: 'rotateZ(0deg) rotateY(-32deg) rotateX(5deg)', offset: 0.46 },
+        { transform: 'rotateZ(0deg) rotateY(0deg) rotateX(0deg)' }
+      ], { duration: DUR, easing: 'cubic-bezier(.34,.6,.3,1)', fill: 'both' }));
+      flatTimer = window.setTimeout(function () { if (!settled) root.classList.remove('is-flat'); }, DUR * 0.46);
+      anims[0].finished.then(land).catch(function () { /* cancelled */ });
+    } catch (err) { land(); }
+    return true;
+  }
+
+  function flyWallReturn(album, origin, targetRect, land) {
+    const ar = clamp(targetRect.width / Math.max(1, targetRect.height), 0.4, 2.6);
+    const parts = buildWallStage(album, ar, { tray: true });
+    const root = parts.root;
+    const holder = parts.holder;
+    const model = parts.model;
+    const cover = model.querySelector('.lf-front');
+    const base = model.querySelector('.insp-base');
+    const sides = caseSideFaces(model);
+    if (!cover || !base) { root.remove(); land(); return; }
+    /* the CD travels inside its case; it only dissolves once the case itself
+       dissolves into the flat sleeve (the tray lives inside the base) */
+    applyFlightTray(root, origin.tray);
+    const H1 = CASE_W / ar;
+    const tileCx = targetRect.left + targetRect.width / 2;
+    const tileCy = targetRect.top + targetRect.height / 2;
+    const s0 = origin.scale;
+    const s1 = targetRect.width / CASE_W;
+    const DUR = 800;
+    holder.style.transform = wallHolderTransform(origin.cx, origin.cy, s0);
+    cover.style.height = CASE_H + 'px';
+    cover.style.marginTop = (-CASE_H / 2) + 'px';
+    cover.style.transform = 'translateZ(' + CASE_FACE_Z + 'px)';
+    dom.flyLayer.appendChild(root);
+    let lid = null;
+    const lidEl = model.querySelector('.insp-lid');
+    if (origin.lidOpen && lidEl && origin.lid && origin.lid !== 'none') {
+      lidEl.style.transform = origin.lid;
+      lid = lidEl;
+    }
+    let settled = false;
+    const anims = [];
+    let flatTimer = 0;
+    const done = function () {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(flatTimer);
+      anims.forEach(function (a) { try { a.cancel(); } catch (err) { /* ignore */ } });
+      try { root.remove(); } catch (err) { /* ignore */ }
+      land();
+    };
+    window.setTimeout(done, 1500);
+    try {
+      anims.push(holder.animate([
+        { transform: wallHolderTransform(origin.cx, origin.cy, s0) },
+        { transform: wallHolderTransform(tileCx, tileCy, s1) }
+      ], { duration: DUR, easing: 'cubic-bezier(.3,.72,.16,1)', fill: 'both' }));
+      /* the front face shrinks back to the tile's ratio and drops to the wall plane */
+      anims.push(cover.animate([
+        { height: CASE_H + 'px', marginTop: (-CASE_H / 2) + 'px', transform: 'translateZ(' + CASE_FACE_Z + 'px)' },
+        { height: H1.toFixed(2) + 'px', marginTop: (-H1 / 2).toFixed(2) + 'px', transform: 'translateZ(' + CASE_FLAT_Z + 'px)' }
+      ], { duration: DUR, easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'both' }));
+      /* case material dissolves while the sleeve floats up and turns flat */
+      anims.push(base.animate([
+        { opacity: 1, offset: 0 }, { opacity: 0, offset: 0.56 }, { opacity: 0, offset: 1 }
+      ], { duration: DUR, easing: 'linear', fill: 'both' }));
+      sides.forEach(function (face) {
+        anims.push(face.animate([
+          { opacity: 1, offset: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 0, offset: 1 }
+        ], { duration: DUR, easing: 'linear', fill: 'both' }));
+      });
+      anims.push(model.animate([
+        { transform: 'rotateZ(0deg) rotateY(0deg) rotateX(0deg)' },
+        { transform: 'rotateZ(0deg) rotateY(-28deg) rotateX(4deg)', offset: 0.45 },
+        { transform: 'rotateZ(0deg) rotateY(0deg) rotateX(0deg)' }
+      ], { duration: DUR, easing: 'cubic-bezier(.34,.6,.3,1)', fill: 'both' }));
+      flatTimer = window.setTimeout(function () { if (!settled) root.classList.add('is-flat'); }, DUR * 0.5);
+      if (lid) {
+        anims.push(lid.animate([
+          { transform: origin.lid },
+          { transform: 'translateZ(' + CASE_LID_Z + 'px) rotateY(0deg)' }
+        ], { duration: 320, easing: 'cubic-bezier(.4,.1,.2,1)', fill: 'both' }));
+      }
+      anims[0].finished.then(done).catch(function () { /* cancelled */ });
+    } catch (err) { done(); }
+  }
+
+  /* The returning inspect rig at the moment it is captured: its rest position /
+     scale (including any hand drag) and the orientation it currently shows. */
+  function shelfReturnOrigin(caseEl) {
+    if (!caseEl) return null;
+    const rig = dom.inspectRig;
+    let cx = parseFloat(rig.style.getPropertyValue('--rig-x'));
+    let cy = parseFloat(rig.style.getPropertyValue('--rig-y'));
+    let scale = parseFloat(rig.style.getPropertyValue('--rig-scale'));
+    const caseDx = parseFloat(rig.style.getPropertyValue('--case-dx')) || 0;
+    if (!isFinite(cx) || !isFinite(cy) || !isFinite(scale) || scale <= 0) {
+      const r = caseEl.getBoundingClientRect();
+      if (!r.width) return null;
+      cx = r.left + r.width / 2;
+      cy = r.top + r.height / 2;
+      scale = r.width / CASE_W;
+    } else {
+      cx += caseDx * scale;
+    }
+    const lidEl = rig.querySelector('.insp-lid');
+    let lid = null;
+    let lidOpen = false;
+    if (lidEl) {
+      const cs = getComputedStyle(lidEl).transform;
+      if (cs && cs !== 'none') {
+        lid = cs;
+        lidOpen = cs !== 'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, ' + CASE_LID_Z + ', 1)';
+      }
+    }
+    /* the disc that sits in (or is missing from) the tray goes with the case */
+    const trayWrap = rig.querySelector('.in-tray');
+    const tray = trayWrap ? {
+      away: trayWrap.classList.contains('is-away'),
+      rx: inspect.discRx || 0,
+      ry: inspect.discRy || 0
+    } : null;
+    return { cx: cx, cy: cy, scale: scale, rx: inspect.rx, ry: inspect.ry, rz: inspect.rz, lid: lid, lidOpen: lidOpen, tray: tray };
+  }
+
+  function flyShelfOpen(album, rec, target, finishOpen) {
+    if (!rec || !target) return false;
+    const idx = shelfSlots.indexOf(rec);
+    const m = shelfMetrics;
+    const s = m && m.slots ? m.slots[idx] : null;
+    if (!s) return false;
+    const ring = m.layout === 'ring';
+    const liveCase = rec.el.querySelector('.inspect-case');
+    const liveShadow = rec.el.querySelector('.slot-shadow');
+    let caseFrom = 'none';
+    if (liveCase) {
+      const cs = getComputedStyle(liveCase).transform;
+      if (cs && cs !== 'none') caseFrom = cs;
+    }
+    let shadowOp = 0;
+    if (liveShadow && getComputedStyle(liveShadow).display !== 'none') shadowOp = parseFloat(getComputedStyle(liveShadow).opacity) || 0;
+    const parts = buildShelfStage(album, { shadow: !ring && !!liveShadow });
+    shelfFlightActive = true;
+    dom.flyLayer.appendChild(parts.root);
+
+    const camCss = shelfCameraCss();
+    parts.cam.style.transform = camCss;
+    parts.slot.style.left = s.left + 'px';
+    parts.slot.style.top = s.top + 'px';
+    parts.slot.style.width = s.w + 'px';
+    parts.slot.style.height = s.h + 'px';
+    const slotFrom = rec.el.style.transform || 'none';
+    parts.slot.style.transform = slotFrom;
+    const stageFrom = baseStageTransform(s);
+    parts.stage.style.transform = stageFrom;
+    if (caseFrom !== 'none') parts.model.style.transform = caseFrom;
+    if (parts.shadow) parts.shadow.style.opacity = String(shadowOp);
+
+    const targetCx = target.x + (target.caseDx || 0) * target.scale;
+    const targetCy = target.y;
+    const slotTo = 'translate3d(' + (targetCx - (s.left + s.w / 2)).toFixed(2) + 'px, ' + (targetCy - (s.top + s.h / 2)).toFixed(2) + 'px, 0px) rotateY(0deg) rotateX(0deg)';
+    const stageTo = 'translate(-50%, -50%) rotateZ(0deg) rotateY(-14deg) rotateX(-4deg) scale(' + target.scale.toFixed(4) + ')';
+    const DUR = 820;
+    const EASE = 'cubic-bezier(.22,.8,.16,1)';
+    let settled = false;
+    const anims = [];
+    let timer = 0;
+    const land = function () {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      anims.forEach(function (a) { try { a.cancel(); } catch (err) { /* ignore */ } });
+      try { parts.root.remove(); } catch (err) { /* ignore */ }
+      shelfFlightActive = false;
+      if (inspect.albumId !== album.id) return;
+      /* the clone ends in the rig's rest pose: swap with no transition */
+      dom.inspectLayer.classList.add('is-instant');
+      dom.inspectRig.classList.remove('is-arriving');
+      void dom.inspectRig.offsetWidth;
+      dom.inspectLayer.classList.remove('is-instant');
+      finishOpen();
+    };
+    timer = window.setTimeout(land, DUR + 380);
+    try {
+      anims.push(parts.cam.animate([
+        { transform: camCss },
+        { transform: 'translate3d(0px, 0px, 0px) scale(1)' }
+      ], { duration: DUR, easing: EASE, fill: 'both' }));
+      anims.push(parts.slot.animate([
+        { transform: slotFrom },
+        { transform: slotTo }
+      ], { duration: DUR, easing: EASE, fill: 'both' }));
+      anims.push(parts.stage.animate([
+        { transform: stageFrom },
+        { transform: stageTo }
+      ], { duration: DUR, easing: EASE, fill: 'both' }));
+      if (caseFrom !== 'none') {
+        anims.push(parts.model.animate([
+          { transform: caseFrom },
+          { transform: 'none' }
+        ], { duration: 560, easing: EASE, fill: 'both' }));
+      }
+      if (parts.shadow) {
+        anims.push(parts.shadow.animate([
+          { opacity: shadowOp },
+          { opacity: 0 }
+        ], { duration: 520, easing: 'ease-out', fill: 'both' }));
+      }
+      anims[0].finished.then(land).catch(function () { /* cancelled */ });
+    } catch (err) { land(); }
+    return true;
+  }
+
+  function flyShelfReturn(album, rec, origin, land) {
+    if (!rec || !origin) return false;
+    const idx = shelfSlots.indexOf(rec);
+    const m = shelfMetrics;
+    const s = m && m.slots ? m.slots[idx] : null;
+    if (!s) return false;
+    const ring = m.layout === 'ring';
+    const parts = buildShelfStage(album, { shadow: !ring, tray: true });
+    shelfFlightActive = true;
+    dom.flyLayer.appendChild(parts.root);
+    /* the CD stays in the tray for the whole flight and only disappears in the
+       frame the real slot (which has no tray) takes over */
+    applyFlightTray(parts.root, origin.tray);
+
+    const sx = s.left + s.w / 2;
+    const sy = s.top + s.h / 2;
+    const slotFrom = 'translate3d(' + (origin.cx - sx).toFixed(2) + 'px, ' + (origin.cy - sy).toFixed(2) + 'px, 0px) rotateY(0deg) rotateX(0deg)';
+    const stageFrom = 'translate(-50%, -50%) rotateZ(' + (origin.rz || 0).toFixed(2) + 'deg) rotateY(' + (origin.ry || 0).toFixed(2) + 'deg) rotateX(' + (origin.rx || 0).toFixed(2) + 'deg) scale(' + origin.scale.toFixed(4) + ')';
+    const camTo = shelfCameraCss();
+    const slotTo = rec.el.style.transform || 'none';
+    const stageTo = baseStageTransform(s);
+    parts.cam.style.transform = 'translate3d(0px, 0px, 0px) scale(1)';
+    parts.slot.style.left = s.left + 'px';
+    parts.slot.style.top = s.top + 'px';
+    parts.slot.style.width = s.w + 'px';
+    parts.slot.style.height = s.h + 'px';
+    parts.slot.style.transform = slotFrom;
+    parts.stage.style.transform = stageFrom;
+    if (parts.shadow) parts.shadow.style.opacity = '0';
+    let lid = null;
+    if (origin.lidOpen && parts.model) {
+      lid = parts.model.querySelector('.insp-lid');
+      if (lid && origin.lid && origin.lid !== 'none') lid.style.transform = origin.lid;
+      else lid = null;
+    }
+    const DUR = 780;
+    const EASE = 'cubic-bezier(.22,.8,.16,1)';
+    let settled = false;
+    const anims = [];
+    let timer = 0;
+    const done = function () {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      anims.forEach(function (a) { try { a.cancel(); } catch (err) { /* ignore */ } });
+      try { parts.root.remove(); } catch (err) { /* ignore */ }
+      shelfFlightActive = false;
+      land();
+    };
+    timer = window.setTimeout(done, DUR + 420);
+    try {
+      anims.push(parts.cam.animate([
+        { transform: 'translate3d(0px, 0px, 0px) scale(1)' },
+        { transform: camTo }
+      ], { duration: DUR, easing: EASE, fill: 'both' }));
+      anims.push(parts.slot.animate([
+        { transform: slotFrom },
+        { transform: slotTo }
+      ], { duration: DUR, easing: EASE, fill: 'both' }));
+      anims.push(parts.stage.animate([
+        { transform: stageFrom },
+        { transform: stageTo }
+      ], { duration: DUR, easing: EASE, fill: 'both' }));
+      if (parts.shadow) {
+        anims.push(parts.shadow.animate([
+          { opacity: 0 },
+          { opacity: 0.55 }
+        ], { duration: DUR * 0.8, easing: 'ease-out', fill: 'both' }));
+      }
+      if (lid) {
+        anims.push(lid.animate([
+          { transform: origin.lid },
+          { transform: 'translateZ(' + CASE_LID_Z + 'px) rotateY(0deg)' }
+        ], { duration: Math.min(DUR, 720), easing: 'cubic-bezier(.4,.1,.2,1)', fill: 'both' }));
+      }
+      anims[0].finished.then(done).catch(function () { /* cancelled */ });
+    } catch (err) { done(); }
+    return true;
+  }
+
+  function openInspect(id, opts) {
+    opts = opts || {};
+    if (busy || (scene !== 'shelf' && scene !== 'wall')) return;
+    if (inspect.albumId || player.deckActive || packing.active) return;
+    if (dom.shelf.classList.contains('is-layout-animating')) return;
+    const album = getAlbum(id);
+    if (!album) return;
+    const origin = opts.origin === 'wall' ? 'wall' : 'shelf';
+    hideHoverCard();
+    closeMenus();
+    busy = true;
+    let source = null;
+    let shelfRec = null;
+    if (origin === 'wall') {
+      const tile = Array.prototype.find.call(dom.wall.querySelectorAll('.wall-tile'), function (el) { return el.dataset.wallId === String(id); }) || null;
+      if (tile) {
+        const rect = tile.getBoundingClientRect();
+        if (rect.width > 2 && rect.height > 2) {
+          /* wall → case: the sleeve starts on the tile; its width maps onto the
+             340px lid-front of the shared case model, so start scale is
+             tileWidth / 340 and the model's z 0 plane sits on the wall. */
+          source = {
+            el: tile, cx: rect.left + rect.width / 2, cy: rect.top + rect.height / 2,
+            w: rect.width, h: rect.height,
+            ratio: rect.width / Math.max(1, rect.height),
+            scale: rect.width / 340, rx: 0, ry: 0, rz: 0, wallMorph: true
+          };
+        }
+      }
+    } else {
+      const rec = shelfSlots.find(function (s) { return s.id === String(id); });
+      if (rec) {
+        shelfRec = rec;
+        const idx = shelfSlots.indexOf(rec);
+        const s = shelfMetrics && shelfMetrics.slots ? shelfMetrics.slots[idx] : null;
+        const rect = rec.el.getBoundingClientRect();
+        if (rect.width > 2 && rect.height > 2) {
+          source = {
+            el: rec.el, cx: rect.left + rect.width / 2, cy: rect.top + rect.height / 2,
+            scale: (s ? s.cw : rect.width) / 340,
+            rx: s ? s.rx : -4, ry: s ? s.ry : -14, rz: s ? s.rz : 0
+          };
+        }
+      }
+    }
+    if (source && source.el) source.el.style.visibility = 'hidden';
+
+    inspect.albumId = album.id;
+    inspect.origin = origin;
+    inspect.open = false;
+    inspect.locked = true;
+    inspect.rx = -4; inspect.ry = -14; inspect.rz = 0;
+    inspect.discOut = false; inspect.discRx = 0; inspect.discRy = 0;
+    packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
+    lidClosing = false;
+    deckPeek = false;
+    dom.app.classList.remove('is-packing');
+    dom.app.classList.remove('is-case-hover');
+    caseCatchActive = false;
+    deckCatchActive = false;
+    dom.inspectRig.classList.remove('is-case-catch', 'is-drop-target');
+    dom.deck.classList.remove('is-disc-target');
+    dom.playerLayer.classList.remove('is-peeking', 'is-visible');
+    dom.inspectLayer.classList.remove('is-deck-peek');
+
+    setVars(dom.inspectRig, paletteVars(album.palette, album.focal));
+    dom.inspectRigInner.innerHTML = inspectMarkup(album);
+    applyInspectRotation();
+    dom.inspectRig.classList.remove('is-dragging');
+    dom.discOut.classList.remove('is-visible');
+    dom.discOut.hidden = true;
+    dom.discOut.style.transform = '';
+    dom.discFloat.style.transform = '';
+    dom.discFloat.innerHTML = '';
+    hidePanel();
+    dom.infoPanel.setAttribute('aria-hidden', 'true');
+    dom.playerLayer.hidden = true;
+
+    dom.inspectLayer.hidden = false;
+    dom.inspectRig.classList.add('is-arriving');
+    setAppScene('inspect');
+    applySceneLayout(true);
+    clearStageAmbient();
+    document.title = album.name + ' — Echos';
+    dom.deck.style.removeProperty('--deck-x');
+    dom.deck.style.removeProperty('--deck-y');
+    applyInspectRotation();
+
+    const target = computeDesiredRig();
+    const finishOpen = function () {
+      if (inspect.albumId !== album.id) return;
+      dom.inspectRig.classList.remove('is-arriving');
+      busy = false;
+      inspect.locked = false;
+      updateDockVisibility();
+      updateEdgePeek();
+      syncReturnPrompt();
+      announce(album.name + ' by ' + album.artist + '. Drag to turn, open the lid, or press Play.');
+    };
+    /* wall → case: a true morph (flat sleeve → front-view CD case → inspect rig).
+       Shelf → rig: the real slot model flies out of the current camera view.
+       The generic clone below stays as the fallback (and for reduced motion). */
+    if (origin === 'wall' && source && target && !reduceMotion.matches) {
+      if (flyWallOpen(album, source, target, finishOpen)) return;
+    }
+    if (origin === 'shelf' && source && target && shelfRec && !reduceMotion.matches) {
+      if (flyShelfOpen(album, shelfRec, target, finishOpen)) return;
+    }
+    if (source && target && !reduceMotion.matches) {
+      const clone = document.createElement('div');
+      clone.className = 'fly-case-clone inspect-fly-case';
+      clone.setAttribute('aria-hidden', 'true');
+      clone.style.width = '340px';
+      clone.style.height = '300px';
+      clone.innerHTML = inspectMarkup(album);
+      Array.prototype.forEach.call(clone.querySelectorAll('[id]'), function (el) { el.removeAttribute('id'); });
+      Array.prototype.forEach.call(clone.querySelectorAll('button, a, input, [tabindex]'), function (el) { el.setAttribute('tabindex', '-1'); });
+      const innerCase = clone.querySelector('.inspect-case');
+      if (innerCase) {
+        innerCase.style.setProperty('--irx', '0deg');
+        innerCase.style.setProperty('--iry', '0deg');
+        innerCase.style.setProperty('--irz', '0deg');
+      }
+      setVars(clone, paletteVars(album.palette, album.focal));
+      dom.flyLayer.appendChild(clone);
+      const targetCx = target.x + (target.caseDx || 0) * target.scale;
+      const targetCy = target.y;
+      /* Keep the fallback's projection identical to the real rig (1100px) and hand
+         the clone over to the real case in the same frame with no opacity fade. */
+      const fromT = 'perspective(1100px) translate3d(' + (source.cx - 170).toFixed(1) + 'px, ' + (source.cy - 150).toFixed(1) + 'px, 0px) rotateZ(' + source.rz.toFixed(1) + 'deg) rotateY(' + source.ry.toFixed(1) + 'deg) rotateX(' + source.rx.toFixed(1) + 'deg) scale(' + source.scale.toFixed(4) + ')';
+      const toT = 'perspective(1100px) translate3d(' + (targetCx - 170).toFixed(1) + 'px, ' + (targetCy - 150).toFixed(1) + 'px, 0px) rotateZ(0deg) rotateY(-14deg) rotateX(-4deg) scale(' + target.scale.toFixed(4) + ')';
+      let settled = false;
+      const land = function () {
+        if (settled) return;
+        settled = true;
+        try { clone.remove(); } catch (err) { /* ignore */ }
+        dom.inspectLayer.classList.add('is-instant');
+        void dom.inspectLayer.offsetWidth;
+        dom.inspectRig.classList.remove('is-arriving');
+        void dom.inspectRig.offsetWidth;
+        finishOpen();
+        window.requestAnimationFrame(function () {
+          window.requestAnimationFrame(function () {
+            dom.inspectLayer.classList.remove('is-instant');
+          });
+        });
+      };
+      try {
+        const anim = clone.animate([
+          { transform: fromT, opacity: 1 },
+          { transform: toT, opacity: 1 }
+        ], { duration: 820, easing: 'cubic-bezier(.22,.8,.16,1)', fill: 'both' });
+        anim.finished.then(land).catch(land);
+      } catch (err) { land(); }
+      window.setTimeout(land, 1100);
+    } else {
+      window.setTimeout(finishOpen, reduceMotion.matches ? 20 : 30);
+    }
+  }
+
+  function applyInspectRotation() {
+    const els = getInspectEls();
+    if (!els.caseEl) return;
+    els.caseEl.style.setProperty('--irx', inspect.rx.toFixed(2) + 'deg');
+    els.caseEl.style.setProperty('--iry', inspect.ry.toFixed(2) + 'deg');
+    els.caseEl.style.setProperty('--irz', inspect.rz.toFixed(2) + 'deg');
+  }
+  function resetInspectRotation() {
+    inspect.rx = -4; inspect.ry = -14; inspect.rz = 0;
+    applyInspectRotation();
+  }
+
+  function updateInspectDock() {
+    updateDockVisibility();
+  }
+
+  function lidInteractive() {
+    return scene === 'inspect' || (scene === 'playing' && player.deckActive && !packing.active);
+  }
+  function openInspectLid() {
+    if (!lidInteractive() || busy || inspect.locked || packing.active || !inspect.albumId) return;
+    if (inspect.open) return;
+    window.clearTimeout(lidTimer);
+    lidClosing = false;
+    inspect.open = true;
+    const els = getInspectEls();
+    if (els.caseEl) els.caseEl.classList.add('is-open');
+    applySceneLayout();
+    if (scene === 'playing') syncPlayerUI(); else updateInspectDock();
+    updateEdgePeek();
+    syncReturnPrompt();
+    updateTitleForStage();
+    announce('Case opened');
+  }
+  function closeInspectLid() {
+    if (!lidInteractive() || busy || inspect.locked || packing.active || !inspect.albumId) return;
+    if (!inspect.open) return;
+    const finish = function () {
+      inspect.open = false;
+      const els = getInspectEls();
+      if (els.caseEl) els.caseEl.classList.remove('is-open', 'is-closing-fast');
+      applySceneLayout();
+      if (scene === 'playing') {
+        lidClosing = true;
+        window.clearTimeout(lidTimer);
+        syncPlayerUI();
+        lidTimer = window.setTimeout(function () {
+          lidClosing = false;
+          if (scene === 'playing') { syncPlayerUI(); }
+          syncReturnPrompt();
+        }, reduceMotion.matches ? 40 : 760);
+      } else {
+        updateInspectDock();
+      }
+      updateEdgePeek();
+      syncReturnPrompt();
+      updateTitleForStage();
+      announce('Case closed — press Return, or click the lid to open it again.');
+    };
+    if (inspect.discOut) {
+      returnDiscToTray(finish);
+      return;
+    }
+    /* make the lid fall with a soft ease from any rotation */
+    finish();
+  }
+  function toggleInspectLid() {
+    if (inspect.open) closeInspectLid(); else openInspectLid();
+  }
+
+  /* ---------- the loose disc ---------- */
+  function applyDiscPoseToTray() {
+    const els = getInspectEls();
+    if (els.trayDisc) els.trayDisc.style.transform = 'rotateX(' + inspect.discRx.toFixed(2) + 'deg) rotateY(' + inspect.discRy.toFixed(2) + 'deg)';
+  }
+  function applyDiscRotation() {
+    dom.discFloat.style.transform = 'rotateX(' + inspect.discRx.toFixed(2) + 'deg) rotateY(' + inspect.discRy.toFixed(2) + 'deg)';
+    applyDiscPoseToTray();
+  }
+
+  /* a free-flying disc ghost between any two screen rectangles (used by the
+     lift / return / deck-to-case motions so the disc itself can keep its tilt) */
+  function flyDiscPose(album, fromRect, to, opts) {
+    opts = opts || {};
+    return new Promise(function (resolve) {
+      if (!album || !fromRect || !fromRect.width || !to || reduceMotion.matches) { resolve(); return; }
+      let settled = false;
+      const finish = function () {
+        if (settled) return;
+        settled = true;
+        try { clone.remove(); } catch (err) { /* ignore */ }
+        resolve();
+      };
+      const clone = document.createElement('div');
+      clone.className = 'fly-clone';
+      const size = fromRect.width;
+      const endSize = to.size || size;
+      clone.style.left = fromRect.left + 'px';
+      clone.style.top = fromRect.top + 'px';
+      clone.style.width = size + 'px';
+      clone.style.height = size + 'px';
+      setVars(clone, paletteVars(album.palette, album.focal));
+      const inner = document.createElement('div');
+      inner.className = 'disc';
+      inner.innerHTML = discInnerMarkup(album);
+      const rx = Number(opts.rx) || 0;
+      const ry = Number(opts.ry) || 0;
+      inner.style.transform = 'rotateX(' + rx.toFixed(2) + 'deg) rotateY(' + ry.toFixed(2) + 'deg)';
+      clone.appendChild(inner);
+      dom.flyLayer.appendChild(clone);
+      const fc = { x: fromRect.left + fromRect.width / 2, y: fromRect.top + fromRect.height / 2 };
+      const tx = to.cx - fc.x;
+      const ty = to.cy - fc.y;
+      const scale = endSize / size;
+      const spin = Number(opts.spin) || 0;
+      const lift = Math.min(-24, -Math.abs(ty) * 0.16 - 12);
+      const duration = opts.duration || 620;
+      try {
+        const anim = clone.animate([
+          { transform: 'translate3d(0px,0px,0) scale(1) rotate(0deg)' },
+          { transform: 'translate3d(' + (tx * 0.55).toFixed(1) + 'px,' + (ty * 0.55 + lift * 1.8).toFixed(1) + 'px,0) scale(' + ((1 + scale) / 2).toFixed(3) + ') rotate(' + (spin * 0.55).toFixed(1) + 'deg)', offset: 0.55 },
+          { transform: 'translate3d(' + tx.toFixed(1) + 'px,' + ty.toFixed(1) + 'px,0) scale(' + scale.toFixed(3) + ') rotate(' + spin.toFixed(1) + 'deg)' }
+        ], { duration: duration, easing: 'cubic-bezier(.24,.74,.18,1)', fill: 'both' });
+        anim.finished.then(finish).catch(finish);
+      } catch (err) { finish(); }
+      window.setTimeout(finish, duration + 600);
+    });
+  }
+
+  function liftDisc() {
+    if (scene !== 'inspect' || !inspect.open || inspect.discOut || inspect.locked || busy || player.deckActive || packing.active) return;
+    const album = getAlbum(inspect.albumId);
+    const els = getInspectEls();
+    if (!album || !els.trayDisc) return;
+    const from = els.trayDisc.getBoundingClientRect();
+    if (!from.width) return;
+    inspect.locked = true;
+    dom.discFloat.innerHTML = discInnerMarkup(album);
+    setVars(dom.discFloat, paletteVars(album.palette, album.focal));
+    inspect.discOut = true;
+    applySceneLayout();
+    const t = computeDesiredRig() || { x: window.innerWidth / 2, y: window.innerHeight / 2, scale: 0.9, discX: 0, discY: 0 };
+    dom.discOut.hidden = false;
+    dom.discOut.classList.remove('is-visible');
+    applyDiscRotation();
+    if (els.trayWrap) els.trayWrap.classList.add('is-away');
+    updateInspectDock();
+    const target = {
+      cx: t.x + (t.discX || 0) * t.scale,
+      cy: t.y + (t.discY || 0) * t.scale,
+      size: INSPECT_DISC_SIZE * t.scale
+    };
+    flyDiscPose(album, from, target, { duration: 560, spin: 36, rx: inspect.discRx, ry: inspect.discRy }).then(function () {
+      if (!inspect.discOut || inspect.albumId !== album.id) { inspect.locked = false; return; }
+      dom.discOut.classList.add('is-visible');
+      inspect.locked = false;
+      updateInspectDock();
+      announce('Disc lifted out. Drag to turn it, double-click to put it back.');
+    });
+  }
+
+  function returnDiscToTray(cb) {
+    if (!inspect.discOut) { if (cb) cb(); return; }
+    if (inspect.locked) return;
+    inspect.locked = true;
+    const album = getAlbum(inspect.albumId);
+    const els = getInspectEls();
+    const from = dom.discFloat.getBoundingClientRect();
+    dom.discOut.classList.remove('is-visible');
+    inspect.discOut = false;
+    applySceneLayout();
+    const t = computeDesiredRig() || { x: window.innerWidth / 2, y: window.innerHeight / 2, scale: 0.9, caseDx: 0 };
+    const finish = function () {
+      dom.discOut.hidden = true;
+      dom.discFloat.style.transform = '';
+      if (els.trayWrap) els.trayWrap.classList.remove('is-away');
+      applyDiscPoseToTray();
+      inspect.locked = false;
+      updateInspectDock();
+      if (cb) cb();
+    };
+    if (!album || !from.width) { finish(); return; }
+    const target = {
+      cx: t.x + (t.caseDx || 0) * t.scale,
+      cy: t.y,
+      size: 178 * t.scale
+    };
+    flyDiscPose(album, from, target, { duration: 500, spin: -28, rx: inspect.discRx, ry: inspect.discRy }).then(finish);
+  }
+
+  /* ---------- inspect drag: rotate the case, turn the loose disc ---------- */
+  function canRotateCase() {
+    if (busy || inspect.locked || packing.active || !inspect.albumId) return false;
+    if (scene === 'inspect') return true;
+    return scene === 'playing' && player.deckActive;
+  }
+  function onInspectPointerDown(e) {
+    if (!canRotateCase()) return;
+    if (e.button != null && e.button !== 0) return;
+    if (e.target.closest && (e.target.closest('#discOut') || e.target.closest('.deck'))) return;
+    /* lifting the disc out of the tray is a drag gesture, not a rotation */
+    const onDisc = e.target.closest && e.target.closest('.in-tray, .tray-hub, .tray-well, .tray-notch');
+    if (onDisc && inspect.open) {
+      if (startCaseDiscDrag(e)) return;
+    }
+    e.preventDefault();
+    inspectDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, rx: inspect.rx, ry: inspect.ry, rz: inspect.rz, moved: false };
+    window.addEventListener('pointermove', onInspectDragMove);
+    window.addEventListener('pointerup', onInspectDragEnd);
+    window.addEventListener('pointercancel', onInspectDragEnd);
+  }
+  function onInspectDragMove(e) {
+    if (!inspectDrag || e.pointerId !== inspectDrag.id) return;
+    const dx = e.clientX - inspectDrag.x;
+    const dy = e.clientY - inspectDrag.y;
+    if (!inspectDrag.moved && Math.hypot(dx, dy) > 4) {
+      inspectDrag.moved = true;
+      dom.inspectRig.classList.add('is-dragging');
+      document.body.classList.add('is-rotating');
+    }
+    if (!inspectDrag.moved) return;
+    e.preventDefault();
+    inspect.rx = clamp(inspectDrag.rx - dy * 0.32, -46, 46);
+    inspect.ry = inspectDrag.ry + dx * 0.42;
+    inspect.rz = clamp(inspectDrag.rz + (e.shiftKey ? dx * 0.18 : 0), -22, 22);
+    applyInspectRotation();
+  }
+  function onInspectDragEnd(e) {
+    if (!inspectDrag || (e && e.pointerId !== inspectDrag.id)) return;
+    window.removeEventListener('pointermove', onInspectDragMove);
+    window.removeEventListener('pointerup', onInspectDragEnd);
+    window.removeEventListener('pointercancel', onInspectDragEnd);
+    dom.inspectRig.classList.remove('is-dragging');
+    document.body.classList.remove('is-rotating');
+    if (inspectDrag.moved) suppressClickUntil = performance.now() + 260;
+    inspectDrag = null;
+  }
+  function onInspectClick(e) {
+    if (performance.now() < suppressClickUntil) return;
+    if (!(scene === 'inspect' || (scene === 'playing' && player.deckActive)) || packing.active || busy || inspect.locked || !inspect.albumId) return;
+    if (e.target.closest && e.target.closest('.insp-lid')) { toggleInspectLid(); return; }
+    /* Chrome's real pointer hit-testing drops clicks on the open (back-facing) 3D
+       lid onto the rig underneath, even though elementsFromPoint reports the lid.
+       Treat a rig-targeted click whose coordinates really sit on the open lid as a
+       lid click so the case can always be closed. */
+    if (inspect.open && e.target.closest && e.target.closest('#inspectRig')) {
+      const stack = document.elementsFromPoint(e.clientX, e.clientY);
+      let overLid = false;
+      for (let i = 0; i < stack.length; i++) {
+        const el = stack[i];
+        if (!el.closest) continue;
+        if (el.closest('.insp-lid')) { overLid = true; break; }
+        if (el.closest('.in-tray') || el.closest('#discOut') || el.closest('.deck') || el.closest('.info-panel') || el.closest('.dock')) break;
+      }
+      if (overLid) { toggleInspectLid(); return; }
+    }
+  }
+  function onDiscPointerDown(e) {
+    if (scene !== 'inspect' || !inspect.discOut || inspect.locked || busy || packing.active) return;
+    if (e.button != null && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    discDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, rx: inspect.discRx, ry: inspect.discRy, moved: false };
+    dom.discFloat.classList.add('is-dragging');
+    dom.inspectLayer.classList.add('is-disc-dragging');
+    document.body.classList.add('is-rotating');
+    window.addEventListener('pointermove', onDiscDragMove);
+    window.addEventListener('pointerup', onDiscDragEnd);
+    window.addEventListener('pointercancel', onDiscDragEnd);
+  }
+  function onDiscDragMove(e) {
+    if (!discDrag || e.pointerId !== discDrag.id) return;
+    const dx = e.clientX - discDrag.x;
+    const dy = e.clientY - discDrag.y;
+    if (!discDrag.moved && Math.hypot(dx, dy) > 4) discDrag.moved = true;
+    if (!discDrag.moved) return;
+    e.preventDefault();
+    inspect.discRx = clamp(discDrag.rx - dy * 0.55, -76, 76);
+    inspect.discRy = discDrag.ry + dx * 0.7;
+    applyDiscRotation();
+  }
+  function onDiscDragEnd(e) {
+    if (!discDrag || (e && e.pointerId !== discDrag.id)) return;
+    window.removeEventListener('pointermove', onDiscDragMove);
+    window.removeEventListener('pointerup', onDiscDragEnd);
+    window.removeEventListener('pointercancel', onDiscDragEnd);
+    dom.discFloat.classList.remove('is-dragging');
+    dom.inspectLayer.classList.remove('is-disc-dragging');
+    document.body.classList.remove('is-rotating');
+    if (discDrag.moved) suppressClickUntil = performance.now() + 260;
+    discDrag = null;
+  }
+  function onDiscDblClick() {
+    if (scene !== 'inspect' || !inspect.discOut || inspect.locked || busy || packing.active) return;
+    returnDiscToTray();
+  }
+
+  /* ---------- v4: the disc leaves the case by dragging it toward the deck ------- */
+  function showDeckPeek() {
+    if (deckPeek || !dom.playerLayer) return;
+    deckPeek = true;
+    dom.playerLayer.hidden = false;
+    dom.playerLayer.classList.remove('is-deck-away');
+    dom.playerLayer.classList.add('is-visible', 'is-peeking', 'is-instant');
+    dom.deck.classList.remove('is-leaving');
+    dom.deck.dataset.state = 'peek';
+    dom.inspectLayer.classList.add('is-deck-peek');
+    applySceneLayout();
+    /* the machine appears where the peek layout wants it; only later moves ease */
+    void dom.deck.offsetWidth;
+    dom.playerLayer.classList.remove('is-instant');
+    updateDockVisibility();
+  }
+  function hideDeckPeek() {
+    if (!deckPeek) return;
+    deckPeek = false;
+    dom.app.classList.remove('is-case-hover', 'is-returning-disc');
+    dom.inspectLayer.classList.remove('is-deck-peek');
+    dom.inspectRig.classList.remove('is-drop-target');
+    dom.playerLayer.classList.remove('is-peeking', 'is-visible');
+    if (!player.deckActive) dom.playerLayer.hidden = true;
+    else if (!player.discOnDeck && player.state === 'eject') dom.playerLayer.classList.add('is-deck-away');
+    dom.deck.dataset.state = 'eject';
+    applySceneLayout();
+    updateDockVisibility();
+  }
+
+  /* Face-on diameters for carried discs: the projected bbox of a 3D-rotated
+     disc can collapse to a sliver, so carried discs use their layout size
+     (plus the rig scale for the tray) to stay a readable, square frisbee. */
+  function faceOnTraySize() {
+    const els = getInspectEls();
+    const rigScale = parseFloat(dom.inspectRig.style.getPropertyValue('--rig-scale')) || 1;
+    const base = (els && els.trayDisc && els.trayDisc.offsetWidth) || 178;
+    return Math.max(24, base * rigScale);
+  }
+  function faceOnDeckDiscSize() {
+    return Math.max(24, dom.deckDisc.offsetWidth || 150);
+  }
+
+  /* ── carried disc helpers: one continuous 3D ghost from lift to landing ── */
+  const DISC_CATCH_CASE = { rx: -8, ry: -24, rz: 0 };
+  let caseCatchActive = false;
+  let deckCatchActive = false;
+
+  function casePose() {
+    return { rx: inspect.rx, ry: inspect.ry, rz: inspect.rz };
+  }
+  function deckPose() {
+    return {
+      rx: player.deckRx == null ? 16 : player.deckRx,
+      ry: player.deckRy == null ? -18 : player.deckRy,
+      rz: 0
+    };
+  }
+  function discPoseTransform(mode, rx, ry, rz) {
+    rx = Number(rx) || 0; ry = Number(ry) || 0; rz = Number(rz) || 0;
+    if (mode === 'case') {
+      return 'rotateZ(' + rz.toFixed(2) + 'deg) rotateY(' + ry.toFixed(2) + 'deg) rotateX(' + rx.toFixed(2) + 'deg)';
+    }
+    return 'rotateX(' + rx.toFixed(2) + 'deg) rotateY(' + ry.toFixed(2) + 'deg)' + (rz ? ' rotateZ(' + rz.toFixed(2) + 'deg)' : '');
+  }
+  /* The world-space rotation a disc actually has while it lives in its host
+     (case tray / deck platter). Carried ghosts use the same matrix at pickup
+     and at landing, so the disc never changes angle when it changes hands. */
+  function discWorldTransform(el) {
+    if (!el) return '';
+    let m = new DOMMatrix();
+    for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.transform && cs.transform !== 'none') {
+        try { m = new DOMMatrix(cs.transform).multiply(m); } catch (err) { /* ignore singular */ }
+      }
+    }
+    const cols = [
+      [m.m11, m.m12, m.m13],
+      [m.m21, m.m22, m.m23],
+      [m.m31, m.m32, m.m33]
+    ].map(function (c) {
+      const l = Math.hypot(c[0], c[1], c[2]) || 1;
+      return [c[0] / l, c[1] / l, c[2] / l];
+    });
+    const v = [];
+    cols.forEach(function (c) { v.push(c[0], c[1], c[2], 0); });
+    v.push(0, 0, 0, 1);
+    return 'matrix3d(' + v.map(function (x) { return Number(x.toFixed(5)); }).join(',') + ')';
+  }
+  function deckDiscInfo() {
+    if (!dom.deckDisc) return null;
+    const r = dom.deckDisc.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return null;
+    return {
+      rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+      cx: r.left + r.width / 2, cy: r.top + r.height / 2,
+      /* use the matrix the deck actually renders with: while the deck is being
+         turned it eases toward the new angle, so the target must follow what
+         the eye sees instead of the not-yet-reached CSS variables. */
+      transform: discWorldTransform(dom.deckDisc),
+      faceOn: Math.max(24, dom.deckDisc.offsetWidth || r.width)
+    };
+  }
+  function trayDiscInfo() {
+    const els = getInspectEls();
+    const el = els && els.trayDisc;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return null;
+    return {
+      rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+      cx: r.left + r.width / 2, cy: r.top + r.height / 2,
+      transform: discWorldTransform(el),
+      faceOn: faceOnTraySize()
+    };
+  }
+  function looseDiscInfo() {
+    if (!dom.discFloat) return null;
+    const r = dom.discFloat.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return null;
+    return {
+      rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+      cx: r.left + r.width / 2, cy: r.top + r.height / 2,
+      transform: discWorldTransform(dom.discFloat),
+      faceOn: Math.max(24, dom.discFloat.offsetWidth || r.width)
+    };
+  }
+  function carriedDiscInfo(d) {
+    if (!d || !d.ghost || !d.ghost.isConnected) return null;
+    const r = d.ghost.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return null;
+    let tf = '';
+    try { tf = getComputedStyle(d.inner).transform; } catch (err) { /* ignore */ }
+    if (!tf || tf === 'none') tf = d.carriedFrom || '';
+    return {
+      rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+      cx: r.left + r.width / 2, cy: r.top + r.height / 2,
+      transform: tf,
+      faceOn: d.size || r.width
+    };
+  }
+  /* reveal the tray disc in the same frame the flying ghost is removed: the
+     opacity/visibility/scale transitions on the tray would otherwise blink */
+  function revealTrayDiscInstant() {
+    const els = getInspectEls();
+    const wrap = els && els.trayWrap;
+    if (!wrap) { applyDiscPoseToTray(); return; }
+    wrap.classList.add('is-snap');
+    void wrap.offsetWidth;
+    wrap.classList.remove('is-away');
+    const td = wrap.querySelector('.disc');
+    if (td) td.style.visibility = '';
+    applyDiscPoseToTray();
+    window.setTimeout(function () {
+      try { wrap.classList.remove('is-snap'); } catch (err) { /* ignore */ }
+    }, 320);
+  }
+  /* glide one loose album disc from a source spot (with its real 3-D pose) onto
+     the platter / tray. The caller reveals the destination disc before the
+     ghost is removed, so the handoff is a swap between two identical discs. */
+  function flyAlbumDiscTo(album, source, target, opts) {
+    opts = opts || {};
+    return new Promise(function (resolve) {
+      const duration = opts.duration || 700;
+      if (!album || !source || !target || !source.rect || !target.rect || reduceMotion.matches) { resolve(); return; }
+      let settled = false;
+      const finish = function () {
+        if (settled) return;
+        settled = true;
+        try { ghost.remove(); } catch (err) { /* ignore */ }
+        resolve();
+      };
+      const ghost = document.createElement('div');
+      ghost.className = 'fly-clone case-disc-ghost';
+      ghost.style.width = target.faceOn + 'px';
+      ghost.style.height = target.faceOn + 'px';
+      ghost.style.left = (target.cx - target.faceOn / 2) + 'px';
+      ghost.style.top = (target.cy - target.faceOn / 2) + 'px';
+      setVars(ghost, paletteVars(album.palette, album.focal));
+      const inner = document.createElement('div');
+      inner.className = 'disc';
+      inner.innerHTML = discInnerMarkup(album);
+      inner.style.transform = source.transform;
+      ghost.appendChild(inner);
+      dom.flyLayer.appendChild(ghost);
+      const s = source.faceOn / target.faceOn;
+      const dx = source.cx - target.cx, dy = source.cy - target.cy;
+      try {
+        const anim = ghost.animate([
+          { transform: 'translate3d(' + dx.toFixed(2) + 'px,' + dy.toFixed(2) + 'px,0) scale(' + s.toFixed(4) + ')' },
+          { transform: 'translate3d(' + (dx * 0.45).toFixed(2) + 'px,' + (dy * 0.45 - 18).toFixed(2) + 'px,0) scale(' + ((s + 1) / 2).toFixed(4) + ')', offset: 0.55 },
+          { transform: 'translate3d(0,0,0) scale(1)' }
+        ], { duration: duration, easing: 'cubic-bezier(.22,.74,.16,1)', fill: 'both' });
+        anim.finished.then(finish).catch(finish);
+        try {
+          inner.animate([{ transform: source.transform }, { transform: target.transform }], {
+            duration: duration, easing: 'cubic-bezier(.22,.74,.16,1)', fill: 'both'
+          });
+        } catch (err) { inner.style.transform = target.transform; }
+      } catch (err) { finish(); }
+      window.setTimeout(finish, duration + 700);
+    });
+  }
+  function setCaseDisplayPose(pose) {
+    const els = getInspectEls();
+    if (!els || !els.caseEl) return;
+    els.caseEl.style.setProperty('--irx', pose.rx + 'deg');
+    els.caseEl.style.setProperty('--iry', pose.ry + 'deg');
+    els.caseEl.style.setProperty('--irz', (pose.rz || 0) + 'deg');
+  }
+  function caseCatch(active) {
+    if (caseCatchActive === active) return;
+    caseCatchActive = active;
+    /* feedback is a glow only: the case keeps its own 3-D pose and model so it
+       never flattens or spins while a disc hovers it. The carried disc turns to
+       match the case's current pose instead. */
+    dom.inspectRig.classList.toggle('is-drop-target', active);
+    dom.inspectRig.classList.toggle('is-case-catch', active);
+    dom.app.classList.toggle('is-case-hover', active);
+  }
+  function deckCatch(active) {
+    if (deckCatchActive === active) return;
+    deckCatchActive = active;
+    dom.deck.classList.toggle('is-disc-target', active);
+  }
+  function resetDiscCatch() {
+    caseCatchActive = false;
+    deckCatchActive = false;
+    dom.inspectRig.classList.remove('is-drop-target', 'is-case-catch');
+    dom.deck.classList.remove('is-disc-target');
+    dom.app.classList.remove('is-case-hover', 'is-returning-disc');
+    applyInspectRotation();
+  }
+  function isOverCase(x, y, pad) {
+    const sel = inspect.open ? '.insp-base, .insp-lid' : '.insp-base';
+    const parts = dom.inspectRig.querySelectorAll(sel);
+    for (let i = 0; i < parts.length; i++) {
+      const r = parts[i].getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      const p = pad == null ? 20 : pad;
+      if (x >= r.left - p && x <= r.right + p && y >= r.top - p && y <= r.bottom + p) return true;
+    }
+    return false;
+  }
+  function isDeckCarryAvailable() {
+    if (!dom.playerLayer || dom.playerLayer.hidden) return false;
+    return dom.deck.getBoundingClientRect().width > 2;
+  }
+  /* target picking has hysteresis: it takes a firmer move to gain a target than
+     to keep the one already acquired, so a disc hovering an edge never flickers
+     the highlight or re-triggers the alignment animation. */
+  function dropTargetFor(source, x, y, current) {
+    const overCase = isOverCase(x, y, 20) || (current === 'case' && isOverCase(x, y, 54));
+    const deckOk = isDeckCarryAvailable();
+    const overDeck = deckOk && (isOverDeck(x, y, 18) || (current === 'deck' && isOverDeck(x, y, 46)));
+    if (overCase && overDeck) return source === 'deck' ? 'case' : 'deck';
+    if (overDeck) return 'deck';
+    if (overCase) return 'case';
+    return null;
+  }
+  function ghostTargetPose(target) {
+    if (target === 'case') {
+      /* while the disc is out, the tray disc itself is hidden: the pose cached at
+         pickup is the only exact record of how the tray sits under the case turns */
+      const info = (caseDiscDrag && caseDiscDrag.caseAim) || trayDiscInfo();
+      if (info) {
+        return { mode: 'case', transform: info.transform, faceOn: info.faceOn, cx: info.cx, cy: info.cy };
+      }
+      const p = casePose();
+      return {
+        rx: p.rx, ry: p.ry, rz: p.rz || 0, mode: 'case',
+        transform: discPoseTransform('case', p.rx, p.ry, p.rz || 0)
+      };
+    }
+    if (target === 'deck') {
+      const info = deckDiscInfo();
+      if (info) {
+        return { mode: 'deck', transform: info.transform, faceOn: info.faceOn, cx: info.cx, cy: info.cy };
+      }
+      const p = deckPose();
+      return { rx: p.rx, ry: p.ry, rz: 0, mode: 'deck', transform: discPoseTransform('deck', p.rx, p.ry, 0) };
+    }
+    return null;
+  }
+  function applyCarriedDiscPose(d, target, e, snap) {
+    if (e) { d.lastX = e.clientX; d.lastY = e.clientY; }
+    /* over the case / deck the ghost is aimed by aimCarriedGhost() when the target
+       changes, so it settles parallel even if the pointer stops dead still */
+    const aimed = ghostTargetPose(target);
+    if (aimed) {
+      d.mode = aimed.mode;
+      if (typeof aimed.rx === 'number') d.rx = aimed.rx;
+      if (typeof aimed.ry === 'number') d.ry = aimed.ry;
+      d.rz = aimed.rz || 0;
+      return;
+    }
+    if (d.aiming) {
+      d.aiming = false;
+      try { d.inner.getAnimations().forEach(function (a) { a.cancel(); }); } catch (err) { /* ignore */ }
+    }
+    const base = d.sourceMode === 'case' ? { rx: -8, ry: -22 } : { rx: 16, ry: -18 };
+    const tp = {
+      rx: clamp(base.rx - (d.lastY - d.y) * 0.16, -46, 46),
+      ry: clamp(base.ry + (d.lastX - d.x) * 0.28, -58, 58),
+      rz: 0,
+      mode: d.sourceMode
+    };
+    const k = snap ? 1 : 0.24;
+    d.rx += (tp.rx - d.rx) * k;
+    d.ry += (tp.ry - d.ry) * k;
+    d.rz += (tp.rz - d.rz) * k;
+    d.mode = tp.mode;
+    d.inner.style.transform = discPoseTransform(d.mode, d.rx, d.ry, d.rz);
+  }
+  function aimCarriedGhost(d, pose, mode, duration) {
+    if (!d || !d.inner) return;
+    const hasMatrix = !!(pose && typeof pose.transform === 'string' && pose.transform.indexOf('matrix') === 0);
+    const to = hasMatrix ? pose.transform : discPoseTransform(mode, pose.rx, pose.ry, pose.rz);
+    /* read what the disc currently looks like BEFORE retargeting it, then drop
+       any earlier alignment animation so stacked targets can never make the disc
+       keep spinning on its own. */
+    let from = to;
+    try { from = getComputedStyle(d.inner).transform || to; } catch (err) { /* ignore */ }
+    try { d.inner.getAnimations().forEach(function (a) { a.cancel(); }); } catch (err) { /* ignore */ }
+    if (typeof pose.rx === 'number') d.rx = pose.rx;
+    if (typeof pose.ry === 'number') d.ry = pose.ry;
+    d.rz = pose.rz || 0;
+    d.mode = mode;
+    d.inner.style.transform = to;
+    d.aiming = false;
+    if (reduceMotion.matches || typeof d.inner.animate !== 'function' || from === 'none' || from === to) return;
+    try {
+      const token = (d.aimToken = (d.aimToken || 0) + 1);
+      const anim = d.inner.animate([{ transform: from }, { transform: to }], {
+        duration: duration || 460, easing: 'cubic-bezier(.2,.75,.2,1)', fill: 'both'
+      });
+      d.aiming = true;
+      anim.finished.then(function () {
+        if (d.aimToken !== token) return;
+        d.aiming = false;
+        try { anim.cancel(); } catch (err) { /* ignore */ }
+      }).catch(function () {
+        if (d.aimToken === token) d.aiming = false;
+      });
+    } catch (err) { /* inline target already applies */ }
+  }
+  function placeCarriedGhost(d, x, y) {
+    if (!d || !d.ghost) return;
+    d.lastX = x; d.lastY = y;
+    d.ghost.style.left = (x - d.anchorX) + 'px';
+    d.ghost.style.top = (y - d.anchorY) + 'px';
+  }
+  function createCarriedDisc(album, d, className, size) {
+    const ghost = document.createElement('div');
+    ghost.className = 'fly-clone ' + className;
+    ghost.style.width = size + 'px';
+    ghost.style.height = size + 'px';
+    setVars(ghost, paletteVars(album.palette, album.focal));
+    const inner = document.createElement('div');
+    inner.className = 'disc';
+    inner.innerHTML = discInnerMarkup(album);
+    ghost.appendChild(inner);
+    dom.flyLayer.appendChild(ghost);
+    d.ghost = ghost; d.inner = inner; d.size = size;
+    return ghost;
+  }
+  function pickupCarriedDisc(d, sourceRect, sourcePose, sourceMode, sourceTransform) {
+    d.sourceMode = sourceMode;
+    d.rx = sourcePose.rx || 0; d.ry = sourcePose.ry || 0; d.rz = sourcePose.rz || 0;
+    d.mode = sourceMode;
+    d.carriedFrom = (typeof sourceTransform === 'string' && sourceTransform.indexOf('matrix') === 0)
+      ? sourceTransform : discPoseTransform(sourceMode, d.rx, d.ry, d.rz);
+    d.inner.style.transform = d.carriedFrom;
+    const fromCx = sourceRect.left + sourceRect.width / 2;
+    const fromCy = sourceRect.top + sourceRect.height / 2;
+    const baseCx = d.lastX - d.anchorX + d.size / 2;
+    const baseCy = d.lastY - d.anchorY + d.size / 2;
+    const dx = fromCx - baseCx, dy = fromCy - baseCy;
+    const scale = clamp(sourceRect.width / Math.max(1, d.size), 0.2, 1.6);
+    if (reduceMotion.matches || typeof d.ghost.animate !== 'function') return;
+    try {
+      d.pickAnim = d.ghost.animate([
+        { transform: 'translate3d(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px,0) scale(' + scale.toFixed(3) + ')' },
+        { transform: 'translate3d(0px,0px,0) scale(1)' }
+      ], { duration: 280, easing: 'cubic-bezier(.2,.78,.18,1)', fill: 'both' });
+    } catch (err) { /* ignore */ }
+  }
+  function setDiscCatchForSource(source, target) {
+    caseCatch(target === 'case');
+    deckCatch(target === 'deck');
+    dom.app.classList.toggle('is-case-hover', target === 'case');
+    dom.app.classList.toggle('is-returning-disc', target === 'case' && source === 'deck');
+  }
+
+  function startCaseDiscDrag(e) {
+    const canDrag = scene === 'inspect' || (scene === 'playing' && player.deckActive && !player.discOnDeck);
+    if (!canDrag || !inspect.open || inspect.locked || busy || packing.active || caseDiscDrag) return false;
+    const album = getAlbum(inspect.albumId);
+    const els = getInspectEls();
+    if (!album || !els || !els.trayDisc) return false;
+    e.preventDefault();
+    caseDiscDrag = {
+      id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY,
+      moved: false, ghost: null, inner: null, albumId: album.id, size: 0, anchorX: 0, anchorY: 0,
+      sourceMode: 'case', mode: 'case', rx: 0, ry: 0, rz: 0, target: null, pickAnim: null
+    };
+    window.addEventListener('pointermove', onCaseDiscDragMove);
+    window.addEventListener('pointerup', onCaseDiscDragEnd);
+    window.addEventListener('pointercancel', onCaseDiscDragEnd);
+    return true;
+  }
+  function onCaseDiscDragMove(e) {
+    const d = caseDiscDrag;
+    if (!d || e.pointerId !== d.id) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) > 7) {
+      const album = getAlbum(d.albumId);
+      const els = getInspectEls();
+      if (!album || !els || !els.trayDisc) return;
+      const rect = els.trayDisc.getBoundingClientRect();
+      if (rect.width < 2) return;
+      const size = faceOnTraySize();
+      const srcInfo = trayDiscInfo();
+      const fx = clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+      const fy = clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
+      d.moved = true;
+      d.anchorX = fx * size;
+      d.anchorY = fy * size;
+      d.lastX = e.clientX; d.lastY = e.clientY;
+      /* snapshot the tray's true pose before it is hidden, so retargeting the
+         ghost (and dropping back) can use the exact matrix it had in the case */
+      d.caseAim = srcInfo ? {
+        transform: srcInfo.transform,
+        faceOn: size,
+        cx: srcInfo.cx,
+        cy: srcInfo.cy
+      } : null;
+      createCarriedDisc(album, d, 'case-disc-ghost', size);
+      placeCarriedGhost(d, e.clientX, e.clientY);
+      pickupCarriedDisc(d, rect, {
+        rx: inspect.rx + (inspect.discRx || 0),
+        ry: inspect.ry + (inspect.discRy || 0),
+        rz: inspect.rz || 0
+      }, 'case', srcInfo ? srcInfo.transform : '');
+      if (els.trayWrap) els.trayWrap.classList.add('is-away');
+      document.body.classList.add('is-rotating');
+      showDeckPeek();
+    }
+    if (!d.moved || !d.ghost) return;
+    e.preventDefault();
+    placeCarriedGhost(d, e.clientX, e.clientY);
+    const target = dropTargetFor('case', e.clientX, e.clientY, d.target);
+    if (target !== d.target) {
+      d.target = target;
+      setDiscCatchForSource('case', target);
+      const tp = ghostTargetPose(target);
+      if (tp) aimCarriedGhost(d, tp, tp.mode, 280);
+    }
+    applyCarriedDiscPose(d, target, e, false);
+  }
+  function finishCaseDiscBack(d) {
+    if (d.ghost) { try { d.ghost.remove(); } catch (err) { /* ignore */ } d.ghost = null; }
+    resetDiscCatch();
+    if (document.body.classList.contains('is-rotating')) document.body.classList.remove('is-rotating');
+    hideDeckPeek();
+    revealTrayDiscInstant();
+    syncReturnPrompt();
+    updateDockVisibility();
+    suppressClickUntil = performance.now() + 240;
+    announce('The disc is back in its case.');
+  }
+  function onCaseDiscDragEnd(e) {
+    if (!caseDiscDrag || (e && e.pointerId !== caseDiscDrag.id)) return;
+    window.removeEventListener('pointermove', onCaseDiscDragMove);
+    window.removeEventListener('pointerup', onCaseDiscDragEnd);
+    window.removeEventListener('pointercancel', onCaseDiscDragEnd);
+    const d = caseDiscDrag;
+    caseDiscDrag = null;
+    document.body.classList.remove('is-rotating');
+    if (!d.moved || !d.ghost) {
+      resetDiscCatch();
+      hideDeckPeek();
+      updateDockVisibility();
+      return;
+    }
+    const onDeckDrop = e.type === 'pointerup' && dropTargetFor('case', e.clientX, e.clientY, d.target) === 'deck';
+    if (onDeckDrop) {
+      /* keep the carried disc alive; enterPlaying flies this same ghost onto the platter */
+      const albumId = d.albumId;
+      const ghost = d.ghost;
+      d.ghost = null;
+      caseCatch(false);
+      deckCatch(false);
+      dom.inspectRig.classList.remove('is-drop-target', 'is-case-catch');
+      dom.app.classList.remove('is-case-hover', 'is-returning-disc');
+      dom.playerLayer.classList.add('is-visible');
+      suppressClickUntil = performance.now() + 320;
+      enterPlaying(albumId, 0, {
+        ghost: ghost, ghostInner: d.inner, ghostSize: d.size,
+        ghostAnchorX: d.anchorX, ghostAnchorY: d.anchorY
+      });
+      return;
+    }
+    /* dropped on the case (or anywhere else): glide home from where the ghost
+       actually is, keeping its 3-D angle all the way into the tray */
+    const album = getAlbum(d.albumId);
+    const targetInfo = trayDiscInfo();
+    const sourceInfo = carriedDiscInfo(d);
+    if (album && sourceInfo && targetInfo && !reduceMotion.matches) {
+      try { d.ghost.remove(); } catch (err) { /* ignore */ }
+      d.ghost = null;
+      flyAlbumDiscTo(album, sourceInfo, targetInfo, { duration: 640 }).then(function () {
+        finishCaseDiscBack(d);
+      });
+      updateDockVisibility();
+      return;
+    }
+    finishCaseDiscBack(d);
+  }
+
+  /* bottom Play in inspect: open the lid if needed, then let the disc travel to the deck */
+  async function playFromInspect() {
+    if (scene !== 'inspect' || busy || inspect.locked || packing.active || player.deckActive || !inspect.albumId) return;
+    const albumId = inspect.albumId;
+    if (!getAlbum(albumId)) return;
+    if (inspect.open) { await enterPlaying(albumId, 0, { fromTray: true }); return; }
+    const token = ++playFlow;
+    busy = true;
+    window.clearTimeout(lidTimer);
+    lidClosing = false;
+    inspect.open = true;
+    const els = getInspectEls();
+    if (els && els.caseEl) els.caseEl.classList.add('is-open');
+    applySceneLayout();
+    updateDockVisibility();
+    updateEdgePeek();
+    await wait(reduceMotion.matches ? 40 : 880);
+    if (token !== playFlow || scene !== 'inspect' || inspect.albumId !== albumId || !inspect.open) { busy = false; return; }
+    busy = false;
+    await enterPlaying(albumId, 0, { fromTray: true });
+  }
+
+  /* ==========================================================================
+     THE PLAYER — UI glue (audio engine lives just below)
+     ========================================================================== */
+  function currentTrackInfo() {
+    const album = getAlbum(player.albumId);
+    if (!album) return null;
+    const track = album.tracks[player.trackIndex];
+    return track ? { album: album, track: track } : null;
+  }
+  function plainDuration() {
+    const info = currentTrackInfo();
+    if (!info) return 0;
+    if (player.duration > 0) return player.duration;
+    return (info.track.durationMs || 0) / 1000 || 180;
+  }
+  function elapsedNow() {
+    const dur = plainDuration();
+    if (!player.isPlaying) return clamp(player.clockBase, 0, dur || 0);
+    return clamp(player.clockBase + (performance.now() - player.clockStart) / 1000, 0, dur || Infinity);
+  }
+  function elapsedRaw() {
+    return player.clockBase + (performance.now() - player.clockStart) / 1000;
+  }
+
+  function renderPanel(album) {
+    setVars(dom.infoPanel, paletteVars(album.palette, album.focal));
+    dom.panelTitle.textContent = album.name;
+    dom.panelArtist.textContent = album.artist;
+    dom.panelYear.textContent = album.releaseYear ? String(album.releaseYear) : '—';
+    if (dom.panelCatalog) dom.panelCatalog.textContent = album.catalog || '';
+    if (dom.panelGhost) dom.panelGhost.textContent = letterOf(album.name) || 'E';
+    const sw = (album.palette.swatch || []).slice(0, 4);
+    dom.panelSwatches.innerHTML = sw.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('');
+    dom.panelPalette.textContent = album.palette.name || album.palette.nameEn || '';
+    dom.panelDesc.textContent = album.description || '';
+    dom.panelTracks.innerHTML = album.tracks.map(function (t, i) {
+      return '<li class="track-item" data-item-index="' + i + '">' +
+        '<button class="panel-track" type="button" data-track-index="' + i + '">' +
+          '<span class="track-no">' + pad2(i + 1) + '</span>' +
+          '<span class="track-name">' + esc(t.name) + '</span>' +
+          '<span class="track-dur">' + esc(fmtDuration(t.durationMs, '—')) + '</span>' +
+        '</button></li>';
+    }).join('');
+  }
+  function hidePanel() {
+    dom.infoPanel.classList.remove('is-visible');
+    dom.infoPanel.setAttribute('aria-hidden', 'true');
+    dom.infoPanel.inert = true;
+  }
+  function showPanel(album) {
+    dom.infoPanel.inert = false;
+    dom.infoPanel.setAttribute('aria-hidden', 'false');
+    /* v9: a panel that is already on screen for the same album must not be
+       rebuilt — re-entering Play from the case reuses the visible track list
+       instead of replacing its DOM (which flashed the right-hand text). */
+    var sameAlbum = dom.infoPanel.classList.contains('is-visible') && album &&
+      dom.infoPanel.dataset.albumId === String(album.id);
+    if (!sameAlbum) {
+      renderPanel(album);
+      dom.infoPanel.dataset.albumId = album && album.id != null ? String(album.id) : '';
+    }
+    dom.infoPanel.classList.add('is-visible');
+  }
+
+  function updateProgressUI(t, dur) {
+    t = Math.max(0, Number(t) || 0);
+    dur = Math.max(0, Number(dur) || 0);
+    const pct = dur > 0 ? clamp((t / dur) * 100, 0, 100) : 0;
+    dom.progressFill.style.width = pct.toFixed(2) + '%';
+    dom.progressKnob.style.left = pct.toFixed(2) + '%';
+    dom.timeCurrent.textContent = fmtTime(t);
+    dom.timeTotal.textContent = fmtTime(dur);
+    dom.progress.setAttribute('aria-valuenow', String(Math.round(pct)));
+    dom.progress.setAttribute('aria-valuetext', fmtTime(t) + ' / ' + fmtTime(dur));
+  }
+
+  function returnReadyNow() {
+    if (busy || packing.active || inspect.locked || lidClosing || !inspect.albumId || inspect.open || inspect.discOut) return false;
+    if (scene === 'inspect') return !player.deckActive;
+    if (scene === 'playing') return !!(player.deckActive && !player.discOnDeck);
+    return false;
+  }
+  function syncReturnPrompt() {
+    if (!dom.returnPrompt) return;
+    const show = returnReadyNow();
+    dom.returnPrompt.hidden = !show;
+    dom.returnPrompt.inert = !show;
+    dom.returnPrompt.setAttribute('aria-hidden', show ? 'false' : 'true');
+    dom.returnPrompt.classList.toggle('is-visible', show);
+  }
+  function updateTitleForStage() {
+    const active = !!(player.deckActive && player.albumId);
+    const info = currentTrackInfo();
+    if (scene === 'playing' && active && info) {
+      if (player.discOnDeck) {
+        const prefix = player.state === 'playing' ? '▶ ' : player.state === 'paused' ? '❚❚ ' : '';
+        document.title = prefix + info.track.name + ' — ' + info.album.artist + ' · Echos';
+      } else {
+        document.title = info.album.name + ' — Echos';
+      }
+    } else if (scene === 'inspect') {
+      const a = getAlbum(inspect.albumId);
+      document.title = a ? a.name + ' — Echos' : DEFAULT_TITLE;
+    } else if (scene === 'shelf' || scene === 'wall') {
+      document.title = DEFAULT_TITLE;
+    }
+  }
+
+  function syncPlayerUI() {
+    const info = currentTrackInfo();
+    const active = !!info && player.deckActive;
+    const onDeck = !!(active && player.discOnDeck);
+    const st = onDeck ? player.state : 'eject';
+    dom.deck.dataset.state = st;
+    dom.deckDisc.classList.toggle('is-on', onDeck);
+    /* keep the rotor animation alive through a pause so resuming never restarts the spin */
+    dom.deckDisc.classList.toggle('is-spinning', !!(onDeck && (st === 'playing' || st === 'loading' || st === 'paused')));
+    dom.deckDisc.classList.toggle('is-paused', !!(onDeck && st === 'paused'));
+    dom.deckState.textContent = st === 'loading' ? 'LOADING' : st === 'playing' ? 'PLAYING' : st === 'paused' ? 'PAUSED' : 'EJECT';
+    dom.deckTrack.textContent = active && info && onDeck ? 'TRACK ' + pad2(player.trackIndex + 1) : 'TRACK --';
+
+    const loading = st === 'loading';
+    const playing = st === 'playing';
+    const locked = packing.active || busy;
+    dom.playBtnIco.innerHTML = loading ? ICON.spinner : (playing ? ICON.pause : ICON.play);
+    dom.playBtn.setAttribute('aria-label', loading ? '正在载入' : playing ? '暂停' : '播放');
+    dom.playBtn.disabled = loading || !onDeck || locked;
+    dom.prevBtn.disabled = loading || !onDeck || locked;
+    dom.nextBtn.disabled = loading || !onDeck || locked;
+    if (dom.packAllBtn) dom.packAllBtn.disabled = locked;
+    dom.progress.classList.toggle('is-disabled', !onDeck || loading || locked);
+    const ready = returnReadyNow();
+    if (dom.returnBtn) dom.returnBtn.hidden = true;
+    if (dom.packAllBtn) dom.packAllBtn.hidden = false;
+    syncReturnPrompt();
+    dom.panelDot.classList.toggle('is-paused', st === 'paused');
+    dom.panelDot.classList.toggle('is-loading', loading);
+    let kicker;
+    if (!onDeck) {
+      kicker = ready ? 'READY TO RETURN' : (lidClosing ? 'CLOSING THE CASE' : 'DISC IN THE CASE');
+    } else {
+      kicker = loading ? 'LOADING RECORD' : st === 'paused' ? 'PAUSED' : st === 'playing' ? 'NOW SPINNING' : 'ON THE DECK';
+    }
+    /* v9: while the panel is hidden or fading out, leave its text alone — the
+       next showPanel() is followed by syncPlayerUI() in the same tick, so the
+       copy is written before the panel can be seen again.  This keeps
+       "Put away all" / disc-back from swapping the kicker on a fading panel. */
+    if (dom.infoPanel.classList.contains('is-visible')) {
+      dom.panelKicker.textContent = kicker;
+      dom.nowTitle.textContent = info && onDeck ? info.track.name : '—';
+      dom.nowIndex.textContent = info && onDeck ? 'TRACK ' + pad2(player.trackIndex + 1) + ' / ' + pad2(info.album.tracks.length) : (info ? 'IN THE CASE' : '');
+      Array.prototype.forEach.call(dom.panelTracks.children, function (li, i) {
+        const on = onDeck && i === player.trackIndex;
+        li.classList.toggle('is-active', on);
+        li.classList.toggle('is-paused', on && st !== 'playing' && st !== 'loading');
+      });
+      if (onDeck) {
+        const actLi = dom.panelTracks.children[player.trackIndex];
+        if (actLi && actLi.scrollIntoView) { try { actLi.scrollIntoView({ block: 'nearest' }); } catch (err) { /* ignore */ } }
+      }
+    }
+    if (onDeck) {
+      updateProgressUI(elapsedNow(), plainDuration());
+    } else {
+      updateProgressUI(0, 0);
+    }
+
+    updateTitleForStage();
+    if (player.isPlaying && onDeck && !tickRaf) startTicker();
+    renderDock();
+  }
+
+  /* ==========================================================================
+     BOTTOM DOCK — contextual, quiet, only where it helps
+     ========================================================================== */
+  let dockClearTimer = 0;
+  function renderDock() {
+    if (!dom.dock) return;
+    let spec = null;
+    if (scene === 'inspect' && !player.deckActive && inspect.albumId && !searchOpen) {
+      const album = getAlbum(inspect.albumId);
+      if (album) {
+        if (!inspect.open) {
+          spec = {
+            kicker: 'INSPECTING · ' + album.catalog,
+            label: 'Drag to turn · open the case to read the liner notes',
+            actions: [
+              { id: 'open-lid', label: 'Open case', icon: 'lidOpen', style: 'dock-btn--primary' },
+              { id: 'back', label: 'Back', icon: 'home', style: 'dock-btn--quiet' },
+              { id: 'remove', label: 'Remove', icon: 'trash', style: 'dock-btn--quiet' }
+            ]
+          };
+        } else {
+          spec = {
+            kicker: 'INSPECTING · ' + album.catalog,
+            label: 'Drag the disc to the player — or press Play',
+            actions: [
+              { id: 'play', label: 'Play', icon: 'play', style: 'dock-btn--primary' },
+              { id: 'back', label: 'Back', icon: 'home', style: 'dock-btn--quiet' },
+              { id: 'remove', label: 'Remove', icon: 'trash', style: 'dock-btn--quiet' }
+            ]
+          };
+        }
+        if (busy || inspect.locked || packing.active || lidClosing) spec.disabled = true;
+      }
+    }
+    const key = spec ? JSON.stringify({
+      scene: scene, albumId: inspect.albumId, open: inspect.open, discOut: inspect.discOut,
+      deck: player.deckActive, busy: packing.busy || busy || inspect.locked, label: spec.label
+    }) : 'none';
+    if (key === dockSpecKey) return;
+    dockSpecKey = key;
+    if (!spec) {
+      /* v7: keep the complete pill while it fades out — wiping the actions the
+         moment the dock hides collapses .dock-inner to a blank dot mid-fade.
+         Clear the content only after the fade, and not while it's peeking. */
+      if (!dockClearTimer) {
+        dockClearTimer = window.setTimeout(function () {
+          dockClearTimer = 0;
+          if (dockSpecKey !== 'none') return;
+          if (dom.app.classList.contains('is-dock-visible') || dom.app.classList.contains('is-peek-dock')) return;
+          dom.dockActions.innerHTML = '';
+          dom.dockKicker.textContent = '';
+          dom.dockStepLabel.textContent = '';
+        }, 520);
+      }
+      return;
+    }
+    if (dockClearTimer) {
+      window.clearTimeout(dockClearTimer);
+      dockClearTimer = 0;
+    }
+    dom.dockKicker.textContent = spec.kicker;
+    dom.dockStepLabel.textContent = spec.label;
+    dom.dockActions.innerHTML = spec.actions.map(function (a, i) {
+      const divider = (i === 1 && spec.actions.length > 1) ? '<span class="dock-divider" aria-hidden="true"></span>' : '';
+      return divider + '<button class="dock-btn ' + a.style + '" type="button" data-dock-action="' + a.id + '"' + (spec.disabled ? ' disabled' : '') + '>' + (ICON[a.icon] || '') + '<span>' + esc(a.label) + '</span></button>';
+    }).join('');
+  }
+  function refreshDock() { renderDock(); }
+
+  /* ==========================================================================
+     THE PLAYER — audio engine (NetEase streaming source only)
+     ========================================================================== */
+  function startTicker() {
+    if (tickRaf) return;
+    tickRaf = window.requestAnimationFrame(tickLoop);
+  }
+  function stopTicker() {
+    if (tickRaf) window.cancelAnimationFrame(tickRaf);
+    tickRaf = 0;
+  }
+  function tickLoop() {
+    tickRaf = 0;
+    if (!player.isPlaying || !player.discOnDeck) return;
+    const dur = plainDuration();
+    const elapsed = elapsedRaw();
+    if (player.state === 'playing' && !packing.active && elapsed >= dur - 0.04) {
+      updateProgressUI(dur, dur);
+      nextTrackAuto();
+      return;
+    }
+    updateProgressUI(clamp(elapsed, 0, dur), dur);
+    tickRaf = window.requestAnimationFrame(tickLoop);
+  }
+
+  function stopAudioHard() {
+    try {
+      AUDIO.pause();
+      AUDIO.loop = false;
+      AUDIO.removeAttribute('src');
+      AUDIO.load();
+    } catch (err) { /* ignore */ }
+  }
+
+  function tryAudioUrl(gen, url, loop, defer) {
+    return new Promise(function (resolve) {
+      if (gen !== player.gen) { resolve({ ok: false, stale: true }); return; }
+      let settled = false;
+      let timer = 0;
+      const finish = function (result) {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        AUDIO.removeEventListener('error', onErr);
+        AUDIO.removeEventListener('playing', onPlaying);
+        AUDIO.removeEventListener('canplay', onReady);
+        AUDIO.removeEventListener('loadedmetadata', onReady);
+        resolve(result);
+      };
+      const onErr = function () { finish({ ok: false, error: AUDIO.error || new Error('The audio source failed') }); };
+      const onPlaying = function () { finish({ ok: true }); };
+      const onReady = function () { if (defer) finish({ ok: true }); };
+      AUDIO.addEventListener('error', onErr);
+      if (defer) {
+        AUDIO.addEventListener('canplay', onReady);
+        AUDIO.addEventListener('loadedmetadata', onReady);
+      } else {
+        AUDIO.addEventListener('playing', onPlaying);
+      }
+      try {
+        AUDIO.pause();
+        AUDIO.loop = !!loop;
+        AUDIO.preload = 'auto';
+        AUDIO.src = url;
+        AUDIO.volume = clamp(state.volume, 0, 1);
+        AUDIO.muted = !!state.muted;
+        AUDIO.load();
+        if (defer) {
+          /* loaded but silent: enterPlaying starts playback only after the disc has landed */
+          if (AUDIO.readyState >= 1) finish({ ok: true });
+        } else {
+          const p = AUDIO.play();
+          if (p && typeof p.then === 'function') {
+            p.then(function () { finish({ ok: true }); }).catch(function (err) {
+              if (err && err.name === 'NotAllowedError') finish({ ok: false, notAllowed: true, error: err });
+              else finish({ ok: false, error: err });
+            });
+          }
+        }
+      } catch (err) { finish({ ok: false, error: err }); }
+      timer = window.setTimeout(function () { finish({ ok: false, error: new Error('The audio source timed out') }); }, 9000);
+    });
+  }
+
+  /* Play a track that prepareCurrentTrack(... , true) loaded silently. */
+  function startDeferredPlayback(gen) {
+    return new Promise(function (resolve) {
+      if (gen !== player.gen) { resolve({ ok: false, stale: true }); return; }
+      let settled = false;
+      const finish = function (result) {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      };
+      let p = null;
+      try { p = AUDIO.play(); } catch (err) { finish({ ok: false, error: err }); return; }
+      const begin = function () {
+        if (gen !== player.gen) { finish({ ok: false, stale: true }); return; }
+        player.clockBase = 0;
+        player.clockStart = performance.now();
+        player.isPlaying = true;
+        startTicker();
+        finish({ ok: true });
+      };
+      if (p && typeof p.then === 'function') {
+        p.then(begin).catch(function (err) {
+          finish({ ok: false, error: err, notAllowed: !!(err && err.name === 'NotAllowedError') });
+        });
+      } else {
+        begin();
+      }
+      window.setTimeout(function () { finish({ ok: false, error: new Error('Playback did not start') }); }, 9000);
+    });
+  }
+
+  async function prepareCurrentTrack(gen, albumId, trackIndex, skip, defer) {
+    const album = getAlbum(albumId);
+    if (!album || !album.tracks[trackIndex]) return { ok: false, error: new Error('Track unavailable') };
+    const track = album.tracks[trackIndex];
+    let skipped = Array.isArray(skip) ? skip.slice() : [];
+    let lastError = null;
+
+    if (track.id) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        let resolved = null;
+        try {
+          resolved = await resolveAudioUrl(track.id, skipped);
+        } catch (err) {
+          lastError = err;
+          break;
+        }
+        if (gen !== player.gen) return { ok: false, stale: true };
+        if (!resolved || !resolved.url) { lastError = new Error('No playable source'); break; }
+        const outcome = await tryAudioUrl(gen, resolved.url, false, defer);
+        if (gen !== player.gen) return { ok: false, stale: true };
+        if (outcome.ok) {
+          player.engine = 'real';
+          player.source = resolved.source || '';
+          player.ready = true;
+          player.skipSources = skipped;
+          player.quality = resolved.quality || '';
+          // A resolver may quietly hand back a 30-second preview (e.g. when only meting-injahow is
+          // reachable) even though its metadata says trial:false. Trust the actual media duration
+          // so the progress bar and auto-advance stay honest, and tell the listener why.
+          const expectedDur = track.durationMs ? track.durationMs / 1000 : 0;
+          const actualDur = isFinite(AUDIO.duration) && AUDIO.duration > 0 ? AUDIO.duration : 0;
+          const looksPreview = !resolved.trial && expectedDur > 75 && actualDur > 0 && actualDur < expectedDur * 0.6;
+          if (resolved.trial) {
+            showToast('会员完整曲目需要登录 — 当前为 30 秒试听。可在右上角扫码登录。', { icon: 'info', duration: 5200 });
+          } else if (looksPreview) {
+            showToast('当前公开音源只提供了试听片段，完整版本可登录网易云音乐或稍后重试。', { icon: 'info', duration: 5200 });
+          }
+          player.duration = (resolved.trial || looksPreview) ? (actualDur || 30) : (expectedDur || actualDur || 180);
+          player.preview = resolved.trial || looksPreview;
+          if (!defer) {
+            player.clockBase = 0;
+            player.clockStart = performance.now();
+            player.isPlaying = true;
+            startTicker();
+          }
+          return { ok: true, engine: 'real' };
+        }
+        if (outcome.notAllowed) return { ok: false, notAllowed: true, error: outcome.error };
+        lastError = outcome.error || lastError;
+        if (resolved.source) skipped = skipped.concat(resolved.source);
+      }
+    }
+
+    player.engine = 'none';
+    player.source = '';
+    player.preview = false;
+    player.ready = false;
+    player.isPlaying = false;
+    player.clockBase = 0;
+    player.error = shortError(lastError);
+    stopTicker();
+    return { ok: false, error: lastError };
+  }
+
+  function togglePlayPause() {
+    if (!player.deckActive || !player.albumId || !player.discOnDeck || packing.active || busy) return;
+    if (player.state === 'loading') return;
+    if (player.state === 'playing') { pausePlayback(); return; }
+    if (player.state === 'paused') {
+      if (!player.ready || player.engine === 'none' || player.engine === 'pending') {
+        restartTrackPlayback({ skip: player.skipSources || [] });
+      } else {
+        resumePlayback();
+      }
+    }
+  }
+
+  function pausePlayback() {
+    if (!player.deckActive || !player.discOnDeck || !player.isPlaying || packing.active || player.state === 'loading') return;
+    player.clockBase = elapsedNow();
+    player.isPlaying = false;
+    stopTicker();
+    try { AUDIO.pause(); } catch (err) { /* ignore */ }
+    player.state = 'paused';
+    syncPlayerUI();
+    announce('已暂停');
+  }
+
+  function resumePlayback() {
+    if (!player.deckActive || !player.discOnDeck || player.state !== 'paused' || packing.active) return;
+    if (!player.ready || player.engine === 'none' || player.engine === 'pending') {
+      restartTrackPlayback({ skip: player.skipSources || [] });
+      return;
+    }
+    const genAt = player.gen;
+    player.clockStart = performance.now();
+    player.isPlaying = true;
+    player.state = 'playing';
+    let p = null;
+    try { p = AUDIO.play(); } catch (err) { p = null; }
+    if (p && typeof p.catch === 'function') {
+      p.catch(function (err) {
+        if (genAt !== player.gen) return;
+        if (err && err.name === 'NotAllowedError') {
+          player.isPlaying = false;
+          player.state = 'paused';
+          syncPlayerUI();
+          showToast('浏览器拦截了播放，请再按一次播放键。', { icon: 'info' });
+        } else {
+          if (player.engine === 'real' && player.source) player.skipSources = (player.skipSources || []).concat(player.source);
+          restartTrackPlayback({ skip: player.skipSources || [] });
+        }
+      });
+    }
+    startTicker();
+    syncPlayerUI();
+    announce('正在播放');
+  }
+
+  async function restartTrackPlayback(opts) {
+    opts = opts || {};
+    if (!player.deckActive || !player.albumId || !player.discOnDeck || packing.active) return;
+    const gen = ++player.gen;
+    stopTicker();
+    player.isPlaying = false;
+    player.ready = false;
+    player.engine = 'pending';
+    player.state = 'loading';
+    player.clockBase = 0;
+    player.clockStart = 0;
+    stopAudioHard();
+    syncPlayerUI();
+    const res = await prepareCurrentTrack(gen, player.albumId, player.trackIndex, Array.isArray(opts.skip) ? opts.skip : []);
+    if (gen !== player.gen) return;
+    if (res.ok) {
+      player.state = 'playing';
+      syncPlayerUI();
+      const info = currentTrackInfo();
+      if (info) announce('Now playing ' + info.track.name + ' — ' + info.album.artist);
+    } else if (res.notAllowed) {
+      player.state = 'paused';
+      syncPlayerUI();
+      showToast('浏览器拦截了播放，请再按一次播放键。', { icon: 'info' });
+    } else {
+      player.state = 'paused';
+      syncPlayerUI();
+      showToast('无法载入可播放的音源' + ((window.Echos && window.Echos.networkMode === 'remote' ? ' — 在线模式暂时无法解析音频：网络或公共代理可能不可用，请稍后重试。' : ((location.protocol === 'file:' || (document.querySelector && document.querySelector('meta[name="echos-standalone"]'))) ? ' — 请先运行 start.bat 启动本机服务，再按播放键重试。' : '，按播放键再试一次。'))), { icon: 'info' });
+    }
+  }
+
+  async function switchTrack(index, opts) {
+    opts = opts || {};
+    if (!player.deckActive || !player.albumId || !player.discOnDeck || packing.active) return;
+    const album = getAlbum(player.albumId);
+    if (!album || !album.tracks.length) return;
+    const len = album.tracks.length;
+    const next = ((Math.trunc(Number(index) || 0) % len) + len) % len;
+    const gen = ++player.gen;
+    stopTicker();
+    player.isPlaying = false;
+    player.ready = false;
+    player.engine = 'pending';
+    player.state = 'loading';
+    player.trackIndex = next;
+    player.clockBase = 0;
+    player.clockStart = 0;
+    player.duration = (album.tracks[next].durationMs || 0) / 1000 || 180;
+    player.source = '';
+    player.skipSources = [];
+    stopAudioHard();
+    syncPlayerUI();
+    const res = await prepareCurrentTrack(gen, album.id, next);
+    if (gen !== player.gen) return;
+    if (res.ok) {
+      player.state = 'playing';
+      syncPlayerUI();
+      announce('Now playing ' + album.tracks[next].name + ' — ' + album.artist);
+    } else if (res.notAllowed) {
+      player.state = 'paused';
+      syncPlayerUI();
+      showToast('浏览器拦截了播放，请再按一次播放键。', { icon: 'info' });
+    } else {
+      player.state = 'paused';
+      syncPlayerUI();
+      showToast('无法载入可播放的音源' + ((window.Echos && window.Echos.networkMode === 'remote' ? ' — 在线模式暂时无法解析音频：网络或公共代理可能不可用，请稍后重试。' : ((location.protocol === 'file:' || (document.querySelector && document.querySelector('meta[name="echos-standalone"]'))) ? ' — 请先运行 start.bat 启动本机服务，再按播放键重试。' : '，按播放键再试一次。'))), { icon: 'info' });
+    }
+  }
+
+  function nextTrackAuto() {
+    if (!player.deckActive || !player.albumId || !player.discOnDeck || player.state !== 'playing' || packing.active) return;
+    switchTrack(player.trackIndex + 1, { auto: true });
+  }
+  function nextTrack() {
+    if (!player.deckActive || !player.discOnDeck || player.albumId == null || player.state === 'loading' || packing.active) return;
+    switchTrack(player.trackIndex + 1);
+  }
+  function prevTrack() {
+    if (!player.deckActive || !player.discOnDeck || player.albumId == null || player.state === 'loading' || packing.active) return;
+    if (elapsedNow() > 3) { seekTo(0); return; }
+    switchTrack(player.trackIndex - 1);
+  }
+
+  function seekTo(seconds) {
+    if (!player.deckActive || !player.discOnDeck || !player.albumId || packing.active || player.state === 'loading' || player.state === 'none') return;
+    const dur = plainDuration();
+    if (!dur) return;
+    const target = clamp(Number(seconds) || 0, 0, dur);
+    player.clockBase = target;
+    player.clockStart = performance.now();
+    try {
+      if (AUDIO.getAttribute('src') && isFinite(AUDIO.duration) && AUDIO.duration > 0) {
+        if (AUDIO.loop) AUDIO.currentTime = target >= AUDIO.duration ? (target % AUDIO.duration) : target;
+        else AUDIO.currentTime = Math.min(target, Math.max(0, AUDIO.duration - 0.05));
+      }
+    } catch (err) { /* seeking can fail on a still-loading source */ }
+    const info = currentTrackInfo();
+    const title = activeTitlePrefix() + (info ? info.track.name + ' — ' + info.album.artist + ' · Echos' : '');
+    if (activeTitlePrefix() && info) document.title = title;
+    updateProgressUI(target, dur);
+  }
+  function activeTitlePrefix() {
+    if (!player.deckActive || !player.albumId || !player.discOnDeck) return '';
+    return player.state === 'playing' ? '▶ ' : player.state === 'paused' ? '❚❚ ' : '';
+  }
+
+  async function enterPlaying(albumId, startIndex, opts) {
+    opts = opts || {};
+    const reentry = scene === 'playing' && player.deckActive && !player.discOnDeck;
+    if (busy || packing.active) return;
+    if (player.deckActive && !reentry) return;
+    if (scene !== 'inspect' && !reentry) return;
+    if (!inspect.open || !inspect.albumId) return;
+    const album = getAlbum(albumId || inspect.albumId);
+    if (!album) return;
+    if (!album.tracks.length) { showToast('这张专辑没有可播放的曲目。', { icon: 'info' }); return; }
+    startIndex = Math.trunc(Number(startIndex) || 0);
+    if (startIndex < 0 || startIndex >= album.tracks.length) startIndex = 0;
+    /* a disc dropped straight from the pointer: land it on the machine where it
+       currently sits first, then reveal the playing layout with an eased move.
+       Nothing may relocate the deck while the carried disc is still in the air. */
+    const ghostDrop = !!(opts.ghost && opts.ghost.isConnected);
+    const deckWasVisible = !dom.playerLayer.hidden && dom.playerLayer.classList.contains('is-visible');
+    busy = true;
+    inspect.locked = true;
+    packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
+    dom.app.classList.remove('is-packing');
+    hideHoverCard();
+    closeMenus();
+    const hadOut = inspect.discOut && dom.discOut.classList.contains('is-visible');
+    const els = getInspectEls();
+    const sourceEl = hadOut ? dom.discFloat : (els ? els.trayDisc : null);
+    let sourceRect = null;
+    if (opts.fromRect && opts.fromRect.width > 1) {
+      const r = opts.fromRect;
+      sourceRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+    } else {
+      sourceRect = sourceEl ? sourceEl.getBoundingClientRect() : null;
+    }
+    if (sourceRect && (sourceRect.width < 2 || sourceRect.height < 2)) sourceRect = null;
+    const sourceDiscInfo = hadOut ? looseDiscInfo() : trayDiscInfo();
+
+    const gen = ++player.gen;
+    stopTicker();
+    stopAudioHard();
+    player.deckActive = true;
+    player.albumId = album.id;
+    player.trackIndex = startIndex;
+    player.state = 'loading';
+    player.isPlaying = false;
+    player.ready = false;
+    player.engine = 'pending';
+    player.source = '';
+    player.skipSources = [];
+    player.discOnDeck = false;
+    player.clockBase = 0;
+    player.clockStart = 0;
+    player.error = '';
+    player.duration = (album.tracks[startIndex].durationMs || 0) / 1000 || 180;
+
+    const audioPromise = prepareCurrentTrack(gen, album.id, startIndex, null, true);
+
+    const pv = paletteVars(album.palette, album.focal);
+    setVars(dom.deck, pv);
+    setVars(dom.deckDisc, pv);
+    dom.deckDisc.innerHTML = discInnerMarkup(album);
+    dom.deckDisc.classList.remove('is-on', 'is-spinning', 'is-paused');
+    dom.deckDisc.style.transform = '';
+    player.deckRx = 16;
+    player.deckRy = -18;
+    /* the landing target must be the final pose, not a rotation still in flight:
+       settle the deck instantly before measuring it whenever the stage is being
+       revealed or the disc was carried */
+    const snapPose = ghostDrop || !deckWasVisible;
+    if (snapPose) dom.deck.classList.add('is-pose-snap');
+    applyDeckPose();
+    if (snapPose) {
+      void dom.deck.offsetWidth;
+      dom.deck.classList.remove('is-pose-snap');
+    }
+    /* Play must travel like a hand-carried disc: keep the inspect composition,
+       reveal the machine on its right (peek), fly the tray's disc onto that
+       platter, and only then move the stage into the playing layout. Reduced
+       motion / a missing source keep the instant path below. */
+    const playFlight = !ghostDrop && !reduceMotion.matches && !!sourceDiscInfo;
+    if (playFlight) {
+      showDeckPeek();
+    } else {
+      dom.playerLayer.hidden = false;
+      dom.playerLayer.classList.remove('is-deck-away');
+      if (!ghostDrop) dom.playerLayer.classList.remove('is-peeking');
+    }
+    dom.deck.classList.remove('is-leaving');
+    dom.deck.dataset.state = 'loading';
+    applyStageAmbient(album, { cover: true });
+
+    if (!ghostDrop && !playFlight) {
+      /* first reveal of the player stage must not slide in from CSS defaults */
+      if (!deckWasVisible) dom.playerLayer.classList.add('is-instant');
+      showPanel(album);
+      setAppScene('playing');
+      applySceneLayout();
+      void dom.deck.offsetWidth;
+      dom.playerLayer.classList.remove('is-instant');
+      syncPlayerUI();
+      updateDockVisibility();
+    }
+
+    /* The source disc is hidden only in the same frame its flying copy is born;
+       otherwise there would be one or more frames with no disc at all. The source
+       is the snapshot taken before the layout change: the case starts gliding at
+       this moment, so a re-measure would read a shrinking, already-moving tray. */
+    const liveSource = sourceDiscInfo;
+    if (hadOut) {
+      dom.discOut.classList.remove('is-visible');
+      dom.discOut.hidden = true;
+    }
+    inspect.discOut = false;
+    if (!ghostDrop && els && els.trayWrap) {
+      /* the tray keeps gliding away with the case; its own disc is now the
+         flying copy, so hide it in the same frame (never two discs at once) */
+      const td = els.trayWrap.querySelector('.disc');
+      if (td) td.style.visibility = 'hidden';
+    }
+    if (els && els.trayWrap) {
+      if (!ghostDrop) {
+        els.trayWrap.classList.add('is-snap');
+        void els.trayWrap.offsetWidth;
+      }
+      els.trayWrap.classList.add('is-away');
+      if (!ghostDrop) {
+        const tw = els.trayWrap;
+        window.setTimeout(function () {
+          try { tw.classList.remove('is-snap'); } catch (err) { /* ignore */ }
+        }, 320);
+      }
+    }
+
+    if (ghostDrop) {
+      await wait(reduceMotion.matches ? 30 : 50);
+      if (gen !== player.gen) { busy = false; return; }
+      /* the drag ghost is already at the pointer: fly this very disc onto the
+         machine where the user dropped it (the peek layout), never to a deck
+         that teleported elsewhere. Only after landing does the stage switch. */
+      const carried = {
+        ghost: opts.ghost,
+        inner: opts.ghostInner || opts.ghost.querySelector('.disc'),
+        size: opts.ghostSize || opts.ghost.offsetWidth,
+        anchorX: opts.ghostAnchorX || 0,
+        anchorY: opts.ghostAnchorY || 0
+      };
+      const targetInfo = deckDiscInfo();
+      const g = carried.ghost.getBoundingClientRect();
+      const sourceInfo = {
+        rect: { left: g.left, top: g.top, width: g.width, height: g.height },
+        cx: g.left + g.width / 2, cy: g.top + g.height / 2,
+        transform: (function () {
+          try { return getComputedStyle(carried.inner).transform; } catch (err) { return ''; }
+        })(),
+        faceOn: carried.size
+      };
+      try { carried.ghost.remove(); } catch (err) { /* ignore */ }
+      if (targetInfo && sourceInfo.transform && !reduceMotion.matches) {
+        await flyAlbumDiscTo(album, sourceInfo, targetInfo, { duration: 700 });
+      }
+      if (gen !== player.gen) { busy = false; return; }
+    } else if (playFlight) {
+      /* The peek machine's entrance animation (deckInCrisp) is still running:
+         read its settled landing pose through one synchronous style flush, then
+         let the animation restart and run in parallel with the flight, so the
+         disc lands on the final spindle instead of a mid-animation pose. */
+      const prevDeckAnimation = dom.deck.style.animation;
+      dom.deck.style.animation = 'none';
+      void dom.deck.offsetWidth;
+      const targetInfo = deckDiscInfo();
+      dom.deck.style.animation = prevDeckAnimation;
+      void dom.deck.offsetWidth;
+      if (targetInfo) {
+        await flyAlbumDiscTo(album, liveSource, targetInfo, { duration: 700 });
+      }
+      if (gen !== player.gen) { busy = false; return; }
+    }
+    if (ghostDrop || playFlight) {
+      /* the disc is resting on the peek machine: reveal the playing stage and
+         let the case + deck glide into their final composition together */
+      deckPeek = false;
+      dom.playerLayer.classList.remove('is-peeking');
+      dom.inspectLayer.classList.remove('is-deck-peek');
+      showPanel(album);
+      setAppScene('playing');
+      applySceneLayout();
+      player.discOnDeck = true;
+      revealDeckDiscInstant();
+      syncPlayerUI();
+      updateDockVisibility();
+    }
+    if (gen !== player.gen) { busy = false; return; }
+    if (!player.discOnDeck) {
+      player.discOnDeck = true;
+      revealDeckDiscInstant();
+    }
+    syncPlayerUI();
+    if (ghostDrop || playFlight) {
+      /* let the eased composition move finish before the transport starts */
+      await wait(reduceMotion.matches ? 20 : 760);
+      if (gen !== player.gen) { busy = false; return; }
+    } else if (!reduceMotion.matches) {
+      /* the disc has settled on the spindle: give the eye a beat before audio */
+      await wait(140);
+      if (gen !== player.gen) { busy = false; return; }
+    }
+
+    let res = { ok: false };
+    try { res = await audioPromise; } catch (err) { res = { ok: false, error: err }; }
+    if (gen !== player.gen) { busy = false; return; }
+    if (res && res.ok) {
+      /* the disc has landed: only now start the transport */
+      let started = { ok: false };
+      try { started = await startDeferredPlayback(gen); } catch (err) { started = { ok: false, error: err }; }
+      if (gen !== player.gen) { busy = false; return; }
+      busy = false;
+      inspect.locked = false;
+      if (started.ok) {
+        player.state = 'playing';
+        syncPlayerUI();
+        const info = currentTrackInfo();
+        if (info) announce('Now playing ' + info.track.name + ' by ' + album.artist);
+      } else if (started.notAllowed) {
+        player.state = 'paused';
+        player.isPlaying = false;
+        syncPlayerUI();
+        showToast('浏览器拦截了播放，请再按一次播放键。', { icon: 'info' });
+      } else {
+        player.state = 'paused';
+        player.isPlaying = false;
+        player.ready = false;
+        player.engine = 'none';
+        stopTicker();
+        syncPlayerUI();
+        showToast('无法开始播放，按播放键再试一次。', { icon: 'info' });
+      }
+    } else {
+      busy = false;
+      inspect.locked = false;
+      if (res && res.notAllowed) {
+        player.state = 'paused';
+        player.ready = false;
+        player.engine = 'none';
+        syncPlayerUI();
+        showToast('浏览器拦截了播放，请再按一次播放键。', { icon: 'info' });
+      } else {
+        player.state = 'paused';
+        player.isPlaying = false;
+        player.ready = false;
+        player.engine = 'none';
+        stopTicker();
+        syncPlayerUI();
+        showToast('无法载入可播放的音源' + ((window.Echos && window.Echos.networkMode === 'remote' ? ' — 在线模式暂时无法解析音频：网络或公共代理可能不可用，请稍后重试。' : ((location.protocol === 'file:' || (document.querySelector && document.querySelector('meta[name="echos-standalone"]'))) ? ' — 请先运行 start.bat 启动本机服务，再按播放键重试。' : '，按播放键再试一次。'))), { icon: 'info' });
+      }
+    }
+    updateDockVisibility();
+  }
+
+  function onAudioEnded() {
+    if (player.state === 'playing' && player.engine === 'real' && player.isPlaying && player.discOnDeck && !packing.active) nextTrackAuto();
+  }
+  function onAudioRuntimeError() {
+    if (!player.deckActive || !player.albumId || !player.discOnDeck || packing.active) return;
+    if (player.state !== 'playing' && player.state !== 'paused') return;
+    if (!AUDIO.getAttribute('src')) return;
+    if (player.engine === 'real' && player.source) player.skipSources = (player.skipSources || []).concat(player.source);
+    restartTrackPlayback({ skip: player.skipSources || [] });
+  }
+
+  function applyAudioSettings() {
+    try {
+      AUDIO.volume = clamp(state.volume, 0, 1);
+      AUDIO.muted = !!state.muted;
+    } catch (err) { /* ignore */ }
+    setAudioSettingsUI();
+  }
+
+  /* ==========================================================================
+     RETURNING — drag the disc home, fold the lid, then send the whole case back
+     ========================================================================== */
+  function applyDeckPose() {
+    if (!dom.deckTilt) return;
+    dom.deckTilt.style.setProperty('--deck-rx', (player.deckRx == null ? 16 : player.deckRx).toFixed(2) + 'deg');
+    dom.deckTilt.style.setProperty('--deck-ry', (player.deckRy == null ? -18 : player.deckRy).toFixed(2) + 'deg');
+  }
+  /* show the platter disc with no fade: the flying ghost is removed in the same
+     frame, so a CSS opacity transition would read as a flash or a late fade-in */
+  function revealDeckDiscInstant() {
+    dom.deckDisc.classList.remove('is-vanish');
+    dom.deckDisc.classList.add('is-snap');
+    dom.deckDisc.classList.add('is-on');
+    void dom.deckDisc.offsetWidth;
+    window.setTimeout(function () {
+      try { dom.deckDisc.classList.remove('is-snap'); } catch (err) { /* ignore */ }
+    }, 360);
+  }
+
+  function onDeckPointerDown(e) {
+    if (scene !== 'playing' || !player.deckActive || packing.active || busy) return;
+    if (e.button != null && e.button !== 0) return;
+    if (player.state === 'loading') return;
+    if (!e.target.closest || !e.target.closest('.deck')) return;
+    if (e.target.closest('.deck-disc') && player.discOnDeck) {
+      e.preventDefault();
+      deckDiscDrag = {
+        id: e.pointerId, x: e.clientX, y: e.clientY,
+        moved: false, started: false, over: false,
+        wasPlaying: player.state === 'playing', ghost: null, anchorX: 0, anchorY: 0
+      };
+      window.addEventListener('pointermove', onDeckDiscDragMove);
+      window.addEventListener('pointerup', onDeckDiscDragEnd);
+      window.addEventListener('pointercancel', onDeckDiscDragEnd);
+      return;
+    }
+    e.preventDefault();
+    deckDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, rx: player.deckRx, ry: player.deckRy, moved: false };
+    window.addEventListener('pointermove', onDeckDragMove);
+    window.addEventListener('pointerup', onDeckDragEnd);
+    window.addEventListener('pointercancel', onDeckDragEnd);
+  }
+
+  function onDeckDragMove(e) {
+    if (!deckDrag || e.pointerId !== deckDrag.id) return;
+    const dx = e.clientX - deckDrag.x;
+    const dy = e.clientY - deckDrag.y;
+    if (!deckDrag.moved && Math.hypot(dx, dy) > 5) {
+      deckDrag.moved = true;
+      dom.deck.classList.add('is-rotating');
+      document.body.classList.add('is-rotating');
+    }
+    if (!deckDrag.moved) return;
+    e.preventDefault();
+    player.deckRx = clamp(deckDrag.rx - dy * 0.3, -38, 64);
+    player.deckRy = deckDrag.ry + dx * 0.46;
+    applyDeckPose();
+  }
+  function onDeckDragEnd(e) {
+    if (!deckDrag || (e && e.pointerId !== deckDrag.id)) return;
+    window.removeEventListener('pointermove', onDeckDragMove);
+    window.removeEventListener('pointerup', onDeckDragEnd);
+    window.removeEventListener('pointercancel', onDeckDragEnd);
+    dom.deck.classList.remove('is-rotating');
+    document.body.classList.remove('is-rotating');
+    const moved = deckDrag.moved;
+    deckDrag = null;
+    if (!moved && e.type === 'pointerup') togglePlayPause();
+    else if (moved) suppressClickUntil = performance.now() + 260;
+  }
+
+  function isOverOpenCase(x, y) {
+    if (!inspect.open) return false;
+    const parts = dom.inspectRig.querySelectorAll('.insp-base, .insp-lid');
+    for (let i = 0; i < parts.length; i++) {
+      const r = parts[i].getBoundingClientRect();
+      const pad = 20;
+      if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) return true;
+    }
+    return false;
+  }
+  function isOverDeck(x, y) {
+    const r = dom.deck.getBoundingClientRect();
+    if (!r.width) return false;
+    const pad = 18;
+    return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+  }
+
+  function beginDeckDiscGhost(e) {
+    const album = getAlbum(player.albumId);
+    if (!album) return false;
+    const d = deckDiscDrag;
+    const rect = dom.deckDisc.getBoundingClientRect();
+    const size = faceOnDeckDiscSize();
+    const fx = clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+    const fy = clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
+    d.anchorX = fx * size;
+    d.anchorY = fy * size;
+    d.lastX = e.clientX; d.lastY = e.clientY;
+    d.sourceMode = 'deck';
+    d.mode = 'deck';
+    d.rx = 0; d.ry = 0; d.rz = 0;
+    d.target = null;
+    /* sample the platter disc's real world rotation before it is hidden */
+    const sourceTransform = discWorldTransform(dom.deckDisc);
+    createCarriedDisc(album, d, 'deck-disc-ghost', size);
+    placeCarriedGhost(d, e.clientX, e.clientY);
+    const dp = deckPose();
+    pickupCarriedDisc(d, rect, { rx: dp.rx, ry: dp.ry, rz: 0 }, 'deck', sourceTransform);
+    dom.deckDisc.classList.add('is-lifted');
+    dom.deck.classList.add('is-disc-dragging');
+    document.body.classList.add('is-rotating');
+    if (player.state === 'playing') pausePlayback();
+    return true;
+  }
+
+  function onDeckDiscDragMove(e) {
+    if (!deckDiscDrag || e.pointerId !== deckDiscDrag.id) return;
+    const dx = e.clientX - deckDiscDrag.x;
+    const dy = e.clientY - deckDiscDrag.y;
+    if (!deckDiscDrag.moved && Math.hypot(dx, dy) > 6) {
+      deckDiscDrag.moved = true;
+      deckDiscDrag.started = beginDeckDiscGhost(e);
+    }
+    if (!deckDiscDrag.started || !deckDiscDrag.ghost) return;
+    e.preventDefault();
+    const d = deckDiscDrag;
+    placeCarriedGhost(d, e.clientX, e.clientY);
+    const target = dropTargetFor('deck', e.clientX, e.clientY, d.target);
+    if (target !== d.target) {
+      d.target = target;
+      setDiscCatchForSource('deck', target);
+      const tp = ghostTargetPose(target);
+      if (tp) aimCarriedGhost(d, tp, tp.mode, 280);
+    }
+    applyCarriedDiscPose(d, target, e, false);
+  }
+
+  function flyGhostTo(ghost, target, duration, spin) {
+    return new Promise(function (resolve) {
+      if (!ghost || !target || reduceMotion.matches) { resolve(); return; }
+      duration = duration || 520;
+      /* sample where the disc is right now, then drop any pickup/flight transform so
+         the flight starts exactly from that sampled spot (no jump) */
+      const startRect = ghost.getBoundingClientRect();
+      if (!startRect.width) { resolve(); return; }
+      try { ghost.getAnimations().forEach(function (a) { a.cancel(); }); } catch (err) { /* ignore */ }
+      const base = ghost.getBoundingClientRect();
+      if (!base.width) { resolve(); return; }
+      const baseCx = base.left + base.width / 2;
+      const baseCy = base.top + base.height / 2;
+      const fromCx = startRect.left + startRect.width / 2;
+      const fromCy = startRect.top + startRect.height / 2;
+      const startScale = startRect.width / base.width;
+      const endSize = target.size || startRect.width;
+      const scale = endSize / base.width;
+      const s0x = fromCx - baseCx, s0y = fromCy - baseCy;
+      const tx = target.cx - baseCx, ty = target.cy - baseCy;
+      const midX = s0x + (tx - s0x) * 0.55;
+      const midY = s0y + (ty - s0y) * 0.55 - 26;
+      const turn = Number(spin) || 0;
+      let settled = false;
+      const finish = function () { if (settled) return; settled = true; resolve(); };
+      try {
+        const anim = ghost.animate([
+          { transform: 'translate3d(' + s0x.toFixed(1) + 'px,' + s0y.toFixed(1) + 'px,0) scale(' + startScale.toFixed(3) + ') rotate(0deg)' },
+          { transform: 'translate3d(' + midX.toFixed(1) + 'px,' + midY.toFixed(1) + 'px,0) scale(' + ((startScale + scale) / 2).toFixed(3) + ') rotate(' + (turn * 0.55).toFixed(1) + 'deg)', offset: 0.55 },
+          { transform: 'translate3d(' + tx.toFixed(1) + 'px,' + ty.toFixed(1) + 'px,0) scale(' + scale.toFixed(3) + ') rotate(' + turn.toFixed(1) + 'deg)' }
+        ], { duration: duration, easing: 'cubic-bezier(.22,.74,.16,1)', fill: 'both' });
+        anim.finished.then(finish).catch(finish);
+      } catch (err) { finish(); }
+      window.setTimeout(finish, duration + 600);
+    });
+  }
+
+  function restoreDeckDisc(drag, resume) {
+    const done = function () {
+      try { if (drag.ghost) drag.ghost.remove(); } catch (err) { /* ignore */ }
+      dom.deckDisc.classList.remove('is-lifted');
+      /* no opacity fade after a cancelled pickup: the deck disc must reappear
+         in the same frame the carried copy is removed */
+      revealDeckDiscInstant();
+      resetDiscCatch();
+      if (resume && player.discOnDeck && player.state === 'paused') resumePlayback();
+      syncPlayerUI();
+    };
+    const album = getAlbum(player.albumId);
+    const source = carriedDiscInfo(drag);
+    const target = deckDiscInfo();
+    if (!drag.ghost || !album || !source || !target || reduceMotion.matches) { done(); return; }
+    try { drag.ghost.remove(); } catch (err) { /* ignore */ }
+    drag.ghost = null;
+    flyAlbumDiscTo(album, source, target, { duration: 480 }).then(done);
+  }
+
+  /* commit the visual + logical state of "the disc lives in the case again" */
+  function commitDiscReturn(opts) {
+    opts = opts || {};
+    if (!player.deckActive || !player.discOnDeck) return;
+    player.gen++;
+    stopTicker();
+    stopAudioHard();
+    player.isPlaying = false;
+    player.ready = false;
+    player.engine = 'none';
+    player.source = '';
+    player.skipSources = [];
+    player.error = '';
+    player.state = 'eject';
+    player.discOnDeck = false;
+    player.clockBase = 0;
+    player.clockStart = 0;
+    dom.deckDisc.classList.remove('is-on', 'is-spinning', 'is-paused', 'is-lifted');
+    dom.deckDisc.style.transform = '';
+    inspect.discOut = false;
+    dom.discOut.classList.remove('is-visible');
+    dom.discOut.hidden = true;
+    applyDiscPoseToTray();
+    const els = getInspectEls();
+    if (els && els.trayWrap) {
+      if (opts.keepTrayHidden) els.trayWrap.classList.add('is-away');
+      else els.trayWrap.classList.remove('is-away');
+    }
+    clearStageAmbient();
+    dom.app.classList.remove('is-returning-disc');
+    if (scene === 'playing' && player.deckActive) dom.playerLayer.classList.add('is-deck-away');
+    syncPlayerUI();
+    applySceneLayout();
+    updateEdgePeek();
+    announce('唱片已放回盒中');
+  }
+
+  function onDeckDiscDragEnd(e) {
+    if (!deckDiscDrag || (e && e.pointerId !== deckDiscDrag.id)) return;
+    window.removeEventListener('pointermove', onDeckDiscDragMove);
+    window.removeEventListener('pointerup', onDeckDiscDragEnd);
+    window.removeEventListener('pointercancel', onDeckDiscDragEnd);
+    const d = deckDiscDrag;
+    deckDiscDrag = null;
+    dom.deck.classList.remove('is-disc-dragging');
+    document.body.classList.remove('is-rotating');
+    if (!d.moved) {
+      resetDiscCatch();
+      syncPlayerUI();
+      togglePlayPause();
+      return;
+    }
+    if (e.type === 'pointercancel' || !d.started || !d.ghost) {
+      restoreDeckDisc(d, d.wasPlaying);
+      return;
+    }
+    const target = dropTargetFor('deck', e.clientX, e.clientY, d.target);
+    if (target !== 'case') {
+      restoreDeckDisc(d, d.wasPlaying);
+      return;
+    }
+    if (inspect.open) {
+      dropDeckDiscIntoOpenCase(d);
+      return;
+    }
+    dropDeckDiscOnClosedCase(d);
+  }
+
+  /* the case was already open: drop the carried disc into it and let it fly home */
+  function dropDeckDiscIntoOpenCase(d) {
+    inspect.locked = true;
+    const album = getAlbum(player.albumId) || getAlbum(inspect.albumId);
+    const source = carriedDiscInfo(d);
+    const finish = function () {
+      dom.deckDisc.classList.remove('is-lifted');
+      revealTrayDiscInstant();
+      resetDiscCatch();
+      inspect.locked = false;
+      /* the disc is safely in the tray: now let the case ease out of the deck
+         layout and grow to its solo stage position together with the disc */
+      inspect.holdStage = false;
+      syncPlayerUI();
+      applySceneLayout();
+      updateEdgePeek();
+      announce('唱片已放回盒中。');
+    };
+    /* the old ghost is replaced by an equivalent flying disc in this same turn */
+    try { if (d.ghost) d.ghost.remove(); } catch (err) { /* ignore */ }
+    d.ghost = null;
+    /* keep the playing-stage layout frozen while the disc flies to the tray,
+       otherwise commitDiscReturn moves the case and the target is left behind */
+    inspect.holdStage = true;
+    commitDiscReturn({ keepTrayHidden: true });
+    const target = trayDiscInfo();
+    if (album && source && target && !reduceMotion.matches) {
+      flyAlbumDiscTo(album, source, target, { duration: 620 }).then(finish);
+      return;
+    }
+    finish();
+  }
+
+  /* the case was closed: open it, slide the carried disc in, then fold the lid shut */
+  async function dropDeckDiscOnClosedCase(d) {
+    inspect.locked = true;
+    busy = true;
+    window.clearTimeout(lidTimer);
+    lidClosing = false;
+    resetDiscCatch();
+    const aim = ghostTargetPose('case');
+    if (aim) aimCarriedGhost(d, aim, 'case', 500);
+    inspect.open = true;
+    const els = getInspectEls();
+    if (els.caseEl) els.caseEl.classList.add('is-open');
+    applySceneLayout();
+    updateEdgePeek();
+    await wait(reduceMotion.matches ? 30 : 760);
+    if (!d.ghost) { busy = false; inspect.locked = false; return; }
+    const album = getAlbum(player.albumId) || getAlbum(inspect.albumId);
+    const source = carriedDiscInfo(d);
+    /* hand the carried disc over to a fresh flight from its exact current pose;
+       the case stays open underneath so the landing reveals a real tray disc */
+    try { d.ghost.remove(); } catch (err) { /* ignore */ }
+    d.ghost = null;
+    /* freeze the deck-stage layout so the tray target stays where it is while
+       the disc flies in; the case only moves once the disc has landed */
+    inspect.holdStage = true;
+    commitDiscReturn({ keepTrayHidden: true });
+    const target = trayDiscInfo();
+    if (album && source && target && !reduceMotion.matches) {
+      await flyAlbumDiscTo(album, source, target, { duration: 600 });
+    }
+    dom.deckDisc.classList.remove('is-lifted');
+    revealTrayDiscInstant();
+    syncPlayerUI();
+    updateEdgePeek();
+    await wait(reduceMotion.matches ? 20 : 220);
+    /* fold the lid shut again, just as if the listener had closed it */
+    inspect.open = false;
+    const els3 = getInspectEls();
+    if (els3.caseEl) els3.caseEl.classList.remove('is-open', 'is-closing-fast');
+    applySceneLayout();
+    lidClosing = true;
+    window.clearTimeout(lidTimer);
+    syncPlayerUI();
+    updateEdgePeek();
+    syncReturnPrompt();
+    updateTitleForStage();
+    lidTimer = window.setTimeout(function () {
+      lidClosing = false;
+      if (scene === 'playing') syncPlayerUI();
+      syncReturnPrompt();
+    }, reduceMotion.matches ? 40 : 760);
+    await wait(reduceMotion.matches ? 30 : 720);
+    busy = false;
+    inspect.locked = false;
+    /* the lid is shut with the disc inside; now let the case ease out of the
+       deck composition to its return-ready spot */
+    inspect.holdStage = false;
+    syncPlayerUI();
+    applySceneLayout();
+    updateEdgePeek();
+    announce('唱片已放回盒中，盒盖已合上。');
+  }
+
+  /* ==========================================================================
+     PUT AWAY ALL — one fluid motion: disc home, lid shut, case back in line
+     ========================================================================== */
+  async function putAwayAll() {
+    if (scene !== 'playing' || !player.deckActive || packing.active || busy) return;
+    if (inspect.locked) return;
+    if (returnReadyNow()) {
+      await returnCaseToLibraryView(inspect.origin === 'wall' ? 'wall' : 'shelf');
+      return;
+    }
+    packing.active = true;
+    packing.auto = true;
+    packing.step = 2;
+    packing.busy = true;
+    hidePanel();
+    syncPlayerUI();
+    updateDockVisibility();
+    updateEdgePeek();
+    clearStageAmbient();
+    if (player.discOnDeck) {
+      const album = getAlbum(player.albumId);
+      const els = getInspectEls();
+      if (player.isPlaying || player.state === 'loading') {
+        player.gen++;
+        stopTicker();
+        stopAudioHard();
+        player.isPlaying = false;
+        player.ready = false;
+        player.engine = 'none';
+        player.state = 'paused';
+      }
+      /* a closed case must open first: only then can the disc visibly travel
+         into its tray, and only after that does the lid fold shut again */
+      if (!inspect.open) {
+        inspect.open = true;
+        if (els && els.caseEl) els.caseEl.classList.add('is-open');
+        applySceneLayout();
+        updateEdgePeek();
+        await wait(reduceMotion.matches ? 30 : 800);
+      }
+      /* sample the platter disc's true 3-D pose before hiding it; the platter
+         disc is hidden with no fade while the flying copy is born in the same frame */
+      const source = deckDiscInfo();
+      dom.deckDisc.classList.add('is-vanish');
+      dom.deckDisc.classList.remove('is-on', 'is-spinning', 'is-paused');
+      /* keep the case in the deck composition until the disc has landed and the
+         lid is shut, so the flew-to point cannot slide away mid-flight */
+      inspect.holdStage = true;
+      commitDiscReturn({ keepTrayHidden: true });
+      const target = trayDiscInfo();
+      if (album && source && target && !reduceMotion.matches) {
+        await flyAlbumDiscTo(album, source, target, { duration: 700 });
+      }
+      dom.deckDisc.classList.remove('is-lifted');
+      revealTrayDiscInstant();
+      syncPlayerUI();
+      updateEdgePeek();
+    }
+    if (inspect.open) {
+      const els = getInspectEls();
+      inspect.open = false;
+      if (els && els.caseEl) {
+        els.caseEl.classList.add('is-closing-fast');
+        els.caseEl.classList.remove('is-open');
+      }
+      applySceneLayout();
+      await wait(reduceMotion.matches ? 30 : 540);
+      if (els && els.caseEl) els.caseEl.classList.remove('is-closing-fast');
+    }
+    inspect.holdStage = false;
+    syncPlayerUI();
+    applySceneLayout();
+    updateEdgePeek();
+    if (!player.deckActive) { packing.busy = false; return; }
+    await returnCaseToLibraryView(inspect.origin === 'wall' ? 'wall' : 'shelf');
+  }
+
+  function stopPlaybackCore() {
+    window.clearTimeout(lidTimer);
+    lidClosing = false;
+    player.gen++;
+    stopTicker();
+    stopAudioHard();
+    player.isPlaying = false;
+    player.ready = false;
+    player.engine = 'none';
+    player.state = 'eject';
+    player.albumId = null;
+    player.trackIndex = 0;
+    player.deckActive = false;
+    player.discOnDeck = false;
+    player.clockBase = 0;
+    player.clockStart = 0;
+    player.duration = 0;
+    player.source = '';
+    player.skipSources = [];
+    player.error = '';
+    dom.deck.dataset.state = 'eject';
+    dom.deckDisc.classList.remove('is-on', 'is-spinning', 'is-paused', 'is-lifted');
+    dom.deckDisc.innerHTML = '';
+    dom.deckState.textContent = 'EJECT';
+    dom.deckTrack.textContent = 'TRACK --';
+    dom.playBtnIco.innerHTML = ICON.play;
+    dom.panelKicker.textContent = 'ON THE DECK';
+    dom.nowTitle.textContent = '—';
+    dom.nowIndex.textContent = '';
+    dom.progress.classList.add('is-disabled');
+    updateProgressUI(0, 0);
+    if (dom.returnBtn) dom.returnBtn.hidden = true;
+    if (dom.packAllBtn) dom.packAllBtn.hidden = false;
+    hidePanel();
+    dom.playerLayer.hidden = true;
+    document.title = DEFAULT_TITLE;
+    clearStageAmbient();
+    renderDock();
+  }
+
+  /* FLIP the whole case (and its entire 3D content) back to its shelf slot / wall tile */
+  async function returnCaseToLibraryView(targetView) {
+    if (!inspect.albumId) return;
+    if (busy) return;
+    const albumId = inspect.albumId;
+    const origin = inspect.origin === 'wall' ? 'wall' : 'shelf';
+    targetView = targetView === 'wall' ? 'wall' : (targetView === 'shelf' ? 'shelf' : origin);
+    busy = true;
+    packing.busy = true;
+    inspect.locked = true;
+    window.clearTimeout(lidTimer);
+    lidClosing = false;
+    closeMenus();
+    hideHoverCard();
+
+    const hadDeck = player.deckActive;
+    if (hadDeck) {
+      dom.deck.classList.add('is-leaving');
+      stopPlaybackCore();
+    }
+
+    const els = getInspectEls();
+    if (inspect.discOut) {
+      inspect.discOut = false;
+      dom.discOut.classList.remove('is-visible');
+      dom.discOut.hidden = true;
+      if (els && els.trayWrap) els.trayWrap.classList.remove('is-away');
+      applyDiscPoseToTray();
+    }
+    if (els && els.caseEl) {
+      els.caseEl.classList.remove('is-closing-fast');
+      els.caseEl.classList.remove('is-open');
+    }
+    inspect.open = false;
+
+    const cleanup = function () {
+      dom.inspectLayer.hidden = true;
+      dom.inspectLayer.classList.remove('is-dismissing', 'is-instant', 'is-disc-dragging', 'is-wall-return', 'is-returning');
+      dom.inspectRig.classList.remove('is-arriving', 'is-dragging', 'is-drop-target');
+      dom.discOut.classList.remove('is-visible');
+      dom.discOut.hidden = true;
+      dom.discFloat.classList.remove('is-dragging');
+      dom.discFloat.style.transform = '';
+      dom.discFloat.innerHTML = '';
+      dom.discOut.style.transform = '';
+      dom.inspectRigInner.innerHTML = '';
+      dom.inspectRig.style.removeProperty('--rig-x');
+      dom.inspectRig.style.removeProperty('--rig-y');
+      dom.inspectRig.style.removeProperty('--rig-scale');
+      dom.inspectRig.style.removeProperty('--case-dx');
+      dom.inspectRig.style.removeProperty('--disc-x');
+      dom.inspectRig.style.removeProperty('--disc-y');
+      dom.inspectLayer.classList.remove('is-drop-target');
+      clearStageAmbient();
+      window.clearTimeout(lidTimer);
+      lidClosing = false;
+      packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
+      inspect.albumId = null; inspect.open = false; inspect.discOut = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
+      inspect.rx = -4; inspect.ry = -14; inspect.rz = 0;
+      inspect.discRx = 0; inspect.discRy = 0;
+      busy = false;
+      player.deckRx = 16;
+      player.deckRy = -18;
+      applyDeckPose();
+      document.title = DEFAULT_TITLE;
+      updateChrome();
+      syncTopbarControls();
+      updateEdgePeek();
+      saveState();
+      if (state.view === 'shelf') applyParallaxToAll();
+      document.title = DEFAULT_TITLE;
+      announce('已回到唱片架');
+    };
+
+    const finishReturn = function () {
+      cleanup();
+    };
+
+    if (targetView === 'wall') {
+      state.view = 'wall';
+      dom.app.dataset.view = 'wall';
+      dom.shelfScene.hidden = true;
+      dom.wallScene.hidden = false;
+      setAppScene('wall');
+      syncTopbarControls();
+      if (!dom.wall.querySelector('.wall-tile')) renderWall();
+      let tile = null;
+      Array.prototype.forEach.call(dom.wall.querySelectorAll('.wall-tile'), function (el) { if (el.dataset.wallId === String(albumId)) tile = el; });
+      if (tile) tile.style.visibility = 'hidden';
+      let targetRect = tile ? tile.getBoundingClientRect() : null;
+      if (!targetRect || targetRect.width < 2) {
+        const w = 160;
+        targetRect = { left: window.innerWidth / 2 - w / 2, top: window.innerHeight / 2 - w / 2, width: w, height: w };
+      }
+      const landTile = function () {
+        if (tile) { tile.style.visibility = ''; }
+        dom.inspectLayer.style.visibility = '';
+        dom.inspectLayer.classList.remove('is-dismissing', 'is-wall-return', 'is-returning');
+        finishReturn();
+      };
+      if (reduceMotion.matches) { window.setTimeout(landTile, 20); return; }
+      const caseEl = els && els.caseEl;
+      const album = getAlbum(albumId);
+      if (!caseEl || !album) { window.setTimeout(landTile, 20); return; }
+      /* 1 · the CD case first turns to its front view (wherever the rig is) */
+      dom.inspectLayer.classList.add('is-wall-return');
+      dom.inspectLayer.classList.remove('is-instant');
+      caseEl.style.setProperty('--irx', '0deg');
+      caseEl.style.setProperty('--iry', '0deg');
+      caseEl.style.setProperty('--irz', '0deg');
+      window.setTimeout(function () {
+        if (inspect.albumId !== albumId) {
+          dom.inspectLayer.classList.remove('is-wall-return');
+          return;
+        }
+        /* 2 · the front-view case flips over into a flat sleeve and melts into
+           the original wall tile; the clone takes over exactly where the case
+           stood, so hiding the real rig below is invisible.
+           Use the rig's own (un-projected) centre + scale: the inspected case
+           sits inside a 2100px perspective, so measuring its projected rect
+           would make the clone pop ~1.5% larger at the hand-off. */
+        let rx = parseFloat(dom.inspectRig.style.getPropertyValue('--rig-x'));
+        let ry = parseFloat(dom.inspectRig.style.getPropertyValue('--rig-y'));
+        let rscale = parseFloat(dom.inspectRig.style.getPropertyValue('--rig-scale'));
+        const rDx = parseFloat(dom.inspectRig.style.getPropertyValue('--case-dx')) || 0;
+        if (!isFinite(rx) || !isFinite(ry) || !isFinite(rscale) || rscale <= 0) {
+          const r = caseEl.getBoundingClientRect();
+          rx = r.left + r.width / 2; ry = r.top + r.height / 2;
+          rscale = clamp(r.width / 340, 0.06, 2.4);
+        } else {
+          rx += rDx * rscale;
+        }
+        const origin = { cx: rx, cy: ry, scale: rscale };
+        /* a lid that is still closing (is-closing-fast) is handed to the clone */
+        const lidEl = dom.inspectRig.querySelector('.insp-lid');
+        if (lidEl) {
+          const lidCs = getComputedStyle(lidEl).transform;
+          if (lidCs && lidCs !== 'none') {
+            origin.lid = lidCs;
+            origin.lidOpen = lidCs !== 'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, ' + CASE_LID_Z + ', 1)';
+          }
+        }
+        /* the CD in the tray goes with the flying case: hand its exact state to
+           the clone, then silence the rig's own tray (its inherited .3s
+           visibility transition would otherwise leave a disc ghost behind) */
+        const trayWrap = els && els.trayWrap;
+        origin.tray = trayWrap ? {
+          away: trayWrap.classList.contains('is-away'),
+          rx: inspect.discRx || 0,
+          ry: inspect.discRy || 0
+        } : null;
+        dom.inspectLayer.classList.add('is-returning');
+        dom.inspectLayer.style.visibility = 'hidden';
+        flyWallReturn(album, origin, targetRect, landTile);
+      }, 430);
+      return;
+    }
+
+    /* shelf */
+    state.view = 'shelf';
+    dom.app.dataset.view = 'shelf';
+    dom.shelfScene.hidden = false;
+    dom.wallScene.hidden = true;
+    setAppScene('shelf');
+    syncTopbarControls();
+    layoutShelf();
+    const idx = shelfSlots.findIndex(function (s) { return s.id === albumId; });
+    const rec = idx >= 0 ? shelfSlots[idx] : null;
+    const metric = rec && shelfMetrics && shelfMetrics.slots ? shelfMetrics.slots[idx] : null;
+    let targetEl = rec ? rec.el : null;
+    if (targetEl) targetEl.style.visibility = 'hidden';
+    if (targetEl) targetEl.classList.add('is-ready');
+    let targetRect = targetEl ? targetEl.getBoundingClientRect() : null;
+    if (!targetRect || targetRect.width < 2) {
+      const w = 80;
+      targetRect = { left: window.innerWidth / 2 - w / 2, top: window.innerHeight * 0.46, width: w, height: 100 };
+    }
+    /* the real case flies from the floating rig back into its slot: same model,
+       same camera, no ghost of a second box */
+    if (targetEl && rec && metric && els && els.caseEl && !reduceMotion.matches) {
+      const album = getAlbum(albumId);
+      const flightOrigin = album ? shelfReturnOrigin(els.caseEl) : null;
+      if (flightOrigin && flyShelfReturn(album, rec, flightOrigin, function () {
+        targetEl.style.visibility = '';
+        targetEl.classList.add('is-ready');
+        dom.inspectLayer.style.visibility = '';
+        finishReturn();
+      })) {
+        /* the rig is hidden the instant the clone takes over the case + tray;
+           without this the rig's tray disc (visibility transition .3s) ghosts
+           at the centre while the case flies home */
+        dom.inspectLayer.classList.add('is-returning');
+        dom.inspectLayer.style.visibility = 'hidden';
+        return;
+      }
+    }
+    const tScale = clamp(((metric && metric.cw) || targetRect.width) / 340, 0.08, 1.2);
+    const tx = targetRect.left + targetRect.width / 2;
+    const ty = targetRect.top + targetRect.height / 2;
+    if (els && els.caseEl) {
+      const rx = metric ? metric.rx : -4;
+      const ry = metric ? metric.ry : -14;
+      const rz = metric ? metric.rz : 0;
+      els.caseEl.style.setProperty('--irx', rx.toFixed(2) + 'deg');
+      els.caseEl.style.setProperty('--iry', ry.toFixed(2) + 'deg');
+      els.caseEl.style.setProperty('--irz', rz.toFixed(2) + 'deg');
+    }
+    dom.inspectRig.classList.remove('is-instant');
+    dom.inspectRig.style.setProperty('--rig-x', tx + 'px');
+    dom.inspectRig.style.setProperty('--rig-y', ty + 'px');
+    dom.inspectRig.style.setProperty('--rig-scale', String(tScale));
+    dom.inspectRig.style.setProperty('--case-dx', '0px');
+    const landShelf = function () {
+      if (targetEl) {
+        targetEl.style.visibility = '';
+        targetEl.classList.add('is-ready');
+      }
+      finishReturn();
+    };
+    if (reduceMotion.matches) { window.setTimeout(landShelf, 20); return; }
+    window.setTimeout(landShelf, 900);
+  }
+
+  function leaveInspect() {
+    if (scene !== 'inspect' || busy || inspect.locked || packing.active || player.deckActive) return;
+    returnCaseToLibraryView(inspect.origin === 'wall' ? 'wall' : 'shelf');
+  }
+
+  function removeInspectedAlbum() {
+    if (scene !== 'inspect' || !inspect.albumId || busy || inspect.locked || packing.active || player.deckActive) return;
+    const id = inspect.albumId;
+    const album = getAlbum(id);
+    if (!album) return;
+    const seed = !!album.isSeed;
+    const originView = inspect.origin === 'wall' ? 'wall' : 'shelf';
+    busy = true;
+    inspect.locked = true;
+    if (seed) removedSeeds.add(id);
+    else {
+      const idx = customAlbums.findIndex(function (a) { return a.id === id; });
+      if (idx >= 0) customAlbums.splice(idx, 1);
+    }
+    buildCatalog();
+    saveState();
+    dom.inspectLayer.classList.add('is-dismissing');
+    window.setTimeout(function () {
+      dom.inspectLayer.hidden = true;
+      dom.inspectLayer.classList.remove('is-dismissing');
+      dom.discOut.classList.remove('is-visible');
+      dom.discOut.hidden = true;
+      dom.discFloat.innerHTML = '';
+      dom.discFloat.style.transform = '';
+      dom.inspectRigInner.innerHTML = '';
+      dom.inspectRig.classList.remove('is-arriving', 'is-dragging');
+      clearStageAmbient();
+      packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
+      inspect.albumId = null; inspect.open = false; inspect.discOut = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
+      busy = false;
+      const view = originView === 'wall' ? 'wall' : 'shelf';
+      state.view = view;
+      dom.app.dataset.view = view;
+      dom.shelfScene.hidden = view !== 'shelf';
+      dom.wallScene.hidden = view !== 'wall';
+      hideHoverCard();
+      closeMenus();
+      entranceDone = true;
+      setAppScene(view);
+      syncTopbarControls();
+      rebuildShelf(false);
+      renderWall();
+      updateEmptyStates();
+      shelfSlots.forEach(function (s) { s.el.classList.add('is-ready'); });
+      if (view === 'shelf') {
+        layoutShelf();
+        applyParallaxToAll();
+      }
+      updateEdgePeek();
+      document.title = DEFAULT_TITLE;
+      showToast('《' + album.name + '》已从唱片架移除', {
+        icon: 'trash', actionLabel: '撤销', duration: 8000,
+        onAction: function () { undoRemoveAlbum(album, seed); }
+      });
+      announce('Removed ' + album.name + ' from the shelf');
+    }, reduceMotion.matches ? 20 : 330);
+  }
+
+  function undoRemoveAlbum(album, seed) {
+    if (!album) return;
+    if (seed) {
+      if (!removedSeeds.has(album.id)) return;
+      removedSeeds.delete(album.id);
+    } else if (!customAlbums.some(function (a) { return a.id === album.id; })) {
+      customAlbums.push(album);
+    }
+    buildCatalog();
+    saveState();
+    syncTopbarControls();
+    rebuildShelf(false);
+    renderWall();
+    updateEmptyStates();
+    shelfSlots.forEach(function (s) { s.el.classList.add('is-ready'); });
+    if (scene === 'shelf' && state.view === 'shelf') {
+      layoutShelf();
+      applyParallaxToAll();
+    }
+    showToast('《' + album.name + '》已放回唱片架', { icon: 'check' });
+    announce('Restored ' + album.name);
+  }
+
+  /* ---------- dock + panel + deck wiring helpers (bound in Part 4) ---------- */
+  function onDockClick(e) {
+    const btn = e.target.closest ? e.target.closest('[data-dock-action]') : null;
+    if (!btn || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return;
+    const act = btn.dataset.dockAction;
+    if (act === 'open-lid') openInspectLid();
+    else if (act === 'play') playFromInspect();
+    else if (act === 'back') leaveInspect();
+    else if (act === 'remove') removeInspectedAlbum();
+  }
+  function onPanelTrackClick(e) {
+    const btn = e.target.closest ? e.target.closest('[data-track-index]') : null;
+    if (!btn || scene !== 'playing' || packing.active || busy || player.state === 'loading' || !player.discOnDeck) return;
+    const idx = Number(btn.dataset.trackIndex);
+    if (!isFinite(idx)) return;
+    if (idx === player.trackIndex) { togglePlayPause(); return; }
+    switchTrack(idx, { auto: false });
+  }
+  function progressRatioFromEvent(e) {
+    const r = dom.progress.getBoundingClientRect();
+    return clamp((e.clientX - r.left) / Math.max(1, r.width), 0, 1);
+  }
+  function previewProgress(t) {
+    updateProgressUI(t, plainDuration());
+  }
+  function onProgressPointerDown(e) {
+    if (scene !== 'playing' || packing.active || !player.albumId || !player.discOnDeck || player.state === 'loading' || player.state === 'none') return;
+    if (e.button != null && e.button !== 0) return;
+    draggingProgress = true;
+    dom.progress.classList.add('is-dragging');
+    pendingSeek = progressRatioFromEvent(e) * plainDuration();
+    previewProgress(pendingSeek);
+    window.addEventListener('pointermove', onProgressPointerMove);
+    window.addEventListener('pointerup', onProgressPointerUp);
+    window.addEventListener('pointercancel', onProgressPointerUp);
+    e.preventDefault();
+  }
+  function onProgressPointerMove(e) {
+    if (!draggingProgress) return;
+    pendingSeek = progressRatioFromEvent(e) * plainDuration();
+    previewProgress(pendingSeek);
+  }
+  function onProgressPointerUp() {
+    if (!draggingProgress) return;
+    draggingProgress = false;
+    dom.progress.classList.remove('is-dragging');
+    window.removeEventListener('pointermove', onProgressPointerMove);
+    window.removeEventListener('pointerup', onProgressPointerUp);
+    window.removeEventListener('pointercancel', onProgressPointerUp);
+    seekTo(pendingSeek);
+  }
+  function onProgressKeyDown(e) {
+    if (scene !== 'playing' || packing.active || !player.albumId || !player.discOnDeck || player.state === 'loading' || player.state === 'none') return;
+    const dur = plainDuration();
+    let t = elapsedNow();
+    if (e.key === 'ArrowLeft') t -= e.shiftKey ? 15 : 5;
+    else if (e.key === 'ArrowRight') t += e.shiftKey ? 15 : 5;
+    else if (e.key === 'Home') t = 0;
+    else if (e.key === 'End') t = Math.max(0, dur - 0.5);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    seekTo(t);
+    announce(fmtTime(t) + ' of ' + fmtTime(dur));
+  }
+
+  /* ==========================================================================
+     PART 4 — SEARCH, ADDING, EVENT WIRING, BOOT
+     ========================================================================== */
+  const SEARCH_HINT = 'Search NetEase for an album, or paste an album link.';
+  let eventsBound = false;
+  let bootStarted = false;
+
+  function isEditableTarget(target) {
+    if (!target || !target.tagName) return false;
+    const tag = target.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!target.isContentEditable;
+  }
+
+  /* ---------- theme + sound settings ---------- */
+  function toggleTheme() {
+    applyTheme(state.theme === 'night' ? 'day' : 'night', { announce: true });
+  }
+
+  function setVolume(value, opts) {
+    const v = clamp(Number(value) || 0, 0, 1);
+    state.volume = v;
+    if (v > 0) {
+      lastVolume = v;
+      state.muted = false;
+    }
+    applyAudioSettings();
+    saveState();
+    if (!opts || !opts.silent) announce('Volume ' + Math.round(v * 100) + '%');
+  }
+
+  function toggleMute() {
+    if (state.muted) {
+      state.muted = false;
+      if (!(state.volume > 0)) state.volume = lastVolume > 0 ? lastVolume : 0.8;
+    } else {
+      if (state.volume > 0) lastVolume = state.volume;
+      state.muted = true;
+    }
+    applyAudioSettings();
+    saveState();
+    announce(state.muted ? 'Muted' : 'Sound on');
+  }
+
+  /* ==========================================================================
+     SEARCH OVERLAY
+     ========================================================================== */
+  function setSearchStatus(kind, text, action) {
+    if (!dom.searchStatus || !dom.searchStatusText) return;
+    dom.searchStatus.classList.toggle('is-loading', kind === 'loading');
+    dom.searchStatus.classList.toggle('is-error', kind === 'error');
+    Array.prototype.forEach.call(dom.searchStatus.querySelectorAll('.status-action'), function (el) { el.remove(); });
+    dom.searchStatusText.textContent = text || '';
+    if (action && action.label) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'status-action';
+      btn.textContent = action.label;
+      btn.addEventListener('click', action.onClick);
+      dom.searchStatus.appendChild(btn);
+    }
+  }
+
+  function setSearchBusy(loading) {
+    if (dom.searchSubmit) {
+      dom.searchSubmit.classList.toggle('is-loading', !!loading);
+      dom.searchSubmit.setAttribute('aria-busy', loading ? 'true' : 'false');
+    }
+    if (dom.searchSubmitText) dom.searchSubmitText.textContent = loading ? 'Searching' : 'Search';
+  }
+
+  function cancelPendingSearch() {
+    if (searchAc) {
+      try { searchAc.abort(); } catch (err) { /* ignore */ }
+      searchAc = null;
+      searchSeq++;
+      setSearchBusy(false);
+      if (dom.searchStatus && dom.searchStatus.classList.contains('is-loading')) {
+        dom.searchResults.innerHTML = '';
+        setSearchStatus('idle', SEARCH_HINT);
+      }
+    }
+  }
+
+  function searchFocusables() {
+    if (!dom.searchPanel) return [];
+    return $$('button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])', dom.searchPanel)
+      .filter(function (el) { return !!el.getClientRects().length; });
+  }
+
+  function trapSearchFocus(e) {
+    const list = searchFocusables();
+    if (!list.length) return;
+    const first = list[0];
+    const last = list[list.length - 1];
+    const active = document.activeElement;
+    if (!dom.searchPanel.contains(active)) {
+      e.preventDefault();
+      first.focus();
+      return;
+    }
+    if (e.shiftKey && active === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
+  function openSearch() {
+    if (searchOpen) {
+      if (dom.searchInput) { dom.searchInput.focus(); dom.searchInput.select(); }
+      return;
+    }
+    if (scene !== 'shelf' && scene !== 'wall') return;
+    if (busy) return;
+    const active = document.activeElement;
+    searchOpener = (active && active !== document.body && typeof active.focus === 'function') ? active : null;
+    window.clearTimeout(searchCloseTimer);
+    searchCloseTimer = 0;
+    searchOpen = true;
+    closeMenus();
+    dom.app.classList.remove('is-peek-top', 'is-peek-dock');
+    dom.searchLayer.hidden = false;
+    dom.searchLayer.inert = false;
+    void dom.searchLayer.offsetWidth;
+    dom.searchLayer.classList.add('is-open');
+    if (dom.searchInput) {
+      dom.searchInput.focus();
+      dom.searchInput.select();
+    }
+    announce('Search NetEase Music');
+  }
+
+  function closeSearch() {
+    if (!searchOpen) return;
+    searchOpen = false;
+    cancelPendingSearch();
+    dom.searchLayer.classList.remove('is-open');
+    const opener = searchOpener;
+    searchOpener = null;
+    let focused = false;
+    if (opener && opener.isConnected && typeof opener.focus === 'function' && opener.getClientRects().length) {
+      try { opener.focus({ preventScroll: true }); focused = true; } catch (err) { /* ignore */ }
+    }
+    if (!focused && dom.searchBtn && dom.searchBtn.getClientRects().length) {
+      try { dom.searchBtn.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+    }
+    dom.searchLayer.inert = true;
+    if (dom.searchLayer.contains(document.activeElement)) {
+      try { document.activeElement.blur(); } catch (err) { /* ignore */ }
+    }
+    window.clearTimeout(searchCloseTimer);
+    searchCloseTimer = window.setTimeout(function () {
+      if (!searchOpen) dom.searchLayer.hidden = true;
+    }, reduceMotion.matches ? 30 : 430);
+    scheduleEdge();
+  }
+
+  function renderSearchSkeletons(count) {
+    let html = '';
+    for (let i = 0; i < count; i++) {
+      html += '<div class="result-skeleton" aria-hidden="true">' +
+        '<span class="sk sk-art"></span>' +
+        '<span class="sk-lines"><span class="sk sk-line"></span><span class="sk sk-line short"></span></span>' +
+        '<span class="sk sk-pill"></span>' +
+      '</div>';
+    }
+    dom.searchResults.innerHTML = html;
+  }
+
+  function renderSearchEmpty() {
+    dom.searchResults.innerHTML = '<div class="result-empty">' +
+      '<span class="empty-mark" aria-hidden="true">∅</span>' +
+      '<strong>No record found.</strong>' +
+      '<p>Try a different spelling, the artist name, or paste the NetEase album link.</p>' +
+    '</div>';
+  }
+
+  function resultCardMarkup(item, i) {
+    const inLibrary = isResultInLibrary(item);
+    const seed = findSeedByNeteaseId(item.id);
+    const removed = !inLibrary && !!seed && removedSeeds.has(seed.id);
+    const img = item.cover ? resultCover(item.cover, 400) : '';
+    const meta = [];
+    if (item.year) meta.push(String(item.year));
+    if (item.company) meta.push(String(item.company));
+    if (item.trackCount) meta.push(item.trackCount + (item.trackCount === 1 ? ' track' : ' tracks'));
+    const metaHtml = meta.length
+      ? '<p class="result-meta">' + meta.map(esc).join('<i></i>') + '</p>'
+      : '';
+    let addCls = 'result-add';
+    let addLabel = 'Add';
+    let addIcon = ICON.plus;
+    if (inLibrary) { addCls += ' is-added'; addLabel = 'In library'; addIcon = ICON.check; }
+    else if (removed) { addCls += ' is-restore'; addLabel = 'Restore'; addIcon = ICON.undo; }
+    const addBtn = '<button class="' + addCls + '" type="button" data-add-id="' + esc(item.id) + '"' +
+      (inLibrary ? ' disabled' : '') + (removed ? ' data-restore="true"' : '') + '>' +
+      addIcon + '<span>' + addLabel + '</span></button>';
+    return '<article class="result-card" style="--i:' + i + '">' +
+      '<div class="result-art" aria-hidden="true">' + esc(letterOf(item.name)) +
+        (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" decoding="async" draggable="false" onerror="this.style.opacity=0">' : '') +
+      '</div>' +
+      '<div class="result-main">' +
+        '<p class="result-title">' + esc(item.name) + '</p>' +
+        '<p class="result-artist">' + esc(item.artist) + '</p>' +
+        metaHtml +
+      '</div>' +
+      addBtn +
+    '</article>';
+  }
+
+  function renderSearchResults(results, query) {
+    lastResults = results.slice();
+    dom.searchResults.innerHTML = results.map(function (item, i) { return resultCardMarkup(item, i); }).join('');
+    if (query) dom.searchResults.setAttribute('aria-label', 'Search results for ' + query);
+  }
+
+  async function runSearch(rawQuery) {
+    if (addBusy) return;
+    const q = String(rawQuery == null ? '' : rawQuery).trim();
+    if (!q) {
+      setSearchStatus('idle', SEARCH_HINT);
+      if (dom.searchInput) dom.searchInput.focus();
+      return;
+    }
+    if (searchAc) { try { searchAc.abort(); } catch (err) { /* ignore */ } }
+    const ac = new AbortController();
+    searchAc = ac;
+    const seq = ++searchSeq;
+    lastQuery = q;
+    if (dom.searchInput) dom.searchInput.value = q;
+    setSearchBusy(true);
+    setSearchStatus('loading', 'Searching NetEase Music…');
+    renderSearchSkeletons(5);
+    try {
+      let results = [];
+      const albumId = parseAlbumId(q);
+      if (albumId) {
+        const data = await apiGet('/api/netease/album/' + encodeURIComponent(albumId), { timeout: 14000, signal: ac.signal });
+        if (!data || !data.album) throw new Error('The album could not be read.');
+        results = [albumToResult(data.album)];
+      } else {
+        const data = await apiGet('/api/netease/search?q=' + encodeURIComponent(q) + '&limit=18', { timeout: 14000, signal: ac.signal });
+        const albums = data && Array.isArray(data.albums) ? data.albums : [];
+        results = albums.map(function (raw) { return albumToResult(raw); });
+      }
+      if (seq !== searchSeq) return;
+      lastResults = results;
+      if (!results.length) {
+        lastResults = [];
+        renderSearchEmpty();
+        setSearchStatus('done', 'Nothing found — try another spelling or artist');
+      } else {
+        renderSearchResults(results, q);
+        setSearchStatus('done', results.length === 1 ? '1 record · NetEase Cloud Music' : results.length + ' records · NetEase Cloud Music');
+      }
+    } catch (err) {
+      if (seq !== searchSeq) return;
+      if (err && err.cancelled) return;
+      lastResults = [];
+      dom.searchResults.innerHTML = '';
+      setSearchStatus('error', shortError(err), { label: 'Try again', onClick: function () { runSearch(lastQuery); } });
+    } finally {
+      if (seq === searchSeq) {
+        setSearchBusy(false);
+        if (searchAc === ac) searchAc = null;
+      }
+    }
+  }
+
+  function refreshLibraryAfterChange() {
+    buildCatalog();
+    saveState();
+    syncTopbarControls();
+    if (scene !== 'shelf' && scene !== 'wall') return;
+    if (!entranceDone) finishEntranceInstant();
+    rebuildShelf(false);
+    renderWall();
+    updateEmptyStates();
+    updateChrome();
+    shelfSlots.forEach(function (s) { s.el.classList.add('is-ready'); });
+    if (state.view === 'shelf' || scene === 'shelf') {
+      layoutShelf();
+      applyParallaxToAll();
+    }
+    syncHoverCardAfterLayout();
+  }
+
+  function viewAlbumFromToast(albumId) {
+    if (scene !== 'shelf' && scene !== 'wall') return;
+    if (!getAlbum(albumId)) return;
+    openInspect(albumId, { origin: state.view === 'wall' ? 'wall' : 'shelf' });
+  }
+
+  function markAddButtonAdded(btn) {
+    if (!btn) return;
+    btn.disabled = true;
+    btn.classList.remove('is-loading');
+    btn.classList.add('is-added');
+    btn.innerHTML = ICON.check + '<span>In library</span>';
+  }
+
+  async function addResultToLibrary(rawId, btn) {
+    if (addBusy) return;
+    const item = lastResults.find(function (r) { return String(r.id) === String(rawId); });
+    if (!item) return;
+    if (isResultInLibrary(item)) { markAddButtonAdded(btn); return; }
+
+    const seed = findSeedByNeteaseId(item.id);
+    if (seed) {
+      if (!removedSeeds.has(seed.id)) { markAddButtonAdded(btn); return; }
+      removedSeeds.delete(seed.id);
+      markAddButtonAdded(btn);
+      refreshLibraryAfterChange();
+      closeSearch();
+      showToast('《' + seed.name + '》已放回唱片架', {
+        icon: 'check', actionLabel: 'View', duration: 6500,
+        onAction: function () { viewAlbumFromToast(seed.id); }
+      });
+      announce('Restored ' + seed.name + ' from the collection');
+      return;
+    }
+
+    addBusy = true;
+    if (btn) {
+      btn.classList.add('is-loading');
+      btn.disabled = true;
+      btn.setAttribute('aria-busy', 'true');
+      btn.innerHTML = ICON.spinner + '<span>Adding…</span>';
+    }
+    try {
+      const data = await apiGet('/api/netease/album/' + encodeURIComponent(item.id), { timeout: 15000 });
+      const detail = data && data.album ? data.album : null;
+      if (!detail) throw new Error('The album details could not be read.');
+      const merged = Object.assign({}, item, detail);
+      if (!Array.isArray(merged.tracks) || !merged.tracks.length) throw new Error('This album has no track list to play.');
+      const existing = customAlbums.find(function (a) { return a.id === 'ne' + String(item.id) || a.neteaseId === String(item.id); });
+      if (!existing) {
+        let palette = null;
+        if (merged.cover && PAL && typeof PAL.extractFromUrl === 'function') {
+          try { palette = await PAL.extractFromUrl(proxiedCover(merged.cover, 600), 5500); } catch (err) { palette = null; }
+        }
+        if (palette) merged.palette = palette;
+        const id = 'ne' + String(item.id);
+        const album = normalizeAlbum(merged, {
+          isSeed: false, id: id, neteaseId: String(item.id),
+          catalog: nextCatalogCode(), addedAt: Date.now()
+        });
+        if (!album || !album.tracks.length) throw new Error('The album could not be added.');
+        customAlbums.push(album);
+        refreshLibraryAfterChange();
+        markAddButtonAdded(btn);
+        closeSearch();
+        showToast('《' + album.name + '》已加入唱片架', {
+          icon: 'check', actionLabel: 'View', duration: 7000,
+          onAction: function () { viewAlbumFromToast(album.id); }
+        });
+        announce('Added ' + album.name + ' by ' + album.artist);
+      } else {
+        markAddButtonAdded(btn);
+        closeSearch();
+        showToast('《' + existing.name + '》已经在唱片架上了', { icon: 'info' });
+      }
+    } catch (err) {
+      if (btn && btn.isConnected) {
+        btn.classList.remove('is-loading');
+        btn.classList.add('is-added');
+        btn.disabled = false;
+        btn.removeAttribute('aria-busy');
+        btn.innerHTML = ICON.plus + '<span>Add</span>';
+      }
+      showToast(shortError(err), { icon: 'info', duration: 4800 });
+    } finally {
+      addBusy = false;
+    }
+  }
+
+  function onSearchResultsClick(e) {
+    const btn = e.target.closest ? e.target.closest('.result-add[data-add-id]') : null;
+    if (!btn || btn.disabled || btn.classList.contains('is-loading')) return;
+    addResultToLibrary(btn.dataset.addId, btn);
+  }
+
+  /* ==========================================================================
+     NETEASE ACCOUNT — QR sign-in, status, logout
+     ========================================================================== */
+  let loginCloseTimer = 0;
+
+  function loginSetStatus(text, kind) {
+    if (!dom.loginStatus) return;
+    dom.loginStatus.textContent = text || '';
+    dom.loginStatus.dataset.kind = kind || '';
+  }
+
+  function setLoginQrState(state) {
+    const wrap = dom.loginLayer ? dom.loginLayer.querySelector('.login-qr-wrap') : null;
+    if (wrap) wrap.classList.toggle('is-expired', state === 'expired');
+    if (dom.loginQr) dom.loginQr.classList.toggle('is-expired', state === 'expired');
+    if (dom.loginQrExpired) dom.loginQrExpired.hidden = state !== 'expired';
+    if (dom.loginRefresh) dom.loginRefresh.textContent = state === 'expired' ? '重新生成二维码' : '刷新二维码';
+  }
+
+  /* NetEase avatar on the top-bar account orb (falls back to the gradient orb). */
+  function syncAccountAvatar(user) {
+    const orb = dom.accountBtn ? dom.accountBtn.querySelector('.account-orb') : null;
+    if (!orb) return;
+    const raw = user && user.avatarUrl ? String(user.avatarUrl).trim() : '';
+    const src = raw ? raw + (raw.indexOf('?') === -1 ? '?' : '&') + 'param=80y80' : '';
+    if (!src) {
+      orb.dataset.avatarSrc = '';
+      orb.classList.remove('has-avatar', 'has-avatar-broken');
+      orb.style.backgroundImage = '';
+      return;
+    }
+    const previous = orb.dataset.avatarSrc || '';
+    if (previous === src && orb.classList.contains('has-avatar') && !orb.classList.contains('has-avatar-broken')) return;
+    orb.dataset.avatarSrc = src;
+    orb.classList.remove('has-avatar-broken');
+    orb.style.backgroundImage = 'url("' + src.replace(/["\\\n\r]/g, encodeURIComponent) + '")';
+    orb.classList.add('has-avatar');
+    const probe = new Image();
+    probe.onload = function () {
+      if (orb.dataset.avatarSrc !== src) return;
+      orb.classList.remove('has-avatar-broken');
+      orb.classList.add('has-avatar');
+    };
+    probe.onerror = function () {
+      if (orb.dataset.avatarSrc !== src) return;
+      orb.classList.remove('has-avatar');
+      orb.classList.add('has-avatar-broken');
+      orb.style.backgroundImage = '';
+    };
+    probe.src = src;
+  }
+
+  function setAccountUI() {
+    const user = account && account.loggedIn ? account.user : null;
+    if (dom.accountBtn) {
+      dom.accountBtn.classList.toggle('is-logged-in', !!user);
+      dom.accountBtn.setAttribute('aria-label', user ? '网易云音乐账号：' + (user.nickname || '已登录') : '登录网易云音乐');
+      dom.accountBtn.title = user ? (user.nickname || '网易云音乐') : '登录网易云音乐';
+    }
+    if (dom.accountLabel) dom.accountLabel.textContent = user ? (user.nickname || 'Account') : 'Sign in';
+    syncAccountAvatar(user);
+  }
+
+  function renderLoginAccount() {
+    const user = account && account.loggedIn ? account.user : null;
+    if (!dom.loginLayer) return;
+    dom.loginLayer.classList.toggle('is-account', !!user);
+    setLoginQrState('idle');
+    if (dom.loginUser) dom.loginUser.hidden = !user;
+    if (dom.logoutBtn) dom.logoutBtn.hidden = !user;
+    const qrWrap = dom.loginLayer.querySelector('.login-qr-wrap');
+    if (qrWrap) qrWrap.hidden = !!user;
+    if (user) {
+      if (dom.loginName) dom.loginName.textContent = user.nickname || 'NetEase listener';
+      const bits = [];
+      if (user.isVip || user.vipType) bits.push('VIP');
+      if (user.userId) bits.push('UID ' + user.userId);
+      bits.push('网易云音乐');
+      if (dom.loginMeta) dom.loginMeta.textContent = bits.join(' · ');
+      if (dom.loginAvatar) {
+        const initial = (user.nickname || 'N').trim().charAt(0).toUpperCase();
+        dom.loginAvatar.textContent = initial;
+        dom.loginAvatar.style.backgroundImage = user.avatarUrl ? 'url("' + String(user.avatarUrl).replace(/"/g, '%22') + '?param=160y160")' : '';
+        dom.loginAvatar.classList.toggle('has-image', !!user.avatarUrl);
+      }
+      loginSetStatus('已登录。会员曲目会以更高音质与完整时长播放。', 'ok');
+      if (dom.loginRefresh) dom.loginRefresh.hidden = true;
+    } else {
+      if (dom.loginRefresh) dom.loginRefresh.hidden = false;
+    }
+  }
+
+  async function refreshLoginStatus() {
+    try {
+      const data = await apiGet('/api/netease/login/status', { timeout: 8000 });
+      account = { loggedIn: !!(data && data.loggedIn), user: (data && data.profile) || null };
+    } catch (err) {
+      /* keep whatever we knew; the modal surfaces a clearer message on demand */
+    }
+    setAccountUI();
+    if (loginOpen) renderLoginAccount();
+    return account;
+  }
+
+  function stopLoginPoll() {
+    window.clearTimeout(loginPollTimer);
+    loginPollTimer = 0;
+  }
+
+  async function pollLoginQR(seq) {
+    if (!loginOpen || seq !== loginSeq || !loginKey) return;
+    let data = null;
+    try {
+      data = await apiGet('/api/netease/login/qr/check?key=' + encodeURIComponent(loginKey), { timeout: 9000 });
+    } catch (err) {
+      if (seq !== loginSeq || !loginOpen) return;
+      loginSetStatus('网络有些迟疑，正在重新确认登录状态…', 'wait');
+      loginPollTimer = window.setTimeout(function () { pollLoginQR(seq); }, 2400);
+      return;
+    }
+    if (seq !== loginSeq || !loginOpen) return;
+    if (!data) { pollLoginTimer = window.setTimeout(function () { pollLoginQR(seq); }, 2000); return; }
+    if (data.loggedIn === true) {
+      stopLoginPoll();
+      account = { loggedIn: true, user: data.profile || null };
+      if (!account.user) {
+        try { await refreshLoginStatus(); } catch (err) { /* ignore */ }
+      }
+      setAccountUI();
+      renderLoginAccount();
+      loginSetStatus('登录成功，正在回到唱片架…', 'ok');
+      showToast('已登录网易云音乐' + (account.user && account.user.nickname ? ' · ' + account.user.nickname : ''), { icon: 'check' });
+      const doneSeq = loginSeq;
+      window.setTimeout(function () { if (loginOpen && loginSeq === doneSeq) closeLogin(); }, 950);
+      return;
+    }
+    const code = Number(data.code);
+    if (code === 800) {
+      stopLoginPoll();
+      setLoginQrState('expired');
+      loginSetStatus('二维码已失效，请重新生成。', 'error');
+      return;
+    }
+    if (code === 801) {
+      loginSetStatus('请打开网易云音乐 App，扫描右侧二维码。', 'wait');
+      loginPollTimer = window.setTimeout(function () { pollLoginQR(seq); }, 2000);
+      return;
+    }
+    if (code === 802) {
+      loginSetStatus('已扫码，请在手机上确认登录。', 'wait');
+      loginPollTimer = window.setTimeout(function () { pollLoginQR(seq); }, 2000);
+      return;
+    }
+    if (code === 803) {
+      stopLoginPoll();
+      loginSetStatus('登录未能确认，请刷新二维码后再试。', 'error');
+      setLoginQrState('stale');
+      return;
+    }
+    stopLoginPoll();
+    setLoginQrState('stale');
+    loginSetStatus((data && data.message) || '登录没有完成，请刷新二维码后再试。', 'error');
+  }
+
+  async function startLoginQR() {
+    if (!loginOpen) return;
+    const seq = ++loginSeq;
+    stopLoginPoll();
+    loginKey = '';
+    setLoginQrState('loading');
+    if (dom.loginQr) { dom.loginQr.removeAttribute('src'); dom.loginQr.classList.add('is-loading'); }
+    loginSetStatus('正在生成二维码…', 'wait');
+    try {
+      const data = await apiGet('/api/netease/login/qr/key', { timeout: 10000 });
+      if (seq !== loginSeq || !loginOpen) return;
+      if (!data || !data.key || !data.qrDataUrl) throw new Error('The service did not return a QR code.');
+      loginKey = String(data.key);
+      if (dom.loginQr) {
+        dom.loginQr.src = data.qrDataUrl;
+        dom.loginQr.classList.remove('is-loading');
+      }
+      setLoginQrState('scan');
+      loginSetStatus('请打开网易云音乐 App，扫描右侧二维码。', 'wait');
+      loginPollTimer = window.setTimeout(function () { pollLoginQR(seq); }, 1600);
+    } catch (err) {
+      if (seq !== loginSeq || !loginOpen) return;
+      if (dom.loginQr) dom.loginQr.classList.remove('is-loading');
+      setLoginQrState('error');
+      loginSetStatus(shortError(err), 'error');
+    }
+  }
+
+  function openLogin() {
+    if (!dom.loginLayer || loginOpen) return;
+    window.clearTimeout(loginCloseTimer);
+    loginOpen = true;
+    closeMenus();
+    hideHoverCard();
+    dom.loginLayer.hidden = false;
+    dom.loginLayer.inert = false;
+    dom.loginLayer.classList.add('is-open');
+    document.body.classList.add('is-login-open');
+    updateDockVisibility();
+    scheduleEdge();
+    if (account.loggedIn) {
+      renderLoginAccount();
+    } else {
+      renderLoginAccount();
+      startLoginQR();
+    }
+    window.setTimeout(function () {
+      if (!loginOpen) return;
+      const focusEl = account.loggedIn ? dom.logoutBtn : dom.loginRefresh;
+      if (focusEl && !focusEl.hidden) focusEl.focus({ preventScroll: true });
+    }, 60);
+  }
+
+  function closeLogin() {
+    if (!dom.loginLayer || !loginOpen) return;
+    loginOpen = false;
+    loginSeq++;
+    stopLoginPoll();
+    loginKey = '';
+    dom.loginLayer.classList.remove('is-open');
+    dom.loginLayer.inert = true;
+    document.body.classList.remove('is-login-open');
+    window.clearTimeout(loginCloseTimer);
+    loginCloseTimer = window.setTimeout(function () {
+      if (!loginOpen) dom.loginLayer.hidden = true;
+    }, 420);
+    updateDockVisibility();
+    if (dom.accountBtn) dom.accountBtn.focus({ preventScroll: true });
+  }
+
+  async function onLogoutClick() {
+    if (!dom.logoutBtn) return;
+    dom.logoutBtn.disabled = true;
+    try {
+      await apiGet('/api/netease/logout', { timeout: 8000 });
+      account = { loggedIn: false, user: null };
+      setAccountUI();
+      renderLoginAccount();
+      showToast('已退出网易云音乐登录', { icon: 'info' });
+      if (loginOpen) startLoginQR();
+    } catch (err) {
+      showToast(shortError(err), { icon: 'info' });
+    } finally {
+      dom.logoutBtn.disabled = false;
+    }
+  }
+
+  /* ==========================================================================
+     EVENT WIRING
+     ========================================================================== */
+  function onBrandClick(e) {
+    if (e) e.preventDefault();
+    if (busy) return;
+    if (scene === 'inspect') {
+      if (!inspect.locked && !packing.active) leaveInspect();
+      return;
+    }
+    if (scene === 'playing') {
+      if (packing.active) return;
+      if (returnReadyNow()) { returnCaseToLibraryView(inspect.origin === 'wall' ? 'wall' : 'shelf'); return; }
+      putAwayAll();
+      return;
+    }
+    switchLibraryView('shelf', { user: true });
+  }
+
+  function onDocPointerDown(e) {
+    if (dom.sortMenu && !dom.sortMenu.hidden) {
+      if (!(e.target.closest && e.target.closest('.sort-wrap'))) closeSortMenu();
+    }
+    if (dom.layoutMenu && !dom.layoutMenu.hidden) {
+      if (!(e.target.closest && e.target.closest('.layout-wrap'))) closeLayoutMenu();
+    }
+  }
+
+  function onResize() {
+    hideHoverCard();
+    if (wallCols !== wallColumnCount()) renderWall();
+    if (scene === 'shelf' && entranceDone) {
+      layoutShelf();
+      applyParallaxToAll();
+    } else if (scene === 'inspect' || scene === 'playing') {
+      applySceneLayout();
+    }
+    scheduleEdge();
+  }
+
+  function trapLoginFocus(e) {
+    if (!dom.loginLayer) return;
+    const focusables = Array.prototype.slice.call(dom.loginLayer.querySelectorAll('button:not([hidden]):not(:disabled), a[href], [tabindex]:not([tabindex="-1"])')).filter(function (el) {
+      return el.offsetParent !== null;
+    });
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+
+  function onKeyDown(e) {
+    if (e.defaultPrevented) return;
+    const key = e.key;
+    if (loginOpen) {
+      if (key === 'Escape') { e.preventDefault(); closeLogin(); }
+      else if (key === 'Tab') trapLoginFocus(e);
+      return;
+    }
+    if (searchOpen) {
+      if (key === 'Escape') { e.preventDefault(); closeSearch(); }
+      else if (key === 'Tab') trapSearchFocus(e);
+      return;
+    }
+    if (key === 'Escape') {
+      if (dom.sortMenu && !dom.sortMenu.hidden) { e.preventDefault(); closeSortMenu(); return; }
+      if (dom.layoutMenu && !dom.layoutMenu.hidden) { e.preventDefault(); closeLayoutMenu(); return; }
+      if (scene === 'inspect' && !busy) {
+        if (inspect.locked || packing.active) return;
+        e.preventDefault();
+        if (inspect.open) closeInspectLid();
+        else leaveInspect();
+        return;
+      }
+      if (scene === 'playing' && !busy && !packing.active) {
+        if (returnReadyNow()) {
+          e.preventDefault();
+          returnCaseToLibraryView(inspect.origin === 'wall' ? 'wall' : 'shelf');
+          return;
+        }
+        if (inspect.open && !player.discOnDeck) { e.preventDefault(); closeInspectLid(); }
+        return;
+      }
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) {
+      if ((key === 'k' || key === 'K') && !e.shiftKey && !e.altKey) {
+        if (scene === 'shelf' || scene === 'wall') { e.preventDefault(); openSearch(); }
+      }
+      return;
+    }
+    if (isEditableTarget(e.target)) return;
+
+    if (key === '/') {
+      if (scene === 'shelf' || scene === 'wall') { e.preventDefault(); openSearch(); }
+      return;
+    }
+    if (key === 't' || key === 'T') { e.preventDefault(); toggleTheme(); return; }
+    if (key === 'm' || key === 'M') { e.preventDefault(); toggleMute(); return; }
+    if ((key === 'l' || key === 'L') && scene === 'shelf' && entranceDone && !busy) {
+      e.preventDefault();
+      const order = ['front', 'side', 'ring'];
+      const cur = order.indexOf(state.layout);
+      applyLayout(order[(cur + 1) % order.length]);
+      return;
+    }
+
+    /* shelf camera: arrows pan, +/- zoom, 0 resets (only when no menu is open) */
+    if (scene === 'shelf' && state.view === 'shelf' && entranceDone && !busy) {
+      const menuOpen = (dom.sortMenu && !dom.sortMenu.hidden) || (dom.layoutMenu && !dom.layoutMenu.hidden);
+      if (!menuOpen) {
+        if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') {
+          e.preventDefault();
+          const step = e.shiftKey ? 200 : 84;
+          const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+          const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
+          panShelfBy(dx, dy);
+          return;
+        }
+        if (key === '+' || key === '=') { e.preventDefault(); shelfZoomAt(1.16); return; }
+        if (key === '-' || key === '_') { e.preventDefault(); shelfZoomAt(1 / 1.16); return; }
+        if (key === '0' && !(e.target && e.target.closest && e.target.closest('input, textarea, [contenteditable="true"]'))) {
+          if (!shelfCameraIsIdle()) { e.preventDefault(); resetShelfCamera(); return; }
+        }
+      }
+    }
+
+    const onControl = e.target && e.target.closest && e.target.closest('button, a, input, select, textarea, [role="slider"], [contenteditable="true"]');
+    if (key === ' ' || key === 'Spacebar') {
+      if (onControl) return;
+      if (scene === 'playing' && !packing.active && player.deckActive && player.discOnDeck) { e.preventDefault(); togglePlayPause(); }
+      else if (scene === 'inspect' && inspect.albumId && !busy && !inspect.locked) { e.preventDefault(); playFromInspect(); }
+      return;
+    }
+    if (scene !== 'playing' || !player.deckActive || !player.discOnDeck || packing.active || busy) return;
+    if (onControl) return;
+    if (key === 'n' || key === 'N') { e.preventDefault(); nextTrack(); }
+    else if (key === 'p' || key === 'P') { e.preventDefault(); prevTrack(); }
+    else if (key === 'ArrowRight') { e.preventDefault(); seekTo(elapsedNow() + 5); }
+    else if (key === 'ArrowLeft') { e.preventDefault(); seekTo(elapsedNow() - 5); }
+  }
+
+  function bindEvents() {
+    if (eventsBound) return;
+    eventsBound = true;
+    const on = function (el, type, handler, opts) {
+      if (el) el.addEventListener(type, handler, opts || false);
+    };
+
+    /* top bar */
+    on(dom.brandHome, 'click', onBrandClick);
+    dom.viewBtns.forEach(function (btn) {
+      on(btn, 'click', function () { switchLibraryView(btn.dataset.view, { user: true }); });
+    });
+    on(dom.sortBtn, 'click', function (e) { e.stopPropagation(); toggleSortMenu(); });
+    dom.sortItems.forEach(function (item) {
+      on(item, 'click', function () { applySort(item.dataset.sort); });
+    });
+    on(dom.layoutBtn, 'click', function (e) { e.stopPropagation(); toggleLayoutMenu(); });
+    if (dom.layoutItems) dom.layoutItems.forEach(function (item) {
+      on(item, 'click', function () { applyLayout(item.dataset.layout); });
+    });
+    on(dom.themeBtn, 'click', toggleTheme);
+    on(dom.searchBtn, 'click', function () { openSearch(); });
+    on(dom.accountBtn, 'click', function () { if (loginOpen) closeLogin(); else openLogin(); });
+
+    /* library empty states */
+    on(dom.emptySearchBtn, 'click', function () { openSearch(); });
+    on(dom.wallSearchBtn, 'click', function () { openSearch(); });
+    on(dom.emptyRestoreBtn, 'click', restoreSeeds);
+    on(dom.wallRestoreBtn, 'click', restoreSeeds);
+    on(dom.wall, 'click', function (e) {
+      const tile = e.target.closest ? e.target.closest('.wall-tile') : null;
+      if (!tile || busy) return;
+      openInspect(tile.dataset.wallId, { origin: 'wall' });
+    });
+    on(dom.shelf, 'scroll', hideHoverCard, { passive: true });
+    bindShelfCameraEvents();
+
+    /* inspect + loose disc */
+    on(dom.inspectLayer, 'pointerdown', onInspectPointerDown);
+    on(dom.inspectLayer, 'click', onInspectClick);
+    on(dom.discOut, 'pointerdown', onDiscPointerDown);
+    on(dom.discOut, 'dblclick', onDiscDblClick);
+
+    /* dock + player + info panel */
+    on(dom.dockActions, 'click', onDockClick);
+    on(dom.deck, 'pointerdown', onDeckPointerDown);
+    on(dom.panelTracks, 'click', onPanelTrackClick);
+    on(dom.playBtn, 'click', togglePlayPause);
+    on(dom.prevBtn, 'click', prevTrack);
+    on(dom.nextBtn, 'click', nextTrack);
+    on(dom.muteBtn, 'click', toggleMute);
+    on(dom.volume, 'input', function () { setVolume(dom.volume.value, { silent: true }); });
+    on(dom.packAllBtn, 'click', function () { putAwayAll(); });
+    on(dom.returnPrompt, 'click', function () {
+      if (busy || packing.active || !returnReadyNow()) return;
+      returnCaseToLibraryView(inspect.origin === 'wall' ? 'wall' : 'shelf');
+    });
+    if (dom.returnBtn) on(dom.returnBtn, 'click', function () {
+      if (busy || packing.active) return;
+      returnCaseToLibraryView(inspect.origin === 'wall' ? 'wall' : 'shelf');
+    });
+    on(dom.progress, 'pointerdown', onProgressPointerDown);
+    on(dom.progress, 'keydown', onProgressKeyDown);
+    on(AUDIO, 'ended', onAudioEnded);
+    on(AUDIO, 'error', onAudioRuntimeError);
+
+    /* account / QR sign-in */
+    if (dom.loginLayer) {
+      on(dom.loginLayer, 'click', function (e) {
+        if (e.target.closest && e.target.closest('[data-close-login]')) closeLogin();
+      });
+    }
+    on(dom.loginRefresh, 'click', function () { startLoginQR(); });
+    on(dom.logoutBtn, 'click', onLogoutClick);
+
+    /* search overlay */
+    on(dom.searchForm, 'submit', function (e) {
+      e.preventDefault();
+      if (addBusy) return;
+      runSearch(dom.searchInput.value);
+    });
+    on(dom.searchSuggest, 'click', function (e) {
+      const btn = e.target.closest ? e.target.closest('[data-q]') : null;
+      if (!btn || addBusy) return;
+      dom.searchInput.value = btn.dataset.q;
+      runSearch(btn.dataset.q);
+    });
+    on(dom.searchResults, 'click', onSearchResultsClick);
+    on(dom.searchLayer, 'click', function (e) {
+      const closer = e.target.closest ? e.target.closest('[data-close-search]') : null;
+      if (closer) closeSearch();
+    });
+
+    /* edge-peek modality: Tab reaches the top bar (keep it pinned); a pointer press releases it */
+    on(document, 'keydown', function (e) { if (e.key === 'Tab') topbarKeyFocus = true; }, true);
+    on(document, 'pointerdown', function () { topbarKeyFocus = false; }, true);
+
+    /* global pointer tracking + edge peek */
+    on(document, 'pointermove', onPointerMove, { passive: true });
+    on(document.documentElement, 'pointerleave', onPointerLeaveWindow);
+    on(window, 'blur', onPointerLeaveWindow);
+    on(window, 'pointerdown', onPointerDownGlobal);
+    on(window, 'pointermove', onPointerMoveGlobal, { passive: true });
+    on(window, 'pointerup', onPointerUpGlobal);
+    on(window, 'pointercancel', onPointerUpGlobal);
+    on(document, 'pointerdown', onDocPointerDown, true);
+    [dom.topbar, dom.dock].forEach(function (el) {
+      if (!el) return;
+      on(el, 'pointerenter', scheduleEdge);
+      on(el, 'pointerleave', scheduleEdge);
+      on(el, 'focusin', scheduleEdge);
+      on(el, 'focusout', function () { window.setTimeout(scheduleEdge, 0); });
+    });
+
+    on(window, 'resize', onResize);
+    on(window, 'keydown', onKeyDown);
+  }
+
+  /* ==========================================================================
+     BOOT
+     ========================================================================== */
+  async function boot() {
+    if (bootStarted) return;
+    bootStarted = true;
+    const loaderStarted = performance.now();
+    if (dom.loaderRetry) {
+      dom.loaderRetry.addEventListener('click', function () { location.reload(); });
+    }
+    try {
+      loadStoredState();
+      if (state.volume > 0) lastVolume = state.volume;
+      await loadLibraryData();
+      const fontsReady = (document.fonts && document.fonts.ready)
+        ? document.fonts.ready.catch(function () { /* fall back to system fonts */ })
+        : Promise.resolve();
+      await Promise.all([
+        wait(Math.max(0, 950 - (performance.now() - loaderStarted))),
+        Promise.race([fontsReady, wait(1800)])
+      ]);
+      buildCatalog();
+      applyTheme(state.theme, { persist: false });
+      applyAudioSettings();
+
+      dom.inspectLayer.hidden = true;
+      dom.playerLayer.hidden = true;
+      dom.searchLayer.hidden = true;
+      dom.searchLayer.inert = true;
+      dom.infoPanel.inert = true;
+      if (dom.loginLayer) { dom.loginLayer.hidden = true; dom.loginLayer.inert = true; }
+      setAccountUI();
+      dom.app.classList.remove('is-packing', 'is-peek-top', 'is-peek-dock', 'is-top-visible');
+      state.view = 'shelf';
+      dom.app.dataset.view = 'shelf';
+      dom.shelfScene.hidden = false;
+      dom.wallScene.hidden = true;
+      setAppScene('shelf');
+
+      rebuildShelf(false);
+      renderWall();
+      updateEmptyStates();
+      syncTopbarControls();
+      bindEvents();
+      setBootReady();
+      refreshLoginStatus();
+    } catch (err) {
+      showBootError(err);
+    }
+  }
+
+  boot();

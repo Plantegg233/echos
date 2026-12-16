@@ -1,0 +1,729 @@
+/* ==========================================================================
+   ECHOS — extras.js
+   Tiny, self-contained layer loaded after app.js (classic script, defer).
+   It owns:
+     · inspect zoom (wheel → --rig-zoom, 0.75–1.9, centre-anchored, resets)
+     · fullscreen toggle button in the top bar
+     · liner-notes reader overlay ("Read more" under #panelDesc)
+     · hover-card hint, dock copy removal, account avatar sync helper
+   It never edits shelf / wall / deck behaviour and never sets --rig-scale.
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var doc = document;
+  var app = doc.getElementById('app');
+  if (!app) return;
+
+  /* ------------------------------------------------------------------------
+     small helpers
+     ------------------------------------------------------------------------ */
+  function byId(id) { return doc.getElementById(id); }
+  function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+  function toast(msg) {
+    if (typeof window.showToast === 'function') {
+      try { window.showToast(msg, { plain: true }); return; } catch (err) { /* ignore */ }
+    }
+  }
+  function initialOf(text) {
+    var s = String(text == null ? '' : text).trim();
+    if (!s) return '♪';
+    if (typeof window.letterOf === 'function') {
+      try { return window.letterOf(s); } catch (err) { /* fall through */ }
+    }
+    var m = s.match(/[A-Za-z0-9\u00C0-\u024F]/);
+    return (m ? m[0] : s.charAt(0)).toUpperCase();
+  }
+  function fmt(ms, fallback) {
+    if (typeof window.fmtDuration === 'function') {
+      try { return window.fmtDuration(ms, fallback); } catch (err) { /* fall through */ }
+    }
+    return fallback || '—';
+  }
+  function catalogList() {
+    try {
+      if (window.Echos && Array.isArray(window.Echos.catalog)) return window.Echos.catalog;
+    } catch (err) { /* ignore */ }
+    return [];
+  }
+  function sceneName() {
+    try { return (window.Echos && window.Echos.scene) || app.dataset.scene || ''; } catch (err) { return ''; }
+  }
+  function inspectAlbumId() {
+    try {
+      return (window.Echos && window.Echos.inspect && window.Echos.inspect.albumId) || '';
+    } catch (err) { return ''; }
+  }
+  function overlayOpen() {
+    try {
+      if (doc.querySelector('.search-layer.is-open, .login-layer.is-open, .menu:not([hidden]), .topbar [aria-expanded="true"]')) return true;
+    } catch (err) { /* ignore */ }
+    return false;
+  }
+
+  /* ========================================================================
+     1 · FULLSCREEN
+     ======================================================================== */
+  var FS_ENTER = '<svg class="fs-ico fs-ico--enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+  var FS_EXIT = '<svg class="fs-ico fs-ico--exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
+  var fsBtn = null;
+
+  function fsElement() {
+    return doc.fullscreenElement || doc.webkitFullscreenElement || null;
+  }
+  function fsRequest() {
+    var root = doc.documentElement;
+    return root.requestFullscreen || root.webkitRequestFullscreen || null;
+  }
+  function fsExit() {
+    return doc.exitFullscreen || doc.webkitExitFullscreen || null;
+  }
+  function fsSupported() {
+    var enabled = doc.fullscreenEnabled;
+    if (typeof enabled !== 'boolean') enabled = doc.webkitFullscreenEnabled;
+    if (enabled === false) return false;
+    return typeof fsRequest() === 'function' && typeof fsExit() === 'function';
+  }
+  function fsSync() {
+    if (!fsBtn) return;
+    var on = !!fsElement();
+    fsBtn.dataset.fullscreen = on ? 'on' : 'off';
+    var label = on ? '退出全屏' : '进入全屏';
+    fsBtn.setAttribute('aria-label', label);
+    fsBtn.title = label;
+  }
+  function fsFail() {
+    toast('当前环境无法切换全屏');
+    fsSync();
+  }
+  function fsToggle() {
+    var p;
+    try {
+      if (fsElement()) {
+        var exit = fsExit();
+        if (!exit) return;
+        p = exit.call(doc);
+      } else {
+        var req = fsRequest();
+        if (!req) return;
+        p = req.call(doc.documentElement);
+      }
+    } catch (err) { fsFail(); return; }
+    if (p && typeof p.then === 'function') p.then(fsSync, fsFail);
+    window.setTimeout(fsSync, 70);
+  }
+  function mountFullscreen() {
+    var accountBtn = byId('accountBtn');
+    if (!accountBtn || !accountBtn.parentNode) return;
+    fsBtn = byId('fullscreenBtn');
+    if (!fsBtn) {
+      fsBtn = doc.createElement('button');
+      fsBtn.id = 'fullscreenBtn';
+      fsBtn.type = 'button';
+      fsBtn.className = 'theme-btn fullscreen-btn';
+      fsBtn.innerHTML = FS_ENTER + FS_EXIT;
+      fsBtn.dataset.fullscreen = 'off';
+      fsBtn.setAttribute('aria-label', '进入全屏');
+      fsBtn.title = '进入全屏';
+      accountBtn.parentNode.insertBefore(fsBtn, accountBtn);
+    }
+    if (!fsSupported()) {
+      /* graceful degradation: no Fullscreen API → keep the control hidden */
+      fsBtn.hidden = true;
+      return;
+    }
+    fsBtn.addEventListener('click', fsToggle);
+    doc.addEventListener('fullscreenchange', fsSync);
+    doc.addEventListener('webkitfullscreenchange', fsSync);
+    fsSync();
+  }
+
+  /* ========================================================================
+     2 · LINER-NOTES READER
+     ======================================================================== */
+  var LINER_HTML = [
+    '<div class="liner-backdrop" data-close-liner></div>',
+    /* opaque paper veil: covers the one-off blur pass, then fades to reveal it */
+    '<div class="liner-wash" aria-hidden="true"></div>',
+    '<div class="liner-panel" id="linerPanel" role="dialog" aria-modal="true" aria-labelledby="linerTitle" tabindex="-1">',
+      '<button class="liner-close" id="linerClose" type="button" aria-label="关闭完整介绍" data-close-liner>',
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+      '</button>',
+      '<div class="liner-scroll" id="linerScroll" tabindex="0">',
+        '<header class="liner-head">',
+          '<div class="liner-sleeve" id="linerSleeve">',
+            '<img id="linerCover" alt="" decoding="async">',
+            '<span class="liner-sleeve-fallback" id="linerCoverFallback" aria-hidden="true"></span>',
+          '</div>',
+          '<div class="liner-copy">',
+            '<p class="liner-kicker">Liner notes<span>完整介绍</span></p>',
+            '<h2 class="liner-title" id="linerTitle"></h2>',
+            '<p class="liner-sub" id="linerSub"></p>',
+            '<div class="liner-meta" id="linerMeta"></div>',
+          '</div>',
+        '</header>',
+        '<div class="liner-rule" aria-hidden="true"></div>',
+        '<div class="liner-story">',
+          '<p class="liner-label">The story<em>专辑故事</em></p>',
+          '<p class="liner-body" id="linerBody" hidden></p>',
+          '<div class="liner-empty" id="linerEmpty" hidden>',
+            '<h3 class="liner-empty-title">No liner notes.<em>暂无完整介绍</em></h3>',
+            '<p class="liner-empty-copy">这张专辑暂时还没有收录完整的文字介绍。你可以先从下面的唱片信息开始了解它，或稍后再来看看。</p>',
+            '<dl class="liner-facts" id="linerFacts"></dl>',
+          '</div>',
+        '</div>',
+        '<section class="liner-tracks-wrap" id="linerTracksWrap" aria-label="曲目">',
+          '<p class="liner-label">Record<em>曲目</em></p>',
+          '<ol class="liner-tracks" id="linerTracks"></ol>',
+        '</section>',
+      '</div>',
+    '</div>'
+  ].join('');
+
+  var linerLayer = null;
+  var linerScroll = null;
+  var linerClose = null;
+  var linerOpen = false;
+  var linerLastFocus = null;
+  var linerTimer = 0;
+  var linerAlbum = null;
+
+  /* Keep one veil layer in the overlay, right above the backdrop and below the
+     panel.  The backdrop's blur stays at full strength while the veil fades,
+     so the blur is never animated (animating opacity on a backdrop-filter
+     element makes Chromium drop the blur until the transition ends). */
+  function ensureWash(layer, className, beforeEl) {
+    if (!layer) return null;
+    var wash = layer.querySelector('.' + className);
+    if (!wash) {
+      wash = doc.createElement('div');
+      wash.className = className;
+      wash.setAttribute('aria-hidden', 'true');
+      if (beforeEl && beforeEl.parentNode === layer) layer.insertBefore(wash, beforeEl);
+      else layer.appendChild(wash);
+    }
+    return wash;
+  }
+
+  function mountWashes() {
+    var searchLayer = byId('searchLayer');
+    if (searchLayer) ensureWash(searchLayer, 'search-wash', searchLayer.querySelector('.search-panel'));
+  }
+
+  function mountLiner() {
+    if (byId('linerLayer')) {
+      linerLayer = byId('linerLayer');
+    } else {
+      linerLayer = doc.createElement('section');
+      linerLayer.id = 'linerLayer';
+      linerLayer.className = 'liner-layer';
+      linerLayer.hidden = true;
+      linerLayer.inert = true;
+      linerLayer.setAttribute('aria-hidden', 'true');
+      linerLayer.innerHTML = LINER_HTML;
+      app.appendChild(linerLayer);
+    }
+    /* the backdrop cross-fade needs a wash layer above the pre-blurred backdrop */
+    ensureWash(linerLayer, 'liner-wash', byId('linerPanel'));
+    linerScroll = byId('linerScroll');
+    linerClose = byId('linerClose');
+    linerLayer.addEventListener('click', function (e) {
+      var t = e.target && e.target.closest ? e.target.closest('[data-close-liner]') : null;
+      if (t) {
+        e.preventDefault();
+        closeLiner();
+      }
+    });
+  }
+
+  function setLinerCover(album, initial) {
+    var sleeve = byId('linerSleeve');
+    var img = byId('linerCover');
+    var fallback = byId('linerCoverFallback');
+    if (!sleeve || !img || !fallback) return;
+    sleeve.classList.remove('is-broken');
+    fallback.textContent = initial;
+    fallback.hidden = true;
+    img.hidden = true;
+    img.removeAttribute('alt');
+    var url = '';
+    if (typeof window.coverUrl === 'function') {
+      try { url = window.coverUrl(album, 700) || ''; } catch (err) { url = ''; }
+    }
+    if (!url) {
+      img.removeAttribute('src');
+      fallback.hidden = false;
+      return;
+    }
+    img.alt = (album.name || 'Album') + ' · cover';
+    img.onload = function () {
+      sleeve.classList.remove('is-broken');
+      img.hidden = false;
+      fallback.hidden = true;
+    };
+    img.onerror = function () {
+      sleeve.classList.add('is-broken');
+      img.hidden = true;
+      fallback.hidden = false;
+    };
+    img.hidden = false;
+    img.src = url;
+  }
+
+  function fillLiner(album) {
+    var title = album.name || 'Untitled';
+    var initial = initialOf(title);
+    var artist = album.artist || '—';
+    var year = album.releaseYear ? String(album.releaseYear) : '';
+    var tracks = Array.isArray(album.tracks) ? album.tracks : [];
+    var totalMs = 0;
+    tracks.forEach(function (t) { totalMs += Number(t && t.durationMs) || 0; });
+    var total = fmt(totalMs, '—');
+
+    var panel = byId('linerPanel');
+    if (panel) panel.dataset.initial = initial;
+    var titleEl = byId('linerTitle');
+    if (titleEl) titleEl.textContent = title;
+
+    var sub = '<strong>' + escHtml(artist) + '</strong>';
+    if (year) sub += '<i>·</i>' + escHtml(year);
+    sub += '<i>·</i>' + tracks.length + ' tracks';
+    var subEl = byId('linerSub');
+    if (subEl) subEl.innerHTML = sub;
+
+    var chips = [];
+    if (album.catalog) chips.push('Catalog <b>' + escHtml(album.catalog) + '</b>');
+    if (year) chips.push('Year <b>' + escHtml(year) + '</b>');
+    chips.push('Tracks <b>' + tracks.length + '</b>');
+    chips.push('Total <b>' + escHtml(total) + '</b>');
+    var metaEl = byId('linerMeta');
+    if (metaEl) metaEl.innerHTML = chips.map(function (c) { return '<span class="liner-chip">' + c + '</span>'; }).join('');
+
+    var raw = album.description == null ? '' : String(album.description);
+    var text = raw.replace(/\r\n?/g, '\n').trim();
+    var body = byId('linerBody');
+    var empty = byId('linerEmpty');
+    if (text) {
+      if (body) { body.textContent = text; body.hidden = false; }
+      if (empty) empty.hidden = true;
+    } else {
+      if (body) { body.textContent = ''; body.hidden = true; }
+      if (empty) empty.hidden = false;
+      var factsEl = byId('linerFacts');
+      if (factsEl) {
+        var facts = [
+          ['Artist', artist],
+          ['Released', year || '—'],
+          ['Catalogue', album.catalog || '—'],
+          ['Tracks', String(tracks.length)],
+          ['Total time', total]
+        ];
+        factsEl.innerHTML = facts.map(function (f) {
+          return '<div class="liner-fact"><dt>' + escHtml(f[0]) + '</dt><dd>' + escHtml(f[1]) + '</dd></div>';
+        }).join('');
+      }
+    }
+
+    var tracksWrap = byId('linerTracksWrap');
+    var list = byId('linerTracks');
+    if (tracks.length) {
+      if (list) {
+        list.innerHTML = tracks.map(function (t, i) {
+          var name = (t && t.name) || 'Untitled';
+          var dur = fmt(t && t.durationMs, '—');
+          return '<li class="liner-track"><span class="liner-track-no">' + String(i + 1).padStart(2, '0') + '</span><span class="liner-track-name">' + escHtml(name) + '</span><span class="liner-track-dur">' + escHtml(dur) + '</span></li>';
+        }).join('');
+      }
+      if (tracksWrap) tracksWrap.hidden = false;
+    } else {
+      if (list) list.innerHTML = '';
+      if (tracksWrap) tracksWrap.hidden = true;
+    }
+
+    setLinerCover(album, initial);
+  }
+
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
+  function openLiner(album) {
+    if (!linerLayer || !album) return;
+    linerAlbum = album;
+    fillLiner(album);
+    var active = doc.activeElement;
+    linerLastFocus = active && active !== doc.body ? active : null;
+    window.clearTimeout(linerTimer);
+    linerLayer.hidden = false;
+    linerLayer.inert = false;
+    linerLayer.setAttribute('aria-hidden', 'false');
+    void linerLayer.offsetWidth;
+    linerLayer.classList.add('is-open');
+    linerOpen = true;
+    if (linerScroll) linerScroll.scrollTop = 0;
+    window.requestAnimationFrame(function () {
+      if (!linerOpen || !linerScroll) return;
+      try { linerScroll.focus({ preventScroll: true }); } catch (err) { linerScroll.focus(); }
+    });
+  }
+
+  function closeLiner() {
+    if (!linerLayer || !linerOpen) return;
+    linerOpen = false;
+    linerLayer.classList.remove('is-open');
+    linerLayer.setAttribute('aria-hidden', 'true');
+    linerLayer.inert = true;
+    window.clearTimeout(linerTimer);
+    linerTimer = window.setTimeout(function () {
+      if (!linerOpen) linerLayer.hidden = true;
+    }, 440);
+    var back = linerLastFocus;
+    linerLastFocus = null;
+    if (back && doc.contains(back) && typeof back.focus === 'function') {
+      try { back.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function albumForPanel() {
+    var list = catalogList();
+    var catEl = byId('panelCatalog');
+    var cat = catEl ? String(catEl.textContent || '').trim().toLowerCase() : '';
+    var i;
+    if (cat) {
+      for (i = 0; i < list.length; i++) {
+        if (list[i] && String(list[i].catalog || '').toLowerCase() === cat) return list[i];
+      }
+    }
+    var id = '';
+    try {
+      id = (window.Echos && window.Echos.player && window.Echos.player.albumId) || inspectAlbumId() || '';
+    } catch (err) { id = ''; }
+    if (id && typeof window.getAlbum === 'function') {
+      var hit = null;
+      try { hit = window.getAlbum(id); } catch (err) { hit = null; }
+      if (hit) return hit;
+    }
+    var titleEl = byId('panelTitle');
+    var title = titleEl ? String(titleEl.textContent || '').trim() : '';
+    if (title) {
+      for (i = 0; i < list.length; i++) {
+        if (list[i] && list[i].name === title) return list[i];
+      }
+    }
+    return null;
+  }
+
+  function openPanelLiner() {
+    var album = albumForPanel();
+    if (album) openLiner(album);
+    else toast('还没有可查看的专辑');
+  }
+
+  function mountPanelReader() {
+    var desc = byId('panelDesc');
+    if (!desc || !desc.parentNode) return;
+    var btn = byId('panelDescMore');
+    if (!btn) {
+      btn = doc.createElement('button');
+      btn.id = 'panelDescMore';
+      btn.type = 'button';
+      btn.className = 'panel-more';
+      btn.setAttribute('aria-haspopup', 'dialog');
+      btn.innerHTML = '<span>Read the full story</span><em>完整介绍</em><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5L13 17.5"/></svg>';
+      desc.insertAdjacentElement('afterend', btn);
+    }
+    if (btn.dataset.bound === '1') return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', openPanelLiner);
+    desc.dataset.reader = 'true';
+    desc.title = '查看完整介绍';
+    desc.addEventListener('click', function () {
+      if (desc.dataset.reader === 'true') openPanelLiner();
+    });
+  }
+
+  /* ========================================================================
+     3 · HOVER-CARD HINT
+     ======================================================================== */
+  function mountHoverHint() {
+    var card = byId('hoverCard');
+    if (!card || card.querySelector('.hover-hint')) return;
+    var hint = doc.createElement('p');
+    hint.className = 'hover-hint';
+    hint.innerHTML = '<span>Click to inspect</span><em>·</em><span>播放后查看完整介绍</span>';
+    var palette = card.querySelector('.hover-palette');
+    if (palette && palette.parentNode === card) palette.insertAdjacentElement('afterend', hint);
+    else card.appendChild(hint);
+  }
+
+  /* ========================================================================
+     4 · DOCK — remove the copy column, keep the button group only
+     ======================================================================== */
+  function stripDockCopy() {
+    var inner = byId('dockInner');
+    if (!inner) return;
+    var kids = Array.prototype.slice.call(inner.children);
+    for (var i = 0; i < kids.length; i++) {
+      if (kids[i].classList && kids[i].classList.contains('dock-copy')) {
+        if (kids[i].parentNode) kids[i].parentNode.removeChild(kids[i]);
+      }
+    }
+  }
+  function mountDockTidy() {
+    var inner = byId('dockInner');
+    if (!inner) return;
+    stripDockCopy();
+    if (typeof window.MutationObserver !== 'function') return;
+    var obs = new window.MutationObserver(stripDockCopy);
+    obs.observe(inner, { childList: true });
+  }
+
+  /* ========================================================================
+     5 · INSPECT ZOOM — wheel over #inspectLayer drives --rig-zoom
+     ======================================================================== */
+  var ZOOM_MIN = 0.75;
+  var ZOOM_MAX = 1.9;
+  var ZOOM_RATE = 0.0011;
+  var rigZoom = 1;
+  var zoomAlbumId = '';
+  var zoomClassTimer = 0;
+  var zoomLayer = null;
+  var zoomRig = null;
+
+  function paintZoom() {
+    if (!zoomRig) return;
+    zoomRig.style.setProperty('--rig-zoom', String(Math.round(rigZoom * 1000) / 1000));
+    if (zoomLayer) {
+      zoomLayer.classList.add('is-rig-zooming');
+      window.clearTimeout(zoomClassTimer);
+      zoomClassTimer = window.setTimeout(function () {
+        if (zoomLayer) zoomLayer.classList.remove('is-rig-zooming');
+      }, 240);
+    }
+  }
+  function resetZoom() {
+    window.clearTimeout(zoomClassTimer);
+    rigZoom = 1;
+    if (zoomRig) zoomRig.style.removeProperty('--rig-zoom');
+    if (zoomLayer) zoomLayer.classList.remove('is-rig-zooming');
+    zoomAlbumId = '';
+  }
+  function onZoomWheel(e) {
+    if (sceneName() !== 'inspect') return;
+    if (e.ctrlKey || e.metaKey) return;
+    var id = inspectAlbumId();
+    if (id !== zoomAlbumId) {
+      /* a new album slid under the lens → start from its own neutral framing */
+      resetZoom();
+      zoomAlbumId = id;
+    }
+    var unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 380 : 1;
+    var delta = (e.deltaY || 0) * unit;
+    e.preventDefault();
+    if (!delta) return;
+    rigZoom = clamp(rigZoom * Math.exp(-delta * ZOOM_RATE), ZOOM_MIN, ZOOM_MAX);
+    paintZoom();
+  }
+  function syncZoomWithScene() {
+    if (!zoomRig) return;
+    var inInspect = sceneName() === 'inspect';
+    if (!inInspect) {
+      if (rigZoom !== 1 || zoomRig.style.getPropertyValue('--rig-zoom')) {
+        resetZoom();
+      } else {
+        zoomAlbumId = '';
+      }
+      return;
+    }
+    var id = inspectAlbumId();
+    if (id && id !== zoomAlbumId) {
+      if (zoomAlbumId) resetZoom();
+      zoomAlbumId = id;
+    }
+  }
+  function mountZoom() {
+    zoomLayer = byId('inspectLayer');
+    zoomRig = byId('inspectRig');
+    if (!zoomLayer || !zoomRig) return;
+    zoomLayer.addEventListener('wheel', onZoomWheel, { passive: false });
+    if (typeof window.MutationObserver !== 'function') return;
+    var obs = new window.MutationObserver(function () { syncZoomWithScene(); });
+    obs.observe(app, { attributes: true, attributeFilter: ['data-scene'] });
+    var inner = byId('inspectRigInner');
+    if (inner) obs.observe(inner, { childList: true, subtree: true });
+    var panelTitle = byId('panelTitle');
+    if (panelTitle) obs.observe(panelTitle, { childList: true, characterData: true, subtree: true });
+    var panelCatalog = byId('panelCatalog');
+    if (panelCatalog) obs.observe(panelCatalog, { childList: true, characterData: true, subtree: true });
+    syncZoomWithScene();
+  }
+
+  /* ========================================================================
+     6 · GLOBAL KEYS — reader focus trap + Escape, fullscreen Escape
+     ======================================================================== */
+  function onGlobalKeyDown(e) {
+    if (e.defaultPrevented) return;
+    if (linerOpen) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        closeLiner();
+        return;
+      }
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        var items = [];
+        if (linerClose && !linerClose.disabled) items.push(linerClose);
+        if (linerScroll) items.push(linerScroll);
+        if (!items.length) return;
+        var idx = items.indexOf(doc.activeElement);
+        var next;
+        if (idx === -1) next = e.shiftKey ? items.length - 1 : 0;
+        else next = (idx + (e.shiftKey ? items.length - 1 : 1)) % items.length;
+        try { items[next].focus({ preventScroll: true }); } catch (err) { items[next].focus(); }
+        return;
+      }
+      /* reading mode: keep app shortcuts (space to play, / to search…) out of the way,
+         but leave default scrolling of the focused reader untouched */
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (e.key === 'Escape' && fsElement() && !overlayOpen()) {
+      var exit = fsExit();
+      if (!exit) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      try {
+        var p = exit.call(doc);
+        if (p && typeof p.catch === 'function') p.catch(function () { /* ignore */ });
+      } catch (err) { /* ignore */ }
+      window.setTimeout(fsSync, 80);
+    }
+  }
+
+  /* ========================================================================
+     6.1 · ONBOARDING HINT — belongs to the library only
+     Once the visitor steps into inspect / playing the shelf hint is retired
+     for good; extras.css hides it instantly there so it can never ghost
+     through the dock that fades in ~0.9s later. (app.js's own 3.6s timer fades
+     it over 1.2s — far too slow for the scene hand-off.)
+     ======================================================================== */
+  function mountHintTidy() {
+    var hint = byId('firstHint');
+    if (!hint) return;
+    function retire() {
+      var s = sceneName();
+      if (s === 'shelf' || s === 'wall') return;
+      if (hint.classList.contains('is-visible')) hint.classList.remove('is-visible');
+    }
+    if (typeof window.MutationObserver === 'function') {
+      new window.MutationObserver(retire).observe(app, { attributes: true, attributeFilter: ['data-scene'] });
+    }
+    retire();
+  }
+
+  /* ========================================================================
+     6.2 · FULLSCREEN TOPBAR RE-SYNC
+     Entering / leaving fullscreen moves and resizes the window under a
+     stationary pointer.  app.js caches the last CLIENT pointer position, so
+     after that geometry change its peek logic (pointer.y <= 84 → topbar) can
+     be stale: the cursor may now sit inside the top band while the cached
+     value points elsewhere, leaving the nav bar hidden / late to reveal.
+     Once the fullscreen state settles we map the pointer's last SCREEN
+     position into the new viewport and send one synthetic pointermove, so the
+     app's own onPointerMove re-evaluates peek + parallax with fresh numbers.
+     Nothing here changes hover/hit-testing; it only refreshes coordinates.
+     ======================================================================== */
+  var lastPointer = null; /* { x, y, sx, sy } — client + screen coordinates */
+
+  function rememberPointer(e) {
+    if (!e || e.pointerType === 'touch') return;
+    lastPointer = {
+      x: typeof e.clientX === 'number' ? e.clientX : 0,
+      y: typeof e.clientY === 'number' ? e.clientY : 0,
+      sx: typeof e.screenX === 'number' ? e.screenX : null,
+      sy: typeof e.screenY === 'number' ? e.screenY : null
+    };
+  }
+
+  function resyncTopbarPointer() {
+    if (overlayOpen()) return;
+    var vw = window.innerWidth || doc.documentElement.clientWidth || 0;
+    var vh = window.innerHeight || doc.documentElement.clientHeight || 0;
+    if (!vw || !vh) return;
+    var x = null, y = null;
+    if (lastPointer) {
+      if (lastPointer.sx != null && lastPointer.sy != null) {
+        /* screen → client: fullscreen has no browser chrome, windowed needs the
+           chrome height (and side borders) taken off */
+        x = lastPointer.sx - (window.screenX || 0);
+        y = lastPointer.sy - (window.screenY || 0);
+        if (!fsElement()) {
+          y -= Math.max(0, (window.outerHeight || vh) - vh);
+          x -= Math.max(0, ((window.outerWidth || vw) - vw) / 2);
+        }
+      } else {
+        x = lastPointer.x; y = lastPointer.y;
+      }
+    } else if (fsBtn && fsBtn.getBoundingClientRect) {
+      var r = fsBtn.getBoundingClientRect();
+      x = r.left + r.width / 2;
+      y = r.top + r.height / 2;
+    }
+    if (x == null || y == null) return;
+    /* pointer is outside the new window (e.g. exiting fullscreen put the
+       window back elsewhere): leave it to the real pointerleave/blur events */
+    if (x < 0 || y < 0 || x > vw || y > vh) return;
+    var ev;
+    try {
+      ev = new window.PointerEvent('pointermove', {
+        bubbles: true, cancelable: false, clientX: x, clientY: y,
+        screenX: lastPointer && lastPointer.sx != null ? lastPointer.sx : x,
+        screenY: lastPointer && lastPointer.sy != null ? lastPointer.sy : y,
+        pointerType: 'mouse', pointerId: 1, isPrimary: true
+      });
+    } catch (err) {
+      try { ev = new window.MouseEvent('pointermove', { bubbles: true, cancelable: false, clientX: x, clientY: y }); } catch (err2) { return; }
+    }
+    try { doc.dispatchEvent(ev); } catch (err) { /* ignore */ }
+  }
+
+  function mountFullscreenResync() {
+    window.addEventListener('pointermove', rememberPointer, { capture: true, passive: true });
+    window.addEventListener('pointerdown', rememberPointer, { capture: true, passive: true });
+    function afterGeometry() {
+      window.setTimeout(resyncTopbarPointer, 60);
+      window.setTimeout(resyncTopbarPointer, 300);
+    }
+    doc.addEventListener('fullscreenchange', afterGeometry);
+    doc.addEventListener('webkitfullscreenchange', afterGeometry);
+    window.addEventListener('resize', afterGeometry);
+  }
+
+  /* ========================================================================
+     7 · MOUNT
+     ======================================================================== */
+  mountFullscreen();
+  mountWashes();
+  mountLiner();
+  mountPanelReader();
+  mountHoverHint();
+  mountDockTidy();
+  mountHintTidy();
+  mountFullscreenResync();
+  mountZoom();
+  window.addEventListener('keydown', onGlobalKeyDown, true);
+
+  /* small debug surface for QA (does not affect the app) */
+  window.EchosExtras = {
+    openLiner: openLiner,
+    closeLiner: closeLiner,
+    resetZoom: resetZoom,
+    toggleFullscreen: fsToggle,
+    get zoom() { return rigZoom; },
+    get readerOpen() { return linerOpen; }
+  };
+})();
