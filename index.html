@@ -4830,8 +4830,15 @@ html[data-theme="night"] .liner-wash {
   filter: blur(32px) saturate(1.24);
   transform: scale(1.08);
 }
+/* pre-blurred 96px JPEG from app.js: no full-screen blur pass at all */
+.ambient-cover img.is-preblurred {
+  filter: none;
+}
 html[data-theme="night"] .ambient-cover img {
   filter: blur(32px) saturate(1.12) brightness(.62);
+}
+html[data-theme="night"] .ambient-cover img.is-preblurred {
+  filter: brightness(.62) saturate(1.12);
 }
 /* let the deck + panel take the first frame; the wash is a 1.7s fade anyway */
 .app.has-cover-ambient .ambient-cover {
@@ -4899,6 +4906,283 @@ html[data-theme="night"] .ambient-cover img {
 .app.has-cover-ambient .ambient-fringe,
 .app.has-cover-ambient .ambient-rings i {
   animation-play-state: paused;
+}
+
+/* ==========================================================================
+   AUTHOR'S PICKS — owner recommendations
+   ========================================================================== */
+
+.rec-star-btn {
+  width: 35px; height: 35px; flex: none; border-radius: 50%;
+  border: 1px solid var(--line); background: var(--glass); color: var(--ink);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  transition: background .3s, border-color .3s, color .3s, transform .4s var(--ease);
+}
+.rec-star-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; transition: fill .3s, transform .4s var(--ease); }
+.rec-star-btn:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+.rec-star-btn:hover svg { fill: color-mix(in srgb, var(--accent) 32%, transparent); transform: rotate(-12deg) scale(1.06); }
+.rec-star-btn.is-active { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.rec-star-btn.is-active svg { fill: var(--paper); }
+
+.rec-empty-layer {
+  position: fixed; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center;
+  pointer-events: none; text-align: center; padding: 80px 24px 90px;
+  background: radial-gradient(60% 55% at 50% 45%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 72%);
+}
+.rec-empty-layer[hidden] { display: none !important; }
+.rec-empty-inner { max-width: 560px; animation: recFadeIn .7s var(--ease) both; }
+.rec-empty-kicker { margin: 0 0 14px; font-family: var(--font-mono); font-size: 9px; letter-spacing: .28em; text-transform: uppercase; color: var(--accent); }
+.rec-empty-title { margin: 0; font-family: var(--font-serif); font-weight: 400; font-size: clamp(36px, 5vw, 58px); line-height: 1.05; letter-spacing: .01em; color: var(--ink); }
+.rec-empty-copy { margin: 16px 0 0; font-size: 12.5px; line-height: 1.8; letter-spacing: .03em; color: var(--ink-soft); }
+.rec-empty-actions { margin-top: 28px; display: flex; justify-content: center; gap: 10px; }
+
+.rec-notice {
+  position: fixed; top: 26px; left: 50%; z-index: 95; transform: translateX(-50%);
+  padding: 10px 24px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--line));
+  background: color-mix(in srgb, var(--paper) 82%, transparent);
+  backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow: 0 18px 44px -24px var(--shadow);
+  font-family: var(--font-serif); font-size: clamp(16px, 1.6vw, 21px); letter-spacing: .05em; color: var(--ink);
+  white-space: nowrap; pointer-events: none; animation: recNoticeIn .61s var(--ease) both;
+}
+.rec-notice[hidden] { display: none !important; }
+.rec-notice.is-leaving { animation: recNoticeOut .38s var(--ease) both; }
+
+.rec-particles { position: fixed; inset: 0; z-index: 19; width: 100%; height: 100%; pointer-events: none; }
+.rec-particles[hidden] { display: none !important; }
+
+.rec-rail { position: fixed; inset: 0 auto 0 0; z-index: 80; width: 228px; pointer-events: none; }
+.rec-rail[hidden] { display: none !important; }
+.rec-rail-tab {
+  position: absolute; left: 0; top: 50%; transform: translateY(-50%); z-index: 2;
+  width: 32px; height: 64px; padding: 0; border-radius: 0 18px 18px 0;
+  border: 1px solid var(--line); border-left: 0; background: var(--glass); color: var(--ink-soft);
+  display: flex; align-items: center; justify-content: center; cursor: pointer; pointer-events: auto;
+  backdrop-filter: blur(16px) saturate(1.2); -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  opacity: .62; transition: opacity .3s, color .3s, background .3s;
+}
+.rec-rail-tab svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform .35s var(--ease); }
+.rec-rail-tab:hover { opacity: 1; color: var(--ink); background: var(--edge-bg, var(--glass)); }
+.rec-rail.is-open .rec-rail-tab { opacity: 0; pointer-events: none; }
+.rec-rail.is-open .rec-rail-tab svg { transform: rotate(180deg); }
+.rec-rail.is-open .rec-rail-panel { pointer-events: auto; }
+.rec-rail-panel {
+  position: absolute; inset: 0 auto 0 0; width: 228px; padding: 100px 16px 26px 22px;
+  display: flex; flex-direction: column;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--paper) 94%, transparent), color-mix(in srgb, var(--paper) 82%, transparent));
+  border-right: 1px solid var(--line);
+  box-shadow: 28px 0 60px -48px var(--shadow);
+  backdrop-filter: blur(26px) saturate(1.15); -webkit-backdrop-filter: blur(26px) saturate(1.15);
+  transform: translateX(-104%); opacity: 0; pointer-events: auto;
+  transition: transform .56s var(--ease), opacity .36s ease;
+}
+.rec-rail.is-open .rec-rail-panel { transform: none; opacity: 1; }
+.rec-rail-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 4px 16px 2px; border-bottom: 1px solid var(--line); }
+.rec-rail-title { margin: 0; font-family: var(--font-serif); font-size: 25px; font-weight: 400; letter-spacing: .04em; color: var(--ink); white-space: nowrap; }
+.rec-admin-gear { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink-soft); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity .25s, color .25s, background .25s, transform .35s var(--ease); }
+.rec-rail-head:hover .rec-admin-gear, .rec-admin-gear:focus-visible, .rec-admin-gear.is-visible { opacity: 1; pointer-events: auto; }
+.rec-admin-gear:hover { color: var(--ink); background: var(--glass); transform: rotate(38deg); }
+.rec-admin-gear[hidden] { display: none !important; }
+.rec-admin-gear svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.35; }
+.rec-rail-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 18px 4px 18px 2px; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.rec-rail-none { margin: 18px 0; font-size: 11px; line-height: 1.7; color: var(--ink-faint); }
+.rec-rail-item { position: relative; flex: none; width: 100%; aspect-ratio: 1; padding: 0; border: 0; border-radius: 7px; overflow: hidden; background: var(--paper-2); cursor: pointer; box-shadow: 0 10px 24px -16px rgba(0, 0, 0, .5); transition: opacity .45s ease, transform .45s var(--ease), filter .3s ease; }
+.rec-rail-item img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.rec-rail-item:hover { transform: translateY(-2px); }
+.rec-rail-item.is-current { opacity: .32; filter: saturate(.8); }
+.rec-rail-item.is-current:hover { opacity: .46; }
+.rec-rail-item.is-future { opacity: .24; filter: grayscale(1); cursor: default; }
+
+.rec-admin-layer { position: fixed; inset: 0; z-index: 460; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.rec-admin-layer[hidden] { display: none !important; }
+.rec-admin-backdrop { position: absolute; inset: 0; background: rgba(12, 10, 8, .5); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px); }
+.rec-admin-panel { position: relative; width: min(960px, 95vw); height: min(82vh, 760px); max-height: 88vh; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 22px; background: var(--paper); color: var(--ink); box-shadow: 0 44px 110px -34px rgba(0, 0, 0, .6); animation: recAdminIn .42s var(--ease) both; }
+.rec-admin-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 26px 28px 20px; border-bottom: 1px solid var(--line); background: linear-gradient(180deg, color-mix(in srgb, var(--paper) 96%, transparent), color-mix(in srgb, var(--paper) 80%, transparent)); }
+.rec-admin-kicker { margin: 0 0 7px; font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .24em; text-transform: uppercase; color: var(--accent); }
+.rec-admin-title { margin: 0; font-family: var(--font-serif); font-weight: 400; font-size: 34px; line-height: 1; letter-spacing: .02em; }
+.rec-admin-close { flex: none; width: 36px; height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: transparent; color: var(--ink-soft); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background .3s, color .3s, transform .3s; }
+.rec-admin-close:hover { color: var(--ink); background: var(--glass); transform: rotate(90deg); }
+.rec-admin-close svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.rec-admin-list { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 28px 28px; scrollbar-width: thin; }
+.rec-admin-list[hidden], .rec-form[hidden] { display: none !important; }
+.rec-admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 16px; align-items: start; }
+.rec-admin-empty { grid-column: 1 / -1; margin: 22px 0 8px; font-size: 12px; line-height: 1.7; color: var(--ink-faint); }
+.rec-admin-tile { position: relative; aspect-ratio: 1; border-radius: 7px; overflow: hidden; background: var(--paper-2); box-shadow: 0 12px 26px -20px rgba(0, 0, 0, .6); }
+.rec-admin-tile > img { width: 100%; height: 100%; display: block; object-fit: cover; transition: filter .3s ease, opacity .3s ease; }
+.rec-admin-tile.is-future > img { filter: grayscale(1) brightness(.78); opacity: .58; }
+.rec-admin-tile.is-future::after { content: '未推送'; position: absolute; left: 7px; top: 7px; padding: 3px 7px; border-radius: 999px; background: rgba(0, 0, 0, .45); color: rgba(255, 255, 255, .86); font-size: 8.5px; letter-spacing: .12em; }
+.rec-admin-tile .rec-admin-hover { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: linear-gradient(180deg, transparent 22%, rgba(0, 0, 0, .34)); opacity: 0; transition: opacity .25s ease; }
+.rec-admin-tile:hover .rec-admin-hover, .rec-admin-tile:focus-within .rec-admin-hover { opacity: 1; }
+.rec-admin-date { position: absolute; left: 8px; bottom: 7px; font-family: var(--font-mono); font-size: 8px; letter-spacing: .12em; color: rgba(255, 255, 255, .92); text-shadow: 0 1px 6px rgba(0, 0, 0, .5); opacity: 0; transform: translateY(4px); transition: opacity .25s, transform .25s; }
+.rec-admin-tile:hover .rec-admin-date, .rec-admin-tile:focus-within .rec-admin-date { opacity: 1; transform: none; }
+.rec-admin-action { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 252, 246, .92); color: #1c1915; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 6px 16px -8px rgba(0, 0, 0, .6); transition: transform .25s var(--ease), background .25s; }
+.rec-admin-action:hover { transform: scale(1.08); background: #fff; }
+.rec-admin-action svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.rec-admin-action--del:hover { color: #c8552f; }
+.rec-admin-add { width: 100%; aspect-ratio: 1; padding: 0; border: 1px dashed var(--line-strong); border-radius: 7px; background: color-mix(in srgb, var(--ink) 3%, transparent); color: var(--ink-faint); cursor: pointer; display: flex; align-items: center; justify-content: center; font-family: var(--font-serif); font-size: 52px; font-weight: 300; line-height: 1; opacity: .62; transition: opacity .3s, border-color .3s, background .3s, transform .35s var(--ease); }
+.rec-admin-add:hover { opacity: 1; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); transform: translateY(-2px); }
+
+.rec-form { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 28px 28px; display: flex; flex-direction: column; gap: 14px; scrollbar-width: thin; }
+.rec-form-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.rec-form-title { margin: 0; font-family: var(--font-serif); font-size: 25px; font-weight: 400; letter-spacing: .02em; }
+.rec-form-field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.rec-form-label { font-size: 10px; letter-spacing: .12em; color: var(--ink-soft); text-transform: uppercase; font-family: var(--font-mono); }
+.rec-form-label em { margin-left: 5px; font-style: normal; color: var(--ink-faint); letter-spacing: .08em; }
+.rec-form-input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--paper) 58%, transparent); color: var(--ink); font-family: var(--font-sans); font-size: 12.5px; line-height: 1.5; outline: none; }
+.rec-form-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+.rec-form-textarea { resize: vertical; min-height: 104px; }
+.rec-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.rec-form-search { display: flex; gap: 8px; align-items: center; }
+.rec-form-search .rec-form-input { flex: 1; }
+.rec-form-results { display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow-y: auto; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--paper) 88%, transparent); }
+.rec-form-results[hidden] { display: none !important; }
+.rec-form-result { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 7px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); cursor: pointer; text-align: left; font-family: var(--font-sans); font-size: 12px; }
+.rec-form-result:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.rec-form-result img { width: 34px; height: 34px; flex: none; border-radius: 4px; object-fit: cover; }
+.rec-form-result span { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rec-form-result strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-form-result em { font-style: normal; font-size: 10px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-form-result-empty { padding: 7px 6px; font-size: 11px; color: var(--ink-faint); }
+.rec-form-picked { display: flex; align-items: center; gap: 10px; padding: 7px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--paper) 58%, transparent); }
+.rec-form-picked[hidden] { display: none !important; }
+.rec-form-picked img { width: 44px; height: 44px; flex: none; border-radius: 5px; object-fit: cover; }
+.rec-form-picked-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rec-form-picked-copy strong { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-form-picked-copy span { font-size: 10px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-form-picked-clear { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink-faint); cursor: pointer; font-size: 16px; line-height: 1; }
+.rec-form-picked-clear:hover { color: var(--ink); background: var(--glass); }
+.rec-form-error { margin: 0; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); font-size: 11px; line-height: 1.5; }
+.rec-form-error[hidden] { display: none !important; }
+.rec-form-actions { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+.rec-form-actions .pill-btn { min-width: 120px; }
+
+@keyframes recFadeIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes recNoticeIn { from { opacity: 0; transform: translate(-50%, -10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes recNoticeOut { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, -8px); } }
+@keyframes recAdminIn { from { opacity: 0; transform: translateY(16px) scale(.985); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 720px) {
+  .rec-rail, .rec-rail-panel { width: 172px; }
+  .rec-rail-panel { padding: 92px 12px 20px 16px; }
+  .rec-rail-title { font-size: 20px; }
+  .rec-admin-panel { width: 96vw; height: 88vh; }
+  .rec-admin-head, .rec-form { padding-left: 18px; padding-right: 18px; }
+  .rec-admin-list { padding: 18px 18px 22px; }
+  .rec-admin-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+  .rec-form-row { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rec-rail-panel, .rec-rail-tab, .rec-admin-panel, .rec-empty-inner, .rec-notice { transition: none; animation: none; }
+}
+
+/* --------------------------------------------------------------------------
+   Author's reason inside the liner notes + the switch-out easing
+   -------------------------------------------------------------------------- */
+.liner-rec {
+  position: relative;
+  margin: 0 0 30px;
+  padding: 20px 22px 22px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-radius: 14px;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 9%, transparent), transparent 58%),
+    color-mix(in srgb, var(--paper) 44%, transparent);
+}
+.liner-rec-stamp {
+  margin: 0 0 14px;
+  text-align: right;
+  font-family: var(--font-serif);
+  font-size: 12px;
+  line-height: 1.4;
+  letter-spacing: .08em;
+  color: color-mix(in srgb, var(--accent) 88%, var(--ink));
+  transform: rotate(4deg);
+  transform-origin: right center;
+}
+.liner-rec .liner-label { margin-top: 0; }
+.liner-rec-reason {
+  margin: 14px 0 0;
+  font-size: 14px;
+  line-height: 2;
+  letter-spacing: .025em;
+  color: var(--ink);
+  white-space: normal;
+}
+
+/* recommendation view out-transition (used by the rail switcher) */
+.inspect-layer.is-rec-leaving,
+.player-layer.is-rec-leaving {
+  opacity: 0 !important;
+  transition: opacity .3s ease !important;
+  pointer-events: none !important;
+}
+
+/* the empty state sits above the stage, and its Home button is clickable */
+.rec-empty-layer { z-index: 15; }
+.rec-empty-actions { pointer-events: auto; }
+
+/* --------------------------------------------------------------------------
+   v11 flicker mitigation — inspect is the one scene where the cover wash is
+   absent, so the background blur layers keep animating right under the 3D
+   case. Freeze them while the case is on stage; the composition is static
+   around the rotating object and the compositor has fewer moving tiles.
+   The frozen frames match the existing still ambient look; removing the
+   scene returns motion the moment we go back to the shelves.
+   -------------------------------------------------------------------------- */
+.app[data-scene="inspect"] .ambient-blob,
+.app[data-scene="inspect"] .ambient-aurora,
+.app[data-scene="inspect"] .ambient-beams,
+.app[data-scene="inspect"] .ambient-floor,
+.app[data-scene="inspect"] .ambient-fringe,
+.app[data-scene="inspect"] .ambient-rings i {
+  animation-play-state: paused;
+}
+
+/* --------------------------------------------------------------------------
+   v12 flicker mitigation — take the giant blur surfaces out of the inspect /
+   playing compositor instead of merely pausing them.  The v9/v11 work stopped
+   the motion but left several multi-megapixel blurred layers alive; a GPU at
+   its compositing limit can still drop tiles from them (the white bands and
+   missing card rows seen in the 2026-12-17 review video).
+   -------------------------------------------------------------------------- */
+
+/* These blobs are already smooth radial gradients fading to transparent; the
+   90px filter only adds a large offscreen pass (and its retained texture) for
+   practically no visible change. */
+.ambient-blob {
+  filter: none;
+}
+
+/* 150vmax conic disc + 78px blur: by far the biggest texture in the page.
+   In inspect/playing the colour fields are carried by the blobs and (when
+   playing) the cover wash, so drop the disc entirely for those scenes. */
+.app[data-scene="inspect"] .ambient-aurora,
+.app[data-scene="playing"] .ambient-aurora {
+  display: none;
+}
+
+/* The remaining glass pills no longer request a live backdrop copy while the
+   3D case is on stage. Their existing tint is enough for legibility. */
+.app[data-scene="inspect"] .seg,
+.app[data-scene="playing"] .seg,
+.app[data-scene="inspect"] .dock-inner,
+.app[data-scene="playing"] .dock-inner,
+.app[data-scene="inspect"] .account-btn,
+.app[data-scene="playing"] .account-btn,
+.app[data-scene="inspect"] .info-panel,
+.app[data-scene="playing"] .info-panel {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Recommendation chrome should not reintroduce a large blur pass while the
+   rail or notice sits over the playing stage; both already have a near-opaque
+   paper wash behind their text. */
+.rec-rail-panel,
+.rec-rail-tab,
+.rec-notice {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 </style>
@@ -4980,6 +5264,9 @@ html[data-theme="night"] .ambient-cover img {
       <button class="edge-btn library-only" id="searchBtn" type="button" aria-label="搜索网易云音乐专辑">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4.5 4.5"></path></svg>
         <span class="edge-btn-label">Search</span><kbd>/</kbd>
+      </button>
+      <button class="rec-star-btn library-only" id="recStarBtn" type="button" aria-label="作者推荐" title="作者推荐">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.4 2.65 5.39 5.95.86-4.3 4.19 1.02 5.92L12 16.97l-5.32 2.79 1.02-5.92-4.3-4.19 5.95-.86L12 3.4Z"></path></svg>
       </button>
       <button class="theme-btn" id="themeBtn" type="button" role="switch" aria-checked="false" aria-label="夜间模式">
         <svg class="theme-ico theme-ico--sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.8v2.1M12 19.1v2.1M2.8 12h2.1M19.1 12h2.1M5.5 5.5l1.5 1.5M17 17l1.5 1.5M18.5 5.5 17 7M7 17l-1.5 1.5"></path></svg>
@@ -5136,7 +5423,38 @@ html[data-theme="night"] .ambient-cover img {
         </div>
       </div>
     </section>
+    <canvas class="rec-particles" id="recParticles" aria-hidden="true" hidden></canvas>
+    <div class="rec-notice" id="recNotice" hidden aria-live="polite">收到了新的专辑推荐！</div>
   </main>
+
+  <!-- author recommendations: empty state -->
+  <section class="rec-empty-layer" id="recEmptyLayer" hidden aria-label="作者推荐">
+    <div class="rec-empty-inner">
+      <p class="rec-empty-kicker">AUTHOR'S PICKS · 作者推荐</p>
+      <h2 class="rec-empty-title">这里空空如也...</h2>
+      <p class="rec-empty-copy">第一张推荐还在路上，过一阵再来看看。</p>
+      <div class="rec-empty-actions">
+        <button class="pill-btn" id="recEmptyHome" type="button">Home</button>
+        <button class="pill-btn" id="recEmptyAdmin" type="button" hidden>管理推荐</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- author recommendations: past picks rail -->
+  <aside class="rec-rail" id="recRail" hidden aria-label="往期推荐">
+    <button class="rec-rail-tab" id="recRailTab" type="button" aria-label="展开往期推荐" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg>
+    </button>
+    <div class="rec-rail-panel" id="recRailPanel">
+      <div class="rec-rail-head">
+        <p class="rec-rail-title">往期推荐</p>
+        <button class="rec-admin-gear" id="recAdminGear" type="button" aria-label="管理推荐" title="管理推荐" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1"></circle><path d="M19.4 13.6a7.7 7.7 0 0 0 0-3.2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-2.7-1.6L14 2h-4l-.3 2.8a7.5 7.5 0 0 0-2.7 1.6l-2.4-1-2 3.4 2 1.6a7.7 7.7 0 0 0 0 3.2l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 2.7 1.6L10 22h4l.3-2.8a7.5 7.5 0 0 0 2.7-1.6l2.4 1 2-3.4-2-1.6Z"></path></svg>
+        </button>
+      </div>
+      <div class="rec-rail-list" id="recRailList"></div>
+    </div>
+  </aside>
 
   <!-- right info panel (playing) -->
   <aside class="info-panel" id="infoPanel" aria-hidden="true" aria-label="Album information">
@@ -5272,6 +5590,63 @@ html[data-theme="night"] .ambient-cover img {
         <p class="login-status" id="loginStatus" role="status">正在生成二维码…</p>
         <button class="login-refresh" id="loginRefresh" type="button">刷新二维码</button>
       </div>
+    </div>
+  </section>
+
+  <!-- author recommendations: admin modal -->
+  <section class="rec-admin-layer" id="recAdminLayer" hidden aria-label="推荐管理">
+    <div class="rec-admin-backdrop" data-close-rec-admin></div>
+    <div class="rec-admin-panel" role="dialog" aria-modal="true" aria-labelledby="recAdminTitle">
+      <header class="rec-admin-head">
+        <div>
+          <p class="rec-admin-kicker">AUTHOR'S PICKS · 推荐管理</p>
+          <h2 class="rec-admin-title" id="recAdminTitle">推荐管理</h2>
+        </div>
+        <button class="rec-admin-close" type="button" data-close-rec-admin aria-label="关闭推荐管理">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+        </button>
+      </header>
+      <div class="rec-admin-list" id="recAdminList">
+        <div class="rec-admin-grid" id="recAdminGrid"></div>
+      </div>
+      <form class="rec-form" id="recForm" novalidate hidden>
+        <div class="rec-form-head">
+          <h3 class="rec-form-title" id="recFormTitle">添加推荐</h3>
+          <button class="text-btn" type="button" id="recFormBack">返回列表</button>
+        </div>
+        <div class="rec-form-field">
+          <span class="rec-form-label">选择专辑 <em>Album</em></span>
+          <div class="rec-form-search">
+            <input class="rec-form-input" id="recFormSearch" type="search" placeholder="输入专辑名称查找" autocomplete="off" spellcheck="false">
+            <button class="pill-btn pill-btn--solid" type="button" id="recFormSearchBtn">查找</button>
+          </div>
+          <div class="rec-form-results" id="recFormResults" hidden></div>
+          <div class="rec-form-picked" id="recFormPicked" hidden></div>
+        </div>
+        <label class="rec-form-field">
+          <span class="rec-form-label">推荐理由 <em>Reason</em></span>
+          <textarea class="rec-form-input rec-form-textarea" id="recFormReason" rows="4" maxlength="6000" placeholder="写下你推荐这张专辑的理由"></textarea>
+        </label>
+        <div class="rec-form-row">
+          <label class="rec-form-field">
+            <span class="rec-form-label">推荐日期 <em>Date</em></span>
+            <input class="rec-form-input" id="recFormDate" type="date">
+          </label>
+          <label class="rec-form-field">
+            <span class="rec-form-label">自定义编号 <em>ECH-XXX</em></span>
+            <input class="rec-form-input" id="recFormCatalog" type="text" maxlength="48" placeholder="ECH-XXX">
+          </label>
+        </div>
+        <label class="rec-form-field">
+          <span class="rec-form-label">备注 <em>Note</em></span>
+          <input class="rec-form-input" id="recFormNote" type="text" maxlength="600" placeholder="可选，仅用于管理">
+        </label>
+        <p class="rec-form-error" id="recFormError" hidden></p>
+        <div class="rec-form-actions">
+          <button class="pill-btn pill-btn--solid" type="submit" id="recFormSubmit">确定添加推荐</button>
+          <button class="pill-btn" type="button" id="recFormCancel">取消</button>
+        </div>
+      </form>
     </div>
   </section>
 
@@ -5795,6 +6170,17 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     searchSuggest: byId('searchSuggest'), searchStatus: byId('searchStatus'), searchStatusText: byId('searchStatusText'),
     searchResults: byId('searchResults'),
 
+    recStarBtn: byId('recStarBtn'), recNotice: byId('recNotice'), recParticles: byId('recParticles'),
+    recEmptyLayer: byId('recEmptyLayer'), recEmptyHome: byId('recEmptyHome'), recEmptyAdmin: byId('recEmptyAdmin'),
+    recRail: byId('recRail'), recRailTab: byId('recRailTab'), recRailPanel: byId('recRailPanel'),
+    recAdminGear: byId('recAdminGear'), recRailList: byId('recRailList'),
+    recAdminLayer: byId('recAdminLayer'), recAdminGrid: byId('recAdminGrid'), recAdminList: byId('recAdminList'),
+    recForm: byId('recForm'), recFormTitle: byId('recFormTitle'), recFormSearch: byId('recFormSearch'),
+    recFormSearchBtn: byId('recFormSearchBtn'), recFormResults: byId('recFormResults'),
+    recFormPicked: byId('recFormPicked'), recFormReason: byId('recFormReason'), recFormDate: byId('recFormDate'),
+    recFormCatalog: byId('recFormCatalog'), recFormNote: byId('recFormNote'), recFormError: byId('recFormError'),
+    recFormSubmit: byId('recFormSubmit'), recFormBack: byId('recFormBack'), recFormCancel: byId('recFormCancel'),
+
     toastStack: byId('toastStack'), liveRegion: byId('liveRegion'),
     audio: byId('audio'), flyLayer: byId('flyLayer')
   };
@@ -5819,6 +6205,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   let customRaw = [];
   let customAlbums = [];
   let catalog = [];
+  /* Recommendation snapshots are not part of the user's library. They are kept
+     in a separate lookup so a recommended album can be inspected/played without
+     being added to the shelf or persisted in customAlbums. */
+  const recommendationAlbums = new Map();
 
   let booted = false;
   let scene = 'shelf';
@@ -6102,7 +6492,18 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   function getAlbum(id) {
     const key = String(id);
     for (let i = 0; i < catalog.length; i++) if (catalog[i].id === key) return catalog[i];
-    return null;
+    return recommendationAlbums.get(key) || null;
+  }
+
+  function registerRecommendationAlbum(album) {
+    if (!album || album.id == null) return null;
+    const key = String(album.id);
+    recommendationAlbums.set(key, album);
+    return album;
+  }
+
+  function clearRecommendationAlbums() {
+    recommendationAlbums.clear();
   }
 
   function findSeedByNeteaseId(id) {
@@ -6797,12 +7198,17 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         const saved = onlineReadAuth();
         if (saved && saved.token) headers.Authorization = 'Bearer ' + saved.token;
       }
-      fetch(ONLINE_API_BASE + path, {
+      const init = {
         method: opts.method || 'GET',
         cache: 'no-store',
         headers: headers,
         signal: ctrl.signal
-      }).then(function (res) {
+      };
+      if (opts.body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+        init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
+      }
+      fetch(ONLINE_API_BASE + path, init).then(function (res) {
         return res.text().then(function (text) {
           let data = null;
           if (text) {
@@ -6929,31 +7335,41 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       const id = url.searchParams.get('id') || '';
       const skip = (url.searchParams.get('skip') || '').split(',').filter(Boolean);
       const saved = onlineReadAuth();
-      if (!ONLINE_API_BASE || !saved || skip.indexOf('official') >= 0) return netRemoteAudio(id, skip, opts);
-      function fallback(trial) {
-        return netRemoteAudio(id, skip.concat(['official']), opts).catch(function (err) {
-          if (err && err.cancelled) throw err;
-          if (trial && trial.url) return trial;
-          throw err;
+      /* The public resolvers are tried first whether or not the listener has
+         signed in: they are fast and already serve full VIP/copyright tracks.
+         A signed-in official URL is only the last resort when all three public
+         sources have failed (skip then contains gdstudio/qijieya/injahow). */
+      const canUseOfficial = !!(ONLINE_API_BASE && saved && skip.indexOf('official') < 0);
+      return netRemoteAudio(id, skip, opts).catch(function (publicErr) {
+        if (publicErr && publicErr.cancelled) throw publicErr;
+        if (!canUseOfficial) throw publicErr;
+        return onlineApiJson('/netease/audio-url?id=' + encodeURIComponent(id), {
+          auth: true,
+          signal: opts.signal,
+          timeout: Math.min(opts.timeout || 12000, 12000)
+        }).then(function (data) {
+          if (data && data.url) return data;
+          throw netRemoteError('官方音源没有返回可播放地址。', { badReply: true });
+        }).catch(function (officialErr) {
+          if (officialErr && officialErr.status === 401) onlineClearAuth();
+          if (officialErr && officialErr.cancelled) throw officialErr;
+          throw (publicErr && !publicErr.noSource) ? publicErr : officialErr;
         });
-      }
-      return onlineApiJson('/netease/audio-url?id=' + encodeURIComponent(id), {
-        auth: true,
-        signal: opts.signal,
-        timeout: Math.min(opts.timeout || 12000, 12000)
-      }).then(function (data) {
-        if (data && data.url && !data.trial) return data;
-        return fallback(data && data.url ? data : null);
-      }).catch(function (err) {
-        if (err && err.status === 401) onlineClearAuth();
-        if (err && err.cancelled) throw err;
-        return fallback(null);
       });
     }
     if (p === '/api/netease/cover') {
       return Promise.reject(netRemoteError('单文件在线模式不使用本地封面代理。'));
     }
     return Promise.reject(netRemoteError('单文件在线模式不支持这个请求。'));
+  }
+
+  function recommendApi(path, opts) {
+    opts = opts || {};
+    if (!REMOTE_CAPABLE) return requestJson(API_BASE + '/api' + path, opts);
+    return resolveNetworkMode().then(function (mode) {
+      if (mode === 'remote') return onlineApiJson(path, opts);
+      return requestJson(LOCAL_API_BASE + '/api' + path, opts);
+    });
   }
 
   function apiGet(path, opts) {
@@ -6991,7 +7407,13 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       window.clearTimeout(timer);
       if (opts.signal && onOuterAbort) opts.signal.removeEventListener('abort', onOuterAbort);
     };
-    return fetch(url, { cache: 'no-store', signal: ctrl.signal, headers: { Accept: 'application/json' } })
+    const init = { cache: 'no-store', signal: ctrl.signal, headers: { Accept: 'application/json' } };
+    if (opts.method) init.method = String(opts.method).toUpperCase();
+    if (opts.body !== undefined) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
+    }
+    return fetch(url, init)
       .then(function (res) {
         return res.text().then(function (text) {
           let data = null;
@@ -7155,8 +7577,14 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     state: state, get catalog() { return catalog; }, get player() { return player; },
     get inspect() { return inspect; }, get packing() { return packing; },
     get scene() { return scene; }, get booted() { return booted; },
+    getAlbum: getAlbum,
+    registerRecommendationAlbum: registerRecommendationAlbum,
+    recommendApi: recommendApi,
     fmtTime: fmtTime, shortError: shortError
   };
+  /* extras.js's liner reader resolves albums through window.getAlbum; keep
+     recommendation snapshots and library records reachable from there. */
+  window.getAlbum = getAlbum;
 
   /* core.js is a classic script: its top-level declarations share the global
      lexical scope with app.js, which is loaded after it. */
@@ -7219,6 +7647,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
        still parked on the Play button keeps the dock on screen in the player */
     if (name !== 'inspect') dom.app.classList.remove('is-peek-dock');
     updateDockVisibility();
+    syncRecommendationChrome();
   }
   function updateDockVisibility() {
     const show = scene === 'inspect' && !busy && !searchOpen && !deckPeek && !caseDiscDrag && !loginOpen && !inspect.locked;
@@ -8433,7 +8862,13 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   /* ==========================================================================
      PART 3 — INSPECT, THE CD MACHINE, PACKING, DOCK
      ========================================================================== */
-  const AUDIO = dom.audio;
+  let AUDIO = dom.audio;
+  /* Up to five tracks keep their own <audio> element, so going back to a
+     previous track resumes from the already-buffered media instead of asking
+     the resolver (or the network) for it again. */
+  const AUDIO_CACHE_LIMIT = 5;
+  const audioCache = new Map();
+  let audioCacheSeq = 0;
   let pendingSeek = 0;
   /* v4 stage state: deck preview while dragging a disc out of the case, plus
      the case-disc drag session and account state. */
@@ -8448,6 +8883,34 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   let qrLibPromise = null;
   let playFlow = 0;
   let promptNudgeTimer = 0;
+
+  /* Owner recommendations. The records are author-published snapshots (not the
+     listener's library); the admin surface is gated by both the UI and server. */
+  const REC_ADMIN_ID = '1339611742';
+  const recState = {
+    loaded: false,
+    items: [],
+    today: '',
+    currentId: '',
+    returnScene: 'shelf',
+    emptyOpen: false,
+    noticeDismissed: false,
+    loading: false,
+    switching: false,
+    adminOpen: false,
+    adminItems: [],
+    formMode: 'add',
+    formId: '',
+    formAlbum: null,
+    searchSeq: 0,
+    railHideTimer: 0,
+    railPinnedUntil: 0,
+    particlesRaf: 0,
+    particlesLast: 0,
+    particles: [],
+    particlesW: 0,
+    particlesH: 0
+  };
 
   function inspectIsMobile() { return window.innerWidth <= 820; }
 
@@ -8533,6 +8996,53 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     '</div>';
   }
 
+  /* The playing scene's cover wash used to be a full-resolution image blurred
+     at 32px on the GPU. On a busy compositor that giant filter surface is a
+     prime suspect for dropped tiles (the "flicker" on inspect entry/exit).
+     Bake the blur once into a tiny JPEG instead: upscaling a 96px texture is
+     visually indistinguishable here and costs a fraction of the GPU memory. */
+  const ambientBlurCache = new Map();
+  const AMBIENT_BLUR_CACHE_LIMIT = 24;
+  let ambientBlurSeq = 0;
+  function ambientBlurredUrl(src) {
+    if (!src) return Promise.resolve('');
+    if (ambientBlurCache.has(src)) return Promise.resolve(ambientBlurCache.get(src));
+    return new Promise(function (resolve) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.crossOrigin = 'anonymous';
+      img.onload = function () {
+        try {
+          const size = 96;
+          const canvas = document.createElement('canvas');
+          canvas.width = size; canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) { resolve(''); return; }
+          const sw = img.naturalWidth || img.width;
+          const sh = img.naturalHeight || img.height;
+          const s = Math.max(size / sw, size / sh);
+          const dw = sw * s, dh = sh * s;
+          const dx = (size - dw) / 2, dy = (size - dh) / 2;
+          /* opaque base so the blurred edge never turns into a dark/transparent
+             rim when the JPEG is flattened */
+          ctx.drawImage(img, dx, dy, dw, dh);
+          ctx.filter = 'blur(7px) saturate(1.22)';
+          ctx.drawImage(img, dx, dy, dw, dh);
+          const url = canvas.toDataURL('image/jpeg', 0.86);
+          if (!url || url.length < 800) { resolve(''); return; }
+          ambientBlurCache.set(src, url);
+          if (ambientBlurCache.size > AMBIENT_BLUR_CACHE_LIMIT) {
+            ambientBlurCache.delete(ambientBlurCache.keys().next().value);
+          }
+          resolve(url);
+        } catch (err) {
+          resolve('');
+        }
+      };
+      img.onerror = function () { resolve(''); };
+      img.src = src;
+    });
+  }
   function applyStageAmbient(album, opts) {
     if (!album) return;
     opts = opts || {};
@@ -8542,9 +9052,24 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     dom.app.style.setProperty('--ambient-c', p.alt || '#e7d8b9');
     if (opts.cover) {
       const src = album.cover ? coverUrl(album, 700) : '';
+      const seq = ++ambientBlurSeq;
       if (dom.ambientCoverImg) {
-        if (src) dom.ambientCoverImg.src = src;
-        dom.app.classList.toggle('has-cover-ambient', !!src);
+        dom.ambientCoverImg.classList.remove('is-preblurred');
+        if (src) dom.app.classList.add('has-cover-ambient');
+        else dom.app.classList.remove('has-cover-ambient');
+        if (src) {
+          ambientBlurredUrl(src).then(function (url) {
+            if (seq !== ambientBlurSeq) return;
+            if (!dom.ambientCoverImg) return;
+            if (url) {
+              dom.ambientCoverImg.src = url;
+              dom.ambientCoverImg.classList.add('is-preblurred');
+            } else {
+              /* CORS / decode failure: keep the old GPU blur as a fallback. */
+              dom.ambientCoverImg.src = src;
+            }
+          });
+        }
       }
     }
   }
@@ -8979,6 +9504,15 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     } catch (err) { done(); }
   }
 
+  /* Keep a hand-rotated case's angle in (-180, 180]. A full 370° spin and a 10°
+     turn show the same face; storing the short equivalent makes the return
+     animation retrace 10° instead of unwinding 370° the wrong way. */
+  function wrapInspectAngle(deg) {
+    let a = ((Number(deg) || 0) + 180) % 360;
+    if (a < 0) a += 360;
+    return a - 180;
+  }
+
   /* The returning inspect rig at the moment it is captured: its rest position /
      scale (including any hand drag) and the orientation it currently shows. */
   function shelfReturnOrigin(caseEl) {
@@ -9014,7 +9548,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       rx: inspect.discRx || 0,
       ry: inspect.discRy || 0
     } : null;
-    return { cx: cx, cy: cy, scale: scale, rx: inspect.rx, ry: inspect.ry, rz: inspect.rz, lid: lid, lidOpen: lidOpen, tray: tray };
+    return { cx: cx, cy: cy, scale: scale, rx: inspect.rx, ry: wrapInspectAngle(inspect.ry), rz: inspect.rz, lid: lid, lidOpen: lidOpen, tray: tray };
   }
 
   function flyShelfOpen(album, rec, target, finishOpen) {
@@ -9192,7 +9726,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (dom.shelf.classList.contains('is-layout-animating')) return;
     const album = getAlbum(id);
     if (!album) return;
-    const origin = opts.origin === 'wall' ? 'wall' : 'shelf';
+    const origin = opts.origin === 'recommend' ? 'recommend' : (opts.origin === 'wall' ? 'wall' : 'shelf');
     hideHoverCard();
     closeMenus();
     busy = true;
@@ -9214,7 +9748,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
           };
         }
       }
-    } else {
+    } else if (origin === 'shelf') {
       const rec = shelfSlots.find(function (s) { return s.id === String(id); });
       if (rec) {
         shelfRec = rec;
@@ -9548,6 +10082,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     /* lifting the disc out of the tray is a drag gesture, not a rotation */
     const onDisc = e.target.closest && e.target.closest('.in-tray, .tray-hub, .tray-well, .tray-notch');
     if (onDisc && inspect.open) {
+      dismissRecNotice();
       if (startCaseDiscDrag(e)) return;
     }
     e.preventDefault();
@@ -9579,7 +10114,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     window.removeEventListener('pointercancel', onInspectDragEnd);
     dom.inspectRig.classList.remove('is-dragging');
     document.body.classList.remove('is-rotating');
-    if (inspectDrag.moved) suppressClickUntil = performance.now() + 260;
+    if (inspectDrag.moved) {
+      suppressClickUntil = performance.now() + 260;
+      /* same face, short angle — see wrapInspectAngle */
+      inspect.ry = wrapInspectAngle(inspect.ry);
+      applyInspectRotation();
+    }
     inspectDrag = null;
   }
   function onInspectClick(e) {
@@ -9605,6 +10145,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   function onDiscPointerDown(e) {
     if (scene !== 'inspect' || !inspect.discOut || inspect.locked || busy || packing.active) return;
     if (e.button != null && e.button !== 0) return;
+    dismissRecNotice();
     e.preventDefault();
     e.stopPropagation();
     discDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, rx: inspect.discRx, ry: inspect.discRy, moved: false };
@@ -10210,6 +10751,14 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     return player.clockBase + (performance.now() - player.clockStart) / 1000;
   }
 
+  function syncPanelReaderLabel(isRecommendation) {
+    const btn = byId('panelDescMore');
+    if (!btn) return;
+    btn.innerHTML = isRecommendation
+      ? '<span>Read the full reason</span><em>完整理由</em><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5L13 17.5"/></svg>'
+      : '<span>Read the full story</span><em>完整介绍</em><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5L13 17.5"/></svg>';
+  }
+
   function renderPanel(album) {
     setVars(dom.infoPanel, paletteVars(album.palette, album.focal));
     dom.panelTitle.textContent = album.name;
@@ -10220,7 +10769,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const sw = (album.palette.swatch || []).slice(0, 4);
     dom.panelSwatches.innerHTML = sw.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('');
     dom.panelPalette.textContent = album.palette.name || album.palette.nameEn || '';
-    dom.panelDesc.textContent = album.description || '';
+    const recNote = recommendationForAlbum(album);
+    dom.panelDesc.textContent = recNote ? (recNote.reason || '') : (album.description || '');
+    dom.panelDesc.title = recNote ? '查看完整推荐理由' : '查看完整介绍';
+    syncPanelReaderLabel(!!recNote);
     dom.panelTracks.innerHTML = album.tracks.map(function (t, i) {
       return '<li class="track-item" data-item-index="' + i + '">' +
         '<button class="panel-track" type="button" data-track-index="' + i + '">' +
@@ -10247,6 +10799,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       renderPanel(album);
       dom.infoPanel.dataset.albumId = album && album.id != null ? String(album.id) : '';
     }
+    syncPanelReaderLabel(!!recommendationForAlbum(album));
     dom.infoPanel.classList.add('is-visible');
   }
 
@@ -10270,7 +10823,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   }
   function syncReturnPrompt() {
     if (!dom.returnPrompt) return;
-    const show = returnReadyNow();
+    const show = returnReadyNow() && !recState.currentId && !recState.emptyOpen;
     dom.returnPrompt.hidden = !show;
     dom.returnPrompt.inert = !show;
     dom.returnPrompt.setAttribute('aria-hidden', show ? 'false' : 'true');
@@ -10365,27 +10918,41 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   function renderDock() {
     if (!dom.dock) return;
     let spec = null;
-    if (scene === 'inspect' && !player.deckActive && inspect.albumId && !searchOpen) {
+    if (scene === 'inspect' && !player.deckActive && !searchOpen && recState.emptyOpen) {
+      spec = {
+        kicker: "AUTHOR'S PICKS",
+        label: '这里空空如也...',
+        actions: [
+          { id: 'back', label: 'Home', icon: 'home', style: 'dock-btn--quiet' }
+        ]
+      };
+      if (busy || inspect.locked || packing.active || lidClosing) spec.disabled = true;
+    } else if (scene === 'inspect' && !player.deckActive && inspect.albumId && !searchOpen) {
       const album = getAlbum(inspect.albumId);
       if (album) {
+        const isRec = inspect.origin === 'recommend';
+        const homeAction = { id: 'back', label: isRec ? 'Home' : 'Back', icon: 'home', style: 'dock-btn--quiet' };
+        const tailAction = isRec
+          ? { id: 'add', label: 'Add to library', icon: 'plus', style: 'dock-btn--quiet' }
+          : { id: 'remove', label: 'Remove', icon: 'trash', style: 'dock-btn--quiet' };
         if (!inspect.open) {
           spec = {
-            kicker: 'INSPECTING · ' + album.catalog,
-            label: 'Drag to turn · open the case to read the liner notes',
+            kicker: (isRec ? "AUTHOR'S PICK · " : 'INSPECTING · ') + album.catalog,
+            label: isRec ? 'Drag to turn · open the case to read why it was picked' : 'Drag to turn · open the case to read the liner notes',
             actions: [
               { id: 'open-lid', label: 'Open case', icon: 'lidOpen', style: 'dock-btn--primary' },
-              { id: 'back', label: 'Back', icon: 'home', style: 'dock-btn--quiet' },
-              { id: 'remove', label: 'Remove', icon: 'trash', style: 'dock-btn--quiet' }
+              homeAction,
+              tailAction
             ]
           };
         } else {
           spec = {
-            kicker: 'INSPECTING · ' + album.catalog,
-            label: 'Drag the disc to the player — or press Play',
+            kicker: (isRec ? "AUTHOR'S PICK · " : 'INSPECTING · ') + album.catalog,
+            label: isRec ? 'Drag the disc to the player — or press Play' : 'Drag the disc to the player — or press Play',
             actions: [
               { id: 'play', label: 'Play', icon: 'play', style: 'dock-btn--primary' },
-              { id: 'back', label: 'Back', icon: 'home', style: 'dock-btn--quiet' },
-              { id: 'remove', label: 'Remove', icon: 'trash', style: 'dock-btn--quiet' }
+              homeAction,
+              tailAction
             ]
           };
         }
@@ -10394,7 +10961,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
     const key = spec ? JSON.stringify({
       scene: scene, albumId: inspect.albumId, open: inspect.open, discOut: inspect.discOut,
-      deck: player.deckActive, busy: packing.busy || busy || inspect.locked, label: spec.label
+      deck: player.deckActive, busy: packing.busy || busy || inspect.locked, label: spec.label,
+      empty: recState.emptyOpen, rec: recState.currentId, origin: inspect.origin
     }) : 'none';
     if (key === dockSpecKey) return;
     dockSpecKey = key;
@@ -10456,9 +11024,70 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     try {
       AUDIO.pause();
       AUDIO.loop = false;
-      AUDIO.removeAttribute('src');
-      AUDIO.load();
     } catch (err) { /* ignore */ }
+  }
+
+  /* ---- a five-record playback cache ---------------------------------------
+     Every cached track owns an <audio> node and its already-loaded media.
+     Switching tracks pauses the old node but leaves its data intact (cached
+     nodes are released only when the LRU grows past five). Coming back simply
+     swaps AUDIO to that node, seeks to 0 and plays — no resolver round-trip
+     and no reload. */
+  function audioCacheKey(albumId, trackIndex) {
+    return String(albumId) + '|' + String(trackIndex);
+  }
+  function bindPooledAudio(el) {
+    if (!el || el.dataset.echosBound) return;
+    el.dataset.echosBound = '1';
+    el.addEventListener('ended', onAudioEnded);
+    el.addEventListener('error', onAudioRuntimeError);
+  }
+  function createPooledAudio() {
+    const el = document.createElement('audio');
+    el.preload = 'auto';
+    el.className = 'echos-audio';
+    el.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(el);
+    bindPooledAudio(el);
+    return el;
+  }
+  function touchAudioEntry(entry) {
+    entry.used = ++audioCacheSeq;
+  }
+  function clearAudioEntry(key) {
+    const entry = audioCache.get(key);
+    if (!entry) return;
+    audioCache.delete(key);
+    try {
+      entry.el.pause();
+      entry.el.removeAttribute('src');
+      entry.el.load();
+      if (entry.el.parentNode) entry.el.parentNode.removeChild(entry.el);
+    } catch (err) { /* ignore */ }
+    if (AUDIO === entry.el) AUDIO = dom.audio;
+  }
+  function evictAudioCache(keepKey) {
+    while (audioCache.size > AUDIO_CACHE_LIMIT) {
+      let victimKey = null;
+      let victimUsed = Infinity;
+      audioCache.forEach(function (entry, key) {
+        if (key === keepKey) return;
+        if (entry.used < victimUsed) { victimUsed = entry.used; victimKey = key; }
+      });
+      if (victimKey == null) break;
+      clearAudioEntry(victimKey);
+    }
+  }
+  function acquireAudioEntry(key) {
+    const existing = audioCache.get(key);
+    if (existing) { touchAudioEntry(existing); return existing; }
+    const entry = {
+      el: createPooledAudio(), url: '', source: '', quality: '', trial: false,
+      used: ++audioCacheSeq
+    };
+    audioCache.set(key, entry);
+    evictAudioCache(key);
+    return entry;
   }
 
   function tryAudioUrl(gen, url, loop, defer) {
@@ -10542,6 +11171,60 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     });
   }
 
+  /* Play a cached track: AUDIO already has the media; just rewind and play
+     (or load silently for a deferred start after the disc lands). */
+  function tryCachedAudio(gen, entry, defer) {
+    return new Promise(function (resolve) {
+      if (gen !== player.gen) { resolve({ ok: false, stale: true }); return; }
+      const el = entry.el;
+      if (AUDIO !== el) {
+        try { AUDIO.pause(); } catch (err) { /* ignore */ }
+        AUDIO = el;
+      }
+      let settled = false;
+      let timer = 0;
+      const finish = function (result) {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        el.removeEventListener('error', onErr);
+        el.removeEventListener('playing', onPlaying);
+        el.removeEventListener('canplay', onReady);
+        el.removeEventListener('loadedmetadata', onReady);
+        resolve(result);
+      };
+      const onErr = function () { finish({ ok: false, error: el.error || new Error('The cached audio failed') }); };
+      const onPlaying = function () { finish({ ok: true }); };
+      const onReady = function () { if (defer) finish({ ok: true }); };
+      el.addEventListener('error', onErr);
+      if (defer) {
+        el.addEventListener('canplay', onReady);
+        el.addEventListener('loadedmetadata', onReady);
+      } else {
+        el.addEventListener('playing', onPlaying);
+      }
+      try {
+        el.pause();
+        el.loop = false;
+        el.volume = clamp(state.volume, 0, 1);
+        el.muted = !!state.muted;
+        try { el.currentTime = 0; } catch (err) { /* ignore */ }
+        if (defer) {
+          if (el.readyState >= 1) finish({ ok: true });
+        } else {
+          const p = el.play();
+          if (p && typeof p.then === 'function') {
+            p.then(function () { finish({ ok: true }); }).catch(function (err) {
+              if (err && err.name === 'NotAllowedError') finish({ ok: false, notAllowed: true, error: err });
+              else finish({ ok: false, error: err });
+            });
+          }
+        }
+      } catch (err) { finish({ ok: false, error: err }); }
+      timer = window.setTimeout(function () { finish({ ok: false, error: new Error('The cached audio timed out') }); }, 9000);
+    });
+  }
+
   async function prepareCurrentTrack(gen, albumId, trackIndex, skip, defer) {
     const album = getAlbum(albumId);
     if (!album || !album.tracks[trackIndex]) return { ok: false, error: new Error('Track unavailable') };
@@ -10549,8 +11232,58 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     let skipped = Array.isArray(skip) ? skip.slice() : [];
     let lastError = null;
 
+    const acceptRealSource = function (resolved) {
+      player.engine = 'real';
+      player.source = resolved.source || '';
+      player.ready = true;
+      player.skipSources = skipped;
+      player.quality = resolved.quality || '';
+      // A resolver may quietly hand back a 30-second preview (e.g. when only meting-injahow is
+      // reachable) even though its metadata says trial:false. Trust the actual media duration
+      // so the progress bar and auto-advance stay honest, and tell the listener why.
+      const expectedDur = track.durationMs ? track.durationMs / 1000 : 0;
+      const actualDur = isFinite(AUDIO.duration) && AUDIO.duration > 0 ? AUDIO.duration : 0;
+      const looksPreview = !resolved.trial && expectedDur > 75 && actualDur > 0 && actualDur < expectedDur * 0.6;
+      if (resolved.trial) {
+        showToast('当前音源只提供 30 秒试听 — 完整版本可能需要网易云会员。', { icon: 'info', duration: 5200 });
+      } else if (looksPreview) {
+        showToast('当前公开音源只提供了试听片段，完整版本可登录网易云音乐或稍后重试。', { icon: 'info', duration: 5200 });
+      }
+      player.duration = (resolved.trial || looksPreview) ? (actualDur || 30) : (expectedDur || actualDur || 180);
+      player.preview = resolved.trial || looksPreview;
+      if (!defer) {
+        player.clockBase = 0;
+        player.clockStart = performance.now();
+        player.isPlaying = true;
+        startTicker();
+      }
+      return { ok: true, engine: 'real' };
+    };
+
     if (track.id) {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      const key = audioCacheKey(albumId, trackIndex);
+
+      /* Cache hit: no resolver call, no src change, no network reload. */
+      if (skipped.length === 0) {
+        const cached = audioCache.get(key);
+        if (cached && cached.url) {
+          touchAudioEntry(cached);
+          const cachedOutcome = await tryCachedAudio(gen, cached, defer);
+          if (gen !== player.gen) return { ok: false, stale: true };
+          if (cachedOutcome.ok) {
+            return acceptRealSource({ source: cached.source, quality: cached.quality, trial: cached.trial });
+          }
+          if (cachedOutcome.notAllowed) return { ok: false, notAllowed: true, error: cachedOutcome.error };
+          lastError = cachedOutcome.error || lastError;
+          if (cached.source) skipped = skipped.concat(cached.source);
+          clearAudioEntry(key);
+        }
+      }
+
+      const entry = acquireAudioEntry(key);
+      /* Four attempts let all three public sources fail over to the logged-in
+         official URL as the last resort (the previous code only allowed two). */
+      for (let attempt = 0; attempt < 4; attempt++) {
         let resolved = null;
         try {
           resolved = await resolveAudioUrl(track.id, skipped);
@@ -10560,39 +11293,26 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         }
         if (gen !== player.gen) return { ok: false, stale: true };
         if (!resolved || !resolved.url) { lastError = new Error('No playable source'); break; }
+        if (AUDIO !== entry.el) {
+          try { AUDIO.pause(); } catch (err) { /* ignore */ }
+          AUDIO = entry.el;
+        }
         const outcome = await tryAudioUrl(gen, resolved.url, false, defer);
         if (gen !== player.gen) return { ok: false, stale: true };
         if (outcome.ok) {
-          player.engine = 'real';
-          player.source = resolved.source || '';
-          player.ready = true;
-          player.skipSources = skipped;
-          player.quality = resolved.quality || '';
-          // A resolver may quietly hand back a 30-second preview (e.g. when only meting-injahow is
-          // reachable) even though its metadata says trial:false. Trust the actual media duration
-          // so the progress bar and auto-advance stay honest, and tell the listener why.
-          const expectedDur = track.durationMs ? track.durationMs / 1000 : 0;
-          const actualDur = isFinite(AUDIO.duration) && AUDIO.duration > 0 ? AUDIO.duration : 0;
-          const looksPreview = !resolved.trial && expectedDur > 75 && actualDur > 0 && actualDur < expectedDur * 0.6;
-          if (resolved.trial) {
-            showToast('会员完整曲目需要登录 — 当前为 30 秒试听。可在右上角扫码登录。', { icon: 'info', duration: 5200 });
-          } else if (looksPreview) {
-            showToast('当前公开音源只提供了试听片段，完整版本可登录网易云音乐或稍后重试。', { icon: 'info', duration: 5200 });
-          }
-          player.duration = (resolved.trial || looksPreview) ? (actualDur || 30) : (expectedDur || actualDur || 180);
-          player.preview = resolved.trial || looksPreview;
-          if (!defer) {
-            player.clockBase = 0;
-            player.clockStart = performance.now();
-            player.isPlaying = true;
-            startTicker();
-          }
-          return { ok: true, engine: 'real' };
+          entry.url = resolved.url;
+          entry.source = resolved.source || '';
+          entry.quality = resolved.quality || '';
+          entry.trial = !!resolved.trial;
+          touchAudioEntry(entry);
+          evictAudioCache(key);
+          return acceptRealSource(resolved);
         }
         if (outcome.notAllowed) return { ok: false, notAllowed: true, error: outcome.error };
         lastError = outcome.error || lastError;
         if (resolved.source) skipped = skipped.concat(resolved.source);
       }
+      if (gen === player.gen) clearAudioEntry(key);
     }
 
     player.engine = 'none';
@@ -11070,6 +11790,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (!e.target.closest || !e.target.closest('.deck')) return;
     if (e.target.closest('.deck-disc') && player.discOnDeck) {
       e.preventDefault();
+      dismissRecNotice();
       deckDiscDrag = {
         id: e.pointerId, x: e.clientX, y: e.clientY,
         moved: false, started: false, over: false,
@@ -11407,6 +12128,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
      PUT AWAY ALL — one fluid motion: disc home, lid shut, case back in line
      ========================================================================== */
   async function putAwayAll() {
+    if (recState.currentId) { await closeRecommendationView(); return; }
     if (scene !== 'playing' || !player.deckActive || packing.active || busy) return;
     if (inspect.locked) return;
     if (returnReadyNow()) {
@@ -11522,6 +12244,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
 
   /* FLIP the whole case (and its entire 3D content) back to its shelf slot / wall tile */
   async function returnCaseToLibraryView(targetView) {
+    if (recState.currentId || recState.emptyOpen) return closeRecommendationView();
     if (!inspect.albumId) return;
     if (busy) return;
     const albumId = inspect.albumId;
@@ -11744,6 +12467,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   }
 
   function leaveInspect() {
+    if (recState.emptyOpen || recState.currentId) { closeRecommendationView(); return; }
     if (scene !== 'inspect' || busy || inspect.locked || packing.active || player.deckActive) return;
     returnCaseToLibraryView(inspect.origin === 'wall' ? 'wall' : 'shelf');
   }
@@ -11829,6 +12553,801 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     announce('Restored ' + album.name);
   }
 
+  /* ==========================================================================
+     AUTHOR'S PICKS — owner recommendations
+     ========================================================================== */
+  function isRecommendationAdmin() {
+    return !!(account && account.loggedIn && account.user &&
+      String(account.user.userId == null ? '' : account.user.userId) === REC_ADMIN_ID);
+  }
+
+  function recommendationForAlbum(album) {
+    return album && album.recommendation ? album.recommendation : null;
+  }
+
+  function recAlbumFromRecord(rec) {
+    if (!rec || !rec.album) return null;
+    const album = normalizeAlbum(rec.album, {
+      isSeed: false,
+      id: 'rec-' + String(rec.id),
+      neteaseId: String(rec.album.id != null ? rec.album.id : ''),
+      catalog: rec.catalogCode || 'ECH-XXX',
+      addedAt: Date.parse(rec.createdAt || '') || Date.now()
+    });
+    if (!album) return null;
+    album.recommendation = {
+      id: String(rec.id),
+      reason: String(rec.reason || ''),
+      date: String(rec.date || ''),
+      note: String(rec.note || ''),
+      catalogCode: String(rec.catalogCode || ''),
+      published: rec.published !== false,
+      createdAt: String(rec.createdAt || ''),
+      updatedAt: String(rec.updatedAt || '')
+    };
+    return registerRecommendationAlbum(album);
+  }
+
+  function recItemById(recId) {
+    const key = String(recId);
+    return recState.items.find(function (item) { return String(item.rec.id) === key; }) || null;
+  }
+
+  function recItemByAlbumId(albumId) {
+    const key = String(albumId);
+    return recState.items.find(function (item) { return String(item.album.id) === key; }) || null;
+  }
+
+  async function fetchPublicRecommendations() {
+    const data = await recommendApi('/recommendations', { timeout: 15000 });
+    const list = data && Array.isArray(data.recommendations) ? data.recommendations : [];
+    if (data && data.today) recState.today = String(data.today);
+    recState.items = list.map(function (rec) {
+      const album = recAlbumFromRecord(rec);
+      return album ? { rec: rec, album: album } : null;
+    }).filter(Boolean);
+    recState.loaded = true;
+    return recState.items;
+  }
+
+  async function refreshPublicRecommendations() {
+    try {
+      await fetchPublicRecommendations();
+      syncRecommendationChrome();
+    } catch (err) { /* keep the last known list; admin writes still succeeded */ }
+  }
+
+  async function onRecStarClick() {
+    if (recState.loading || busy || searchOpen || loginOpen) return;
+    if (scene !== 'shelf' && scene !== 'wall') return;
+    recState.loading = true;
+    try {
+      await fetchPublicRecommendations();
+      if (scene !== 'shelf' && scene !== 'wall') return;
+      recState.returnScene = scene === 'wall' ? 'wall' : 'shelf';
+      if (!recState.items.length) openRecommendationEmpty();
+      else openRecommendationById(recState.items[0].rec.id);
+    } catch (err) {
+      showToast(shortError(err), { icon: 'info', duration: 5200 });
+    } finally {
+      recState.loading = false;
+      syncRecommendationChrome();
+    }
+  }
+
+  function openRecommendationById(recId) {
+    if (busy) return false;
+    if (scene !== 'shelf' && scene !== 'wall') return false;
+    if (recState.emptyOpen || recState.currentId) return false;
+    const item = recItemById(recId);
+    if (!item || !item.album) return false;
+    recState.currentId = String(item.rec.id);
+    recState.noticeDismissed = false;
+    recState.railPinnedUntil = 0;
+    openInspect(item.album.id, { origin: 'recommend' });
+    if (inspect.albumId !== item.album.id) { recState.currentId = ''; return false; }
+    syncRecommendationChrome();
+    return true;
+  }
+
+  function openRecommendationEmpty() {
+    if (busy) return;
+    recState.emptyOpen = true;
+    recState.currentId = '';
+    recState.noticeDismissed = false;
+    if (player.deckActive) stopPlaybackCore();
+    inspect.albumId = null;
+    inspect.open = false;
+    inspect.locked = false;
+    inspect.origin = 'recommend';
+    inspect.discOut = false;
+    dom.inspectLayer.hidden = true;
+    dom.playerLayer.hidden = true;
+    hidePanel();
+    dom.recEmptyLayer.hidden = false;
+    setAppScene('inspect');
+    updateEdgePeek();
+  }
+
+  function stopRecParticles() {
+    if (recState.particlesRaf) window.cancelAnimationFrame(recState.particlesRaf);
+    recState.particlesRaf = 0;
+    if (dom.recParticles) {
+      try {
+        const ctx = dom.recParticles.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, dom.recParticles.width, dom.recParticles.height);
+      } catch (err) { /* ignore */ }
+      dom.recParticles.hidden = true;
+    }
+    recState.particles = [];
+  }
+
+  function startRecParticles() {
+    if (!dom.recParticles || reduceMotion.matches) return;
+    stopRecParticles();
+    const canvas = dom.recParticles;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    canvas.width = Math.max(1, Math.floor(W * dpr));
+    canvas.height = Math.max(1, Math.floor(H * dpr));
+    canvas.hidden = false;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) { canvas.hidden = true; return; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const colors = ['#e9b648', '#f4d889', '#e7a45f', '#fff0c2', '#d9c07a'];
+    const now = performance.now();
+    const list = [];
+    for (let i = 0; i < 42; i++) {
+      const angle = Math.PI * 2 * (i / 42) + (Math.random() - 0.5) * 0.22;
+      const speed = 150 + Math.random() * 250;
+      list.push({
+        x: W * 0.5 + (Math.random() - 0.5) * 70,
+        y: H * 0.54 + (Math.random() - 0.5) * 24,
+        vx: Math.cos(angle) * speed * 1.25,
+        vy: Math.sin(angle) * speed * 0.85 - 170 - Math.random() * 110,
+        r: 2.4 + Math.random() * 3.8,
+        rot: Math.random() * Math.PI * 2,
+        vr: (Math.random() - 0.5) * 6,
+        color: colors[i % colors.length],
+        born: now,
+        life: 1.5 + Math.random() * 0.9
+      });
+    }
+    recState.particles = list;
+    recState.particlesLast = now;
+    const drawStar = function (r, color) {
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const rad = i % 2 === 0 ? r : r * 0.45;
+        const a = -Math.PI / 2 + i * Math.PI / 5;
+        const x = Math.cos(a) * rad;
+        const y = Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    };
+    const tick = function (t) {
+      const dt = Math.min(0.034, Math.max(0.001, (t - recState.particlesLast) / 1000 || 0.016));
+      recState.particlesLast = t;
+      ctx.clearRect(0, 0, W, H);
+      let alive = false;
+      for (let i = 0; i < recState.particles.length; i++) {
+        const p = recState.particles[i];
+        const age = (t - p.born) / 1000;
+        if (age > p.life) continue;
+        alive = true;
+        p.vy += 430 * dt;
+        p.vx *= 0.996;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vr * dt;
+        const alpha = Math.max(0, Math.min(1, (p.life - age) / 0.5));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        drawStar(p.r, p.color);
+        ctx.restore();
+      }
+      if (alive) recState.particlesRaf = window.requestAnimationFrame(tick);
+      else {
+        recState.particlesRaf = 0;
+        ctx.clearRect(0, 0, W, H);
+        canvas.hidden = true;
+      }
+    };
+    recState.particlesRaf = window.requestAnimationFrame(tick);
+  }
+
+  function dismissRecNotice() {
+    if (!recState.currentId || recState.noticeDismissed || !dom.recNotice) return;
+    recState.noticeDismissed = true;
+    if (dom.recNotice.hidden) return;
+    dom.recNotice.classList.add('is-leaving');
+    window.setTimeout(function () {
+      if (recState.noticeDismissed) dom.recNotice.hidden = true;
+      dom.recNotice.classList.remove('is-leaving');
+    }, reduceMotion.matches ? 0 : 380);
+  }
+
+  function renderRecRailItems() {
+    if (!dom.recRailList) return;
+    if (!recState.items.length) {
+      dom.recRailList.innerHTML = '<p class="rec-rail-none">还没有往期推荐。</p>';
+      return;
+    }
+    dom.recRailList.innerHTML = recState.items.map(function (item) {
+      const album = item.album;
+      const current = String(item.rec.id) === String(recState.currentId);
+      const img = album.cover ? coverUrl(album, 360) : '';
+      return '<button class="rec-rail-item' + (current ? ' is-current' : '') + '" type="button" data-rec-id="' + esc(item.rec.id) + '" aria-label="' + esc(album.name + ' — ' + album.artist) + '" aria-pressed="' + String(current) + '">' +
+        (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" draggable="false" onerror="this.style.opacity=0">' : '') +
+        '</button>';
+    }).join('');
+  }
+
+  function revealRecRailCurrent() {
+    if (!dom.recRailList) return;
+    const current = dom.recRailList.querySelector('.rec-rail-item.is-current');
+    if (current && current.scrollIntoView) {
+      try { current.scrollIntoView({ block: 'nearest' }); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function syncRecommendationChrome() {
+    if (!dom.recStarBtn) return;
+    const inRec = !!recState.currentId;
+    const empty = recState.emptyOpen;
+    const isAdmin = isRecommendationAdmin();
+    dom.recStarBtn.classList.toggle('is-active', inRec || empty);
+    dom.recStarBtn.setAttribute('aria-pressed', String(inRec || empty));
+    if (dom.recEmptyLayer) dom.recEmptyLayer.hidden = !empty;
+    if (dom.recAdminGear) dom.recAdminGear.hidden = !isAdmin;
+    if (dom.recEmptyAdmin) dom.recEmptyAdmin.hidden = !isAdmin;
+    if (!isAdmin && recState.adminOpen) closeRecAdmin();
+
+    const showRail = !!(inRec && (scene === 'playing' || recState.switching));
+    if (dom.recRail) {
+      if (!showRail) {
+        dom.recRail.classList.remove('is-open');
+        dom.recRail.hidden = true;
+        recState.railPinnedUntil = 0;
+        window.clearTimeout(recState.railHideTimer);
+        recState.railHideTimer = 0;
+      } else {
+        dom.recRail.hidden = false;
+        if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', String(dom.recRail.classList.contains('is-open')));
+      }
+    }
+
+    if (dom.recNotice) {
+      const show = inRec && !recState.noticeDismissed &&
+        (scene === 'inspect' || scene === 'playing') &&
+        recState.items.length > 0 &&
+        String(recState.items[0].rec.id) === String(recState.currentId);
+      if (show) {
+        dom.recNotice.hidden = false;
+        dom.recNotice.classList.remove('is-leaving');
+      } else if (!dom.recNotice.classList.contains('is-leaving')) {
+        dom.recNotice.hidden = true;
+      }
+    }
+
+    if (showRail) renderRecRailItems();
+    const sceneKey = inRec ? (String(recState.currentId) + '|' + scene) : '';
+    if (showRail && sceneKey !== recState.railSceneKey) {
+      recState.railSceneKey = sceneKey;
+      window.setTimeout(function () { if (recState.currentId) revealRecRailCurrent(); }, 80);
+    }
+    if (inRec && (scene === 'inspect' || scene === 'playing') && sceneKey !== recState.particlesKey) {
+      recState.particlesKey = sceneKey;
+      window.setTimeout(function () {
+        if (recState.currentId && (scene === 'inspect' || scene === 'playing')) startRecParticles();
+      }, 420);
+    }
+    if (!inRec) {
+      recState.railSceneKey = '';
+      recState.particlesKey = '';
+    }
+  }
+
+  function setRecRailOpen(open, pinMs) {
+    if (!dom.recRail) return;
+    window.clearTimeout(recState.railHideTimer);
+    recState.railHideTimer = 0;
+    if (open) {
+      dom.recRail.classList.add('is-open');
+      if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'true');
+      if (pinMs) {
+        recState.railPinnedUntil = performance.now() + pinMs;
+        recState.railHideTimer = window.setTimeout(function () {
+          recState.railHideTimer = 0;
+          recState.railPinnedUntil = 0;
+          if (scene === 'playing' && recState.currentId && dom.recRail && !dom.recRail.matches(':hover')) {
+            dom.recRail.classList.remove('is-open');
+            if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'false');
+          }
+        }, pinMs);
+      }
+    } else {
+      dom.recRail.classList.remove('is-open');
+      recState.railPinnedUntil = 0;
+      if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  async function switchRecommendation(recId) {
+    if (recState.switching || busy || packing.active || scene !== 'playing' || !player.deckActive) return;
+    if (String(recState.currentId) === String(recId)) return;
+    const item = recItemById(recId);
+    if (!item || !item.album) return;
+    recState.switching = true;
+    busy = true;
+    setRecRailOpen(true, 6000);
+    try {
+      if (player.isPlaying || player.state === 'loading') {
+        player.gen++;
+        stopTicker();
+        stopAudioHard();
+        player.isPlaying = false;
+      }
+      const els = getInspectEls();
+      if (els && els.caseEl) els.caseEl.classList.remove('is-open');
+      inspect.open = false;
+      dom.inspectLayer.classList.add('is-rec-leaving');
+      dom.playerLayer.classList.add('is-rec-leaving');
+      dom.infoPanel.classList.remove('is-visible');
+      await wait(reduceMotion.matches ? 20 : 420);
+
+      stopPlaybackCore();
+      dom.inspectLayer.classList.remove('is-rec-leaving', 'is-dismissing', 'is-instant', 'is-disc-dragging', 'is-wall-return', 'is-returning');
+      dom.playerLayer.classList.remove('is-rec-leaving');
+      dom.deck.classList.remove('is-leaving');
+      dom.inspectLayer.hidden = true;
+      dom.inspectLayer.style.visibility = '';
+      dom.inspectRig.classList.remove('is-arriving', 'is-dragging', 'is-drop-target');
+      dom.inspectRigInner.innerHTML = '';
+      dom.inspectRig.style.removeProperty('--rig-x');
+      dom.inspectRig.style.removeProperty('--rig-y');
+      dom.inspectRig.style.removeProperty('--rig-scale');
+      dom.inspectRig.style.removeProperty('--case-dx');
+      dom.inspectRig.style.removeProperty('--disc-x');
+      dom.inspectRig.style.removeProperty('--disc-y');
+      dom.discOut.classList.remove('is-visible');
+      dom.discOut.hidden = true;
+      dom.discOut.style.transform = '';
+      dom.discFloat.classList.remove('is-dragging');
+      dom.discFloat.innerHTML = '';
+      dom.discFloat.style.transform = '';
+      clearStageAmbient();
+      window.clearTimeout(lidTimer);
+      lidClosing = false;
+      packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
+      inspect.albumId = null; inspect.open = false; inspect.discOut = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
+      inspect.rx = -4; inspect.ry = -14; inspect.rz = 0; inspect.discRx = 0; inspect.discRy = 0;
+      busy = false;
+      playFlow++;
+
+      recState.currentId = String(item.rec.id);
+      recState.noticeDismissed = false;
+      /* openInspect normally only starts from a library scene. Point the scene
+         variable at the remembered library view for the one synchronous call;
+         openInspect immediately sets the DOM back to 'inspect' and the rail
+         remains pinned open while the new case is prepared. */
+      scene = recState.returnScene === 'wall' ? 'wall' : 'shelf';
+      openInspect(item.album.id, { origin: 'recommend' });
+      let tries = 0;
+      while (busy && tries < 120) { await wait(30); tries++; }
+      if (scene === 'inspect' && inspect.albumId === item.album.id && !busy) {
+        await playFromInspect();
+      }
+    } catch (err) {
+      showToast(shortError(err), { icon: 'info', duration: 4800 });
+    } finally {
+      recState.switching = false;
+      syncRecommendationChrome();
+    }
+  }
+
+  async function closeRecommendationView() {
+    if (busy || packing.active || recState.switching) return;
+    if (!recState.currentId && !recState.emptyOpen) return;
+    const view = recState.returnScene === 'wall' ? 'wall' : 'shelf';
+    if (player.deckActive) {
+      dom.deck.classList.add('is-leaving');
+      stopPlaybackCore();
+    }
+    dom.inspectLayer.hidden = true;
+    dom.inspectLayer.classList.remove('is-dismissing', 'is-instant', 'is-disc-dragging', 'is-wall-return', 'is-returning', 'is-rec-leaving');
+    dom.inspectLayer.style.visibility = '';
+    dom.inspectRig.classList.remove('is-arriving', 'is-dragging', 'is-drop-target');
+    dom.inspectRigInner.innerHTML = '';
+    dom.inspectRig.style.removeProperty('--rig-x');
+    dom.inspectRig.style.removeProperty('--rig-y');
+    dom.inspectRig.style.removeProperty('--rig-scale');
+    dom.inspectRig.style.removeProperty('--case-dx');
+    dom.inspectRig.style.removeProperty('--disc-x');
+    dom.inspectRig.style.removeProperty('--disc-y');
+    dom.discOut.classList.remove('is-visible');
+    dom.discOut.hidden = true;
+    dom.discOut.style.transform = '';
+    dom.discFloat.classList.remove('is-dragging');
+    dom.discFloat.innerHTML = '';
+    dom.discFloat.style.transform = '';
+    clearStageAmbient();
+    window.clearTimeout(lidTimer);
+    lidClosing = false;
+    window.clearTimeout(recState.railHideTimer);
+    recState.railHideTimer = 0;
+    recState.railPinnedUntil = 0;
+    packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
+    inspect.albumId = null; inspect.open = false; inspect.discOut = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
+    inspect.rx = -4; inspect.ry = -14; inspect.rz = 0; inspect.discRx = 0; inspect.discRy = 0;
+    busy = false;
+    playFlow++;
+    dom.deck.classList.remove('is-leaving');
+    recState.currentId = '';
+    recState.emptyOpen = false;
+    recState.noticeDismissed = false;
+    recState.switching = false;
+    recState.railSceneKey = '';
+    recState.particlesKey = '';
+    stopRecParticles();
+    dom.recEmptyLayer.hidden = true;
+    dom.recRail.hidden = true;
+    dom.recRail.classList.remove('is-open');
+    dom.recNotice.hidden = true;
+    dom.recNotice.classList.remove('is-leaving');
+    closeRecAdmin();
+    state.view = view;
+    dom.app.dataset.view = view;
+    dom.shelfScene.hidden = view !== 'shelf';
+    dom.wallScene.hidden = view !== 'wall';
+    closeMenus();
+    hideHoverCard();
+    entranceDone = true;
+    setAppScene(view);
+    syncTopbarControls();
+    rebuildShelf(false);
+    if (view === 'wall') renderWall();
+    updateEmptyStates();
+    shelfSlots.forEach(function (s) { s.el.classList.add('is-ready'); });
+    if (view === 'shelf') {
+      layoutShelf();
+      applyParallaxToAll();
+    }
+    updateEdgePeek();
+    document.title = DEFAULT_TITLE;
+    syncRecommendationChrome();
+    announce('已回到唱片架');
+  }
+
+  async function addRecommendationToLibrary(albumId) {
+    if (addBusy) return;
+    const album = getAlbum(albumId);
+    if (!album) return;
+    if (isResultInLibrary({ id: album.neteaseId })) {
+      showToast('《' + album.name + '》已经在唱片架上了', { icon: 'info' });
+      return;
+    }
+    addBusy = true;
+    try {
+      const data = await apiGet('/api/netease/album/' + encodeURIComponent(album.neteaseId), { timeout: 15000 });
+      const detail = data && data.album ? data.album : null;
+      if (!detail) throw new Error('The album details could not be read.');
+      const merged = Object.assign({}, album, detail);
+      let palette = album.palette || null;
+      if (merged.cover && PAL && typeof PAL.extractFromUrl === 'function') {
+        try { palette = await PAL.extractFromUrl(proxiedCover(merged.cover, 600), 5500); } catch (err) { palette = null; }
+      }
+      if (palette) merged.palette = palette;
+      const existing = customAlbums.find(function (a) { return a.id === 'ne' + String(album.neteaseId) || a.neteaseId === String(album.neteaseId); });
+      if (existing) {
+        showToast('《' + existing.name + '》已经在唱片架上了', { icon: 'info' });
+        return;
+      }
+      const added = normalizeAlbum(merged, {
+        isSeed: false, id: 'ne' + String(album.neteaseId), neteaseId: String(album.neteaseId),
+        catalog: nextCatalogCode(), addedAt: Date.now()
+      });
+      if (!added || !added.tracks.length) throw new Error('The album could not be added.');
+      if (album.recommendation) added.recommendation = album.recommendation;
+      customAlbums.push(added);
+      refreshLibraryAfterChange();
+      showToast('《' + added.name + '》已加入唱片架', {
+        icon: 'check', actionLabel: 'View', duration: 7000,
+        onAction: function () {
+          if (recState.currentId || recState.emptyOpen) closeRecommendationView().then(function () { viewAlbumFromToast(added.id); });
+        }
+      });
+      announce('Added ' + added.name + ' by ' + added.artist);
+      updateDockVisibility();
+    } catch (err) {
+      showToast(shortError(err), { icon: 'info', duration: 4800 });
+    } finally {
+      addBusy = false;
+    }
+  }
+
+  /* ---------- admin: recommendation list + edit form ---------- */
+  function recAdminError(message) {
+    if (!dom.recFormError) return;
+    dom.recFormError.textContent = message || '';
+    dom.recFormError.hidden = !message;
+  }
+
+  function recCoverOfAlbum(album, size) {
+    const cover = album && album.cover ? String(album.cover) : '';
+    if (!cover) return '';
+    return proxiedCover(cover, size || 300);
+  }
+
+  function recFormAlbumPayload(album) {
+    return {
+      id: String(album.id != null ? album.id : ''),
+      name: String(album.name || ''),
+      artist: String(album.artist || ''),
+      cover: String(album.cover || ''),
+      year: Number(album.year || album.releaseYear) || null,
+      releaseDate: String(album.releaseDate || ''),
+      company: String(album.company || ''),
+      description: String(album.description || ''),
+      tracks: (album.tracks || []).map(function (t, i) {
+        t = t || {};
+        return {
+          id: String(t.id != null ? t.id : ''),
+          no: Number(t.no) > 0 ? Number(t.no) : i + 1,
+          name: String(t.name || t.title || '未知曲目'),
+          artist: String(t.artist || ''),
+          durationMs: Math.max(0, Number(t.durationMs) || 0)
+        };
+      })
+    };
+  }
+
+  function renderRecAdminGrid() {
+    if (!dom.recAdminGrid) return;
+    const items = recState.adminItems || [];
+    let html = '<button class="rec-admin-add" type="button" data-rec-add aria-label="添加推荐" title="添加推荐">+</button>';
+    items.forEach(function (rec) {
+      const album = rec.album || {};
+      const img = recCoverOfAlbum(album, 360);
+      const future = !rec.published;
+      html += '<div class="rec-admin-tile' + (future ? ' is-future' : '') + '" data-rec-id="' + esc(rec.id) + '">' +
+        (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" draggable="false" onerror="this.style.opacity=0">' : '') +
+        '<div class="rec-admin-hover">' +
+          '<button class="rec-admin-action" type="button" data-rec-edit="' + esc(rec.id) + '" aria-label="修改推荐" title="修改">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5h4l10-10-4-4-10 10v4Z"/><path d="m13 7 4 4"/></svg>' +
+          '</button>' +
+          '<button class="rec-admin-action rec-admin-action--del" type="button" data-rec-del="' + esc(rec.id) + '" aria-label="删除推荐" title="删除">' + ICON.trash + '</button>' +
+        '</div>' +
+        '<span class="rec-admin-date">' + esc(rec.date || '') + '</span>' +
+      '</div>';
+    });
+    if (!items.length) html += '<p class="rec-admin-empty">还没有推荐。点左上角的加号添加第一张。</p>';
+    dom.recAdminGrid.innerHTML = html;
+  }
+
+  async function loadAdminRecommendations() {
+    if (!dom.recAdminGrid) return;
+    dom.recAdminGrid.innerHTML = '<p class="rec-admin-empty">正在读取推荐…</p>';
+    try {
+      const data = await recommendApi('/recommendations/admin', { auth: true, timeout: 15000 });
+      if (!recState.adminOpen) return;
+      recState.adminItems = data && Array.isArray(data.recommendations) ? data.recommendations : [];
+      if (data && data.today) recState.today = String(data.today);
+      renderRecAdminGrid();
+    } catch (err) {
+      if (dom.recAdminGrid) dom.recAdminGrid.innerHTML = '<p class="rec-admin-empty">' + esc(shortError(err)) + '</p>';
+    }
+  }
+
+  function openRecAdmin() {
+    if (!isRecommendationAdmin() || recState.adminOpen) return;
+    recState.adminOpen = true;
+    dom.recAdminLayer.hidden = false;
+    dom.recAdminList.hidden = false;
+    dom.recForm.hidden = true;
+    renderRecAdminGrid();
+    loadAdminRecommendations();
+    window.setTimeout(function () {
+      if (dom.recAdminLayer && !dom.recAdminLayer.hidden) {
+        const closeBtn = dom.recAdminLayer.querySelector('.rec-admin-close');
+        if (closeBtn) try { closeBtn.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+      }
+    }, 40);
+  }
+
+  function closeRecAdmin() {
+    if (!recState.adminOpen) { if (dom.recAdminLayer) dom.recAdminLayer.hidden = true; return; }
+    recState.adminOpen = false;
+    if (dom.recAdminLayer) dom.recAdminLayer.hidden = true;
+    if (dom.recForm) dom.recForm.hidden = true;
+    if (dom.recAdminList) dom.recAdminList.hidden = false;
+    recAdminError('');
+  }
+
+  function trapRecAdminFocus(e) {
+    if (!dom.recAdminLayer) return;
+    const focusables = Array.prototype.slice.call(
+      dom.recAdminLayer.querySelectorAll('button:not([hidden]):not(:disabled), input:not([hidden]), textarea:not([hidden]), [tabindex]:not([tabindex="-1"])')
+    ).filter(function (el) { return el.offsetParent !== null; });
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+
+  function renderRecFormPicked(album) {
+    if (!dom.recFormPicked) return;
+    if (!album) {
+      dom.recFormPicked.hidden = true;
+      dom.recFormPicked.innerHTML = '';
+      return;
+    }
+    const img = recCoverOfAlbum(album, 180);
+    const meta = [album.artist || '', album.year || album.releaseYear || ''].filter(Boolean).join(' · ');
+    dom.recFormPicked.hidden = false;
+    dom.recFormPicked.innerHTML = (img ? '<img src="' + esc(img) + '" alt="" draggable="false">' : '') +
+      '<div class="rec-form-picked-copy"><strong>' + esc(album.name || '未命名专辑') + '</strong><span>' + esc(meta) + '</span></div>' +
+      '<button class="rec-form-picked-clear" type="button" data-rec-form-clear aria-label="清除所选专辑">×</button>';
+  }
+
+  function renderRecFormResults(albums) {
+    if (!dom.recFormResults) return;
+    if (!albums.length) {
+      dom.recFormResults.hidden = false;
+      dom.recFormResults.innerHTML = '<div class="rec-form-result-empty">没有找到专辑，换个关键词试试。</div>';
+      return;
+    }
+    dom.recFormResults.hidden = false;
+    dom.recFormResults.innerHTML = albums.map(function (a) {
+      const img = recCoverOfAlbum(a, 120);
+      return '<button class="rec-form-result" type="button" data-rec-album="' + esc(a.id) + '">' +
+        (img ? '<img src="' + esc(img) + '" alt="" draggable="false">' : '') +
+        '<span><strong>' + esc(a.name || '未知专辑') + '</strong><em>' + esc(a.artist || '') + (a.year ? ' · ' + esc(a.year) : '') + '</em></span>' +
+      '</button>';
+    }).join('');
+  }
+
+  function openRecForm(mode, recId) {
+    if (!isRecommendationAdmin()) return;
+    recState.formMode = mode === 'edit' ? 'edit' : 'add';
+    recState.formId = recState.formMode === 'edit' ? String(recId) : '';
+    recState.formAlbum = null;
+    recState.formResults = [];
+    recState.searchSeq++;
+    if (dom.recForm) dom.recForm.reset();
+    recAdminError('');
+    if (dom.recFormResults) { dom.recFormResults.hidden = true; dom.recFormResults.innerHTML = ''; }
+    renderRecFormPicked(null);
+    if (dom.recFormTitle) dom.recFormTitle.textContent = recState.formMode === 'edit' ? '修改推荐' : '添加推荐';
+    if (dom.recFormSubmit) dom.recFormSubmit.textContent = recState.formMode === 'edit' ? '保存修改' : '确定添加推荐';
+    if (dom.recFormDate) dom.recFormDate.value = recState.today || new Date().toISOString().slice(0, 10);
+    if (dom.recAdminList) dom.recAdminList.hidden = true;
+    if (dom.recForm) dom.recForm.hidden = false;
+    if (recState.formMode === 'edit') {
+      const rec = (recState.adminItems || []).find(function (r) { return String(r.id) === recState.formId; });
+      if (rec) {
+        recState.formAlbum = rec.album || null;
+        if (dom.recFormReason) dom.recFormReason.value = rec.reason || '';
+        if (dom.recFormDate) dom.recFormDate.value = rec.date || '';
+        if (dom.recFormCatalog) dom.recFormCatalog.value = rec.catalogCode || '';
+        if (dom.recFormNote) dom.recFormNote.value = rec.note || '';
+        renderRecFormPicked(rec.album);
+      }
+    }
+    if (dom.recFormSearch) window.setTimeout(function () { if (dom.recFormSearch) dom.recFormSearch.focus({ preventScroll: true }); }, 60);
+  }
+
+  async function loadRecFormAlbum(albumId) {
+    const seq = ++recState.searchSeq;
+    recState.formAlbum = null;
+    if (dom.recFormResults) dom.recFormResults.hidden = true;
+    if (dom.recFormPicked) {
+      dom.recFormPicked.hidden = false;
+      dom.recFormPicked.innerHTML = '<div class="rec-form-picked-copy"><strong>正在读取专辑…</strong></div>';
+    }
+    try {
+      const data = await apiGet('/api/netease/album/' + encodeURIComponent(albumId), { timeout: 15000 });
+      if (seq !== recState.searchSeq) return;
+      const album = data && data.album ? data.album : null;
+      if (!album) throw new Error('这张专辑的信息读取失败。');
+      recState.formAlbum = album;
+      renderRecFormPicked(album);
+      recAdminError('');
+    } catch (err) {
+      if (seq !== recState.searchSeq) return;
+      recState.formAlbum = null;
+      renderRecFormPicked(null);
+      recAdminError(shortError(err));
+    }
+  }
+
+  async function searchRecForm() {
+    if (!dom.recFormSearch) return;
+    const q = dom.recFormSearch.value.trim();
+    if (!q) { if (dom.recFormResults) { dom.recFormResults.hidden = false; dom.recFormResults.innerHTML = '<div class="rec-form-result-empty">请输入专辑名称。</div>'; } return; }
+    const seq = ++recState.searchSeq;
+    if (dom.recFormResults) {
+      dom.recFormResults.hidden = false;
+      dom.recFormResults.innerHTML = '<div class="rec-form-result-empty">正在查找…</div>';
+    }
+    if (dom.recFormSearchBtn) dom.recFormSearchBtn.disabled = true;
+    try {
+      const data = await apiGet('/api/netease/search?q=' + encodeURIComponent(q) + '&limit=8', { timeout: 15000 });
+      if (seq !== recState.searchSeq) return;
+      const albums = data && Array.isArray(data.albums) ? data.albums : [];
+      recState.formResults = albums;
+      renderRecFormResults(albums);
+    } catch (err) {
+      if (seq !== recState.searchSeq) return;
+      if (dom.recFormResults) {
+        dom.recFormResults.hidden = false;
+        dom.recFormResults.innerHTML = '<div class="rec-form-result-empty">' + esc(shortError(err)) + '</div>';
+      }
+    } finally {
+      if (seq === recState.searchSeq && dom.recFormSearchBtn) dom.recFormSearchBtn.disabled = false;
+    }
+  }
+
+  async function saveRecForm() {
+    if (recState.formBusy || !isRecommendationAdmin()) return;
+    const album = recState.formAlbum;
+    const reason = dom.recFormReason ? dom.recFormReason.value.trim() : '';
+    const date = dom.recFormDate ? dom.recFormDate.value : '';
+    const note = dom.recFormNote ? dom.recFormNote.value.trim() : '';
+    const catalogCode = dom.recFormCatalog ? dom.recFormCatalog.value.trim() : '';
+    if (!album || !Array.isArray(album.tracks) || !album.tracks.length) { recAdminError('请选择一张有效的专辑。'); return; }
+    if (!reason) { recAdminError('请填写推荐理由。'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { recAdminError('请选择推荐日期。'); return; }
+    if (catalogCode && catalogCode.length > 60) { recAdminError('自定义编号太长了。'); return; }
+    recState.formBusy = true;
+    recAdminError('');
+    if (dom.recFormSubmit) { dom.recFormSubmit.disabled = true; dom.recFormSubmit.textContent = '正在保存…'; }
+    try {
+      const body = { album: recFormAlbumPayload(album), reason: reason, date: date, note: note, catalogCode: catalogCode };
+      if (recState.formMode === 'edit') {
+        await recommendApi('/recommendations/' + encodeURIComponent(recState.formId), { method: 'PUT', auth: true, body: body, timeout: 20000 });
+      } else {
+        await recommendApi('/recommendations', { method: 'POST', auth: true, body: body, timeout: 20000 });
+      }
+      recState.adminOpen = true;
+      await loadAdminRecommendations();
+      if (dom.recForm) dom.recForm.hidden = true;
+      if (dom.recAdminList) dom.recAdminList.hidden = false;
+      await refreshPublicRecommendations();
+      showToast(recState.formMode === 'edit' ? '推荐已更新' : '推荐已添加', { icon: 'check' });
+    } catch (err) {
+      recAdminError(shortError(err));
+    } finally {
+      recState.formBusy = false;
+      if (dom.recFormSubmit) {
+        dom.recFormSubmit.disabled = false;
+        dom.recFormSubmit.textContent = recState.formMode === 'edit' ? '保存修改' : '确定添加推荐';
+      }
+    }
+  }
+
+  async function deleteRecommendation(recId) {
+    if (!isRecommendationAdmin() || recState.formBusy) return;
+    if (!window.confirm('确定删除这条推荐吗？')) return;
+    try {
+      await recommendApi('/recommendations/' + encodeURIComponent(recId), { method: 'DELETE', auth: true, timeout: 15000 });
+      showToast('推荐已删除', { icon: 'check' });
+      await loadAdminRecommendations();
+      await refreshPublicRecommendations();
+    } catch (err) {
+      showToast(shortError(err), { icon: 'info', duration: 4800 });
+    }
+  }
+
+  window.Echos.recommendationFor = recommendationForAlbum;
+
   /* ---------- dock + panel + deck wiring helpers (bound in Part 4) ---------- */
   function onDockClick(e) {
     const btn = e.target.closest ? e.target.closest('[data-dock-action]') : null;
@@ -11838,6 +13357,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     else if (act === 'play') playFromInspect();
     else if (act === 'back') leaveInspect();
     else if (act === 'remove') removeInspectedAlbum();
+    else if (act === 'add') addRecommendationToLibrary(inspect.albumId);
   }
   function onPanelTrackClick(e) {
     const btn = e.target.closest ? e.target.closest('[data-track-index]') : null;
@@ -12340,6 +13860,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
     if (dom.accountLabel) dom.accountLabel.textContent = user ? (user.nickname || 'Account') : 'Sign in';
     syncAccountAvatar(user);
+    syncRecommendationChrome();
   }
 
   function renderLoginAccount() {
@@ -12537,6 +14058,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   function onBrandClick(e) {
     if (e) e.preventDefault();
     if (busy) return;
+    if (recState.currentId || recState.emptyOpen) { closeRecommendationView(); return; }
     if (scene === 'inspect') {
       if (!inspect.locked && !packing.active) leaveInspect();
       return;
@@ -12594,6 +14116,20 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (searchOpen) {
       if (key === 'Escape') { e.preventDefault(); closeSearch(); }
       else if (key === 'Tab') trapSearchFocus(e);
+      return;
+    }
+    if (recState.adminOpen) {
+      if (key === 'Escape') { e.preventDefault(); closeRecAdmin(); }
+      else if (key === 'Tab') trapRecAdminFocus(e);
+      return;
+    }
+    if (recState.emptyOpen) {
+      if (key === 'Escape') { e.preventDefault(); closeRecommendationView(); }
+      return;
+    }
+    if (key === 'Escape' && recState.currentId && !busy) {
+      e.preventDefault();
+      closeRecommendationView();
       return;
     }
     if (key === 'Escape') {
@@ -12697,6 +14233,85 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     on(dom.themeBtn, 'click', toggleTheme);
     on(dom.searchBtn, 'click', function () { openSearch(); });
     on(dom.accountBtn, 'click', function () { if (loginOpen) closeLogin(); else openLogin(); });
+
+    /* author recommendations: star, empty state, rail, admin */
+    on(dom.recStarBtn, 'click', onRecStarClick);
+    on(dom.recEmptyHome, 'click', function () { closeRecommendationView(); });
+    on(dom.recEmptyAdmin, 'click', function () { openRecAdmin(); });
+    on(dom.recRailTab, 'click', function () {
+      if (!recState.currentId || scene !== 'playing') return;
+      if (dom.recRail.classList.contains('is-open')) setRecRailOpen(false, 0);
+      else setRecRailOpen(true, 6000);
+    });
+    on(dom.recRail, 'pointerenter', function () {
+      if (!recState.currentId || scene !== 'playing') return;
+      window.clearTimeout(recState.railHideTimer);
+      recState.railHideTimer = 0;
+      dom.recRail.classList.add('is-open');
+      if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'true');
+    });
+    on(dom.recRail, 'pointerleave', function () {
+      if (!recState.currentId || scene !== 'playing') return;
+      if (recState.railPinnedUntil > performance.now()) return;
+      window.clearTimeout(recState.railHideTimer);
+      recState.railHideTimer = window.setTimeout(function () {
+        recState.railHideTimer = 0;
+        if (recState.railPinnedUntil <= performance.now() && scene === 'playing' && recState.currentId && dom.recRail && !dom.recRail.matches(':hover')) {
+          dom.recRail.classList.remove('is-open');
+          if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'false');
+        }
+      }, 480);
+    });
+    on(dom.recRailList, 'click', function (e) {
+      const item = e.target.closest ? e.target.closest('.rec-rail-item[data-rec-id]') : null;
+      if (!item || !recState.currentId || scene !== 'playing') return;
+      setRecRailOpen(true, 3000);
+      switchRecommendation(item.dataset.recId);
+    });
+    on(dom.recAdminGear, 'click', function (e) { e.stopPropagation(); openRecAdmin(); });
+    if (dom.recAdminLayer) {
+      on(dom.recAdminLayer, 'click', function (e) {
+        if (e.target.closest && e.target.closest('[data-close-rec-admin]')) closeRecAdmin();
+      });
+    }
+    on(dom.recAdminGrid, 'click', function (e) {
+      if (!e.target.closest) return;
+      const add = e.target.closest('[data-rec-add]');
+      if (add) { openRecForm('add'); return; }
+      const edit = e.target.closest('[data-rec-edit]');
+      if (edit) { openRecForm('edit', edit.dataset.recEdit); return; }
+      const del = e.target.closest('[data-rec-del]');
+      if (del) { deleteRecommendation(del.dataset.recDel); }
+    });
+    on(dom.recForm, 'submit', function (e) { e.preventDefault(); saveRecForm(); });
+    on(dom.recFormSearchBtn, 'click', function () { searchRecForm(); });
+    on(dom.recFormSearch, 'keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); searchRecForm(); }
+    });
+    on(dom.recFormResults, 'click', function (e) {
+      const btn = e.target.closest ? e.target.closest('[data-rec-album]') : null;
+      if (btn) loadRecFormAlbum(btn.dataset.recAlbum);
+    });
+    on(dom.recFormPicked, 'click', function (e) {
+      if (e.target.closest && e.target.closest('[data-rec-form-clear]')) {
+        recState.formAlbum = null;
+        renderRecFormPicked(null);
+        if (dom.recFormResults) dom.recFormResults.hidden = true;
+        recAdminError('');
+      }
+    });
+    on(dom.recFormBack, 'click', function () {
+      if (recState.formBusy) return;
+      if (dom.recForm) dom.recForm.hidden = true;
+      if (dom.recAdminList) dom.recAdminList.hidden = false;
+      recAdminError('');
+    });
+    on(dom.recFormCancel, 'click', function () {
+      if (recState.formBusy) return;
+      if (dom.recForm) dom.recForm.hidden = true;
+      if (dom.recAdminList) dom.recAdminList.hidden = false;
+      recAdminError('');
+    });
 
     /* library empty states */
     on(dom.emptySearchBtn, 'click', function () { openSearch(); });
@@ -13149,6 +14764,32 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     var metaEl = byId('linerMeta');
     if (metaEl) metaEl.innerHTML = chips.map(function (c) { return '<span class="liner-chip">' + c + '</span>'; }).join('');
 
+    /* Author's reason sits directly above the album story. */
+    var rec = album.recommendation || null;
+    if (!rec && window.Echos && typeof window.Echos.recommendationFor === 'function') {
+      try { rec = window.Echos.recommendationFor(album); } catch (err) { rec = null; }
+    }
+    var storyEl = linerLayer ? linerLayer.querySelector('.liner-story') : null;
+    var recBox = byId('linerRec');
+    if (rec && rec.reason) {
+      if (!recBox && storyEl) {
+        recBox = doc.createElement('section');
+        recBox.id = 'linerRec';
+        recBox.className = 'liner-rec';
+        storyEl.insertBefore(recBox, storyEl.firstChild);
+      }
+      if (recBox) {
+        var dateText = rec.date ? String(rec.date).slice(2).replace(/-/g, '.') : '';
+        recBox.hidden = false;
+        recBox.innerHTML = '<p class="liner-rec-stamp">茄 在 ' + escHtml(dateText) + ' 推荐了这张专辑！</p>' +
+          '<p class="liner-label">Why this record<em>推荐理由</em></p>' +
+          '<p class="liner-rec-reason">' + escHtml(String(rec.reason)).replace(/\n/g, '<br>') + '</p>';
+      }
+    } else if (recBox) {
+      recBox.hidden = true;
+      recBox.innerHTML = '';
+    }
+
     var raw = album.description == null ? '' : String(album.description);
     var text = raw.replace(/\r\n?/g, '\n').trim();
     var body = byId('linerBody');
@@ -13238,14 +14879,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
 
   function albumForPanel() {
     var list = catalogList();
-    var catEl = byId('panelCatalog');
-    var cat = catEl ? String(catEl.textContent || '').trim().toLowerCase() : '';
     var i;
-    if (cat) {
-      for (i = 0; i < list.length; i++) {
-        if (list[i] && String(list[i].catalog || '').toLowerCase() === cat) return list[i];
-      }
-    }
+    /* Resolve the album that is actually on stage first: recommendations keep
+       their own lookup and may reuse an ECH code, so a catalog-only lookup
+       would open the wrong liner notes. */
     var id = '';
     try {
       id = (window.Echos && window.Echos.player && window.Echos.player.albumId) || inspectAlbumId() || '';
@@ -13254,6 +14891,13 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       var hit = null;
       try { hit = window.getAlbum(id); } catch (err) { hit = null; }
       if (hit) return hit;
+    }
+    var catEl = byId('panelCatalog');
+    var cat = catEl ? String(catEl.textContent || '').trim().toLowerCase() : '';
+    if (cat) {
+      for (i = 0; i < list.length; i++) {
+        if (list[i] && String(list[i].catalog || '').toLowerCase() === cat) return list[i];
+      }
     }
     var titleEl = byId('panelTitle');
     var title = titleEl ? String(titleEl.textContent || '').trim() : '';
@@ -14110,7 +15754,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
 
   function onAudioEnded(e) {
     var t = e && e.target;
-    if (!t || t.id !== 'audio') return;
+    if (!t || (t.id !== 'audio' && !(t.classList && t.classList.contains('echos-audio')))) return;
     var at = now();
     endedAt = at;
     autoMuteUntil = Math.max(autoMuteUntil, at + 2600);
