@@ -4,11 +4,11 @@
   <meta name="echos-standalone" content="1">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Echos — 一间安静的唱片收藏室。从网易云音乐搜索专辑，抽出一张 CD 盒旋转检阅，把唱片放进唱机聆听。">
+  <meta name="description" content="回声 Echos — 一间安静的唱片收藏室。从网易云音乐搜索专辑，抽出一张 CD 盒旋转检阅，把唱片放进唱机聆听。">
   <meta name="theme-color" content="#f2ede3">
   <!-- Public serverless login backend (empty = online login unavailable). Update before publishing. -->
   <meta name="echos-online-api" content="https://echos-netease-api.netlify.app/api">
-  <title>Echos</title>
+  <title>回声 Echos</title>
   <script>
     /* Paint the persisted / preferred theme before first paint. */
     (function () {
@@ -239,6 +239,14 @@ button { outline: none; }
   transition: opacity .45s var(--ease), transform .55s var(--ease);
 }
 .app.is-top-visible .topbar, .app.is-peek-top .topbar { opacity: 1; transform: none; pointer-events: auto; }
+/* The author's-picks rail owns the left edge; keep the top bar out of the way
+   until the pointer leaves the rail. */
+.app.is-rec-rail-open .topbar {
+  opacity: 0 !important;
+  transform: translateY(-14px) !important;
+  pointer-events: none !important;
+  transition: none !important;
+}
 .brand {
   font-family: var(--font-serif); font-size: 27px; line-height: 1; letter-spacing: .01em;
   color: var(--ink); display: inline-flex; align-items: baseline; padding: 4px 2px;
@@ -1401,6 +1409,10 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .68; }
 .inspect-case.is-open .insp-lid { --lid-angle: -152deg; }
 .inspect-case.is-open .insp-lid .lf-back { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); }
 .inspect-rig.is-arriving .inspect-case { opacity: 0; }
+/* The recommendation switcher rebuilds the case and immediately opens it.
+   Never fade the 3D case itself on entry: an opacity group flattens the model
+   for a few frames, which read as the case turning into a flat card. */
+.inspect-layer.is-rec-enter .inspect-rig.is-arriving .inspect-case { opacity: 1; }
 /* Drop-target feedback for the case is a subtle scale only: no glow outline
    (a filtered pseudo or a border ring around the tray read as an orange stroke). */
 .inspect-rig.is-dragging .inspect-case { cursor: grabbing; }
@@ -1443,6 +1455,12 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .68; }
 .inspect-layer.is-instant .info-panel {
   transition: none !important;
   animation: none !important;
+}
+/* Data-only angle normalization: applying the wrapped value must never start a
+   CSS unwind. The class is added, the equivalent angle is written, the style is
+   flushed, and the class is removed in the same task. */
+.inspect-layer.is-angle-normalizing .inspect-case {
+  transition: none !important;
 }
 
 /* flat books are a little more fragile at the hinge — a soft inner shadow sells it */
@@ -4985,11 +5003,11 @@ html[data-theme="night"] .ambient-cover img.is-preblurred {
 }
 .rec-rail-tab svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform .35s var(--ease); }
 .rec-rail-tab:hover { opacity: 1; color: var(--ink); background: var(--edge-bg, var(--glass)); }
-.rec-rail.is-open .rec-rail-tab { opacity: 0; pointer-events: none; }
+.rec-rail.is-open .rec-rail-tab { opacity: 0; }
 .rec-rail.is-open .rec-rail-tab svg { transform: rotate(180deg); }
 .rec-rail.is-open .rec-rail-panel { pointer-events: auto; }
 .rec-rail-panel {
-  position: absolute; inset: 0 auto 0 0; width: 228px; padding: 100px 16px 26px 22px;
+  position: absolute; inset: 0 auto 0 0; z-index: 3; width: 228px; padding: 100px 16px 26px 22px;
   display: flex; flex-direction: column;
   background: linear-gradient(180deg, color-mix(in srgb, var(--paper) 94%, transparent), color-mix(in srgb, var(--paper) 82%, transparent));
   border-right: 1px solid var(--line);
@@ -5296,7 +5314,7 @@ html[data-theme="night"] .ambient-cover img.is-preblurred {
       <div class="loader-word" aria-hidden="true"><span>E</span><span>c</span><span>h</span><span>o</span><span>s</span></div>
     </div>
     <div class="loader-error" id="loaderError" hidden>
-      <p class="loader-error-title">The archive could not be opened.</p>
+      <p class="loader-error-title">The record shelf could not be opened.</p>
       <p class="loader-error-text" id="loaderErrorText"></p>
       <button class="pill-btn" id="loaderRetry" type="button">Try again</button>
     </div>
@@ -5531,7 +5549,7 @@ html[data-theme="night"] .ambient-cover img.is-preblurred {
 
   <!-- right info panel (playing) -->
   <aside class="info-panel" id="infoPanel" aria-hidden="true" aria-label="Album information">
-    <span class="panel-vertical" aria-hidden="true">Echos · Archive · 留声</span>
+    <span class="panel-vertical" aria-hidden="true">Echos · 回声 · 留声</span>
     <div class="panel-inner" id="panelInner">
       <header class="panel-head">
         <div class="panel-meta">
@@ -5574,8 +5592,8 @@ html[data-theme="night"] .ambient-cover img.is-preblurred {
       </div>
       <div class="panel-pack">
         <button class="text-btn panel-library-btn" id="recLibraryBtn" type="button" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
           <span id="recLibraryBtnLabel">Add to library</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
         </button>
         <button class="text-btn" id="packAllBtn" type="button">
           Put away all
@@ -6106,7 +6124,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     return meta ? String(meta.getAttribute('content') || '').trim().replace(/\/+$/, '') : '';
   })();
   const ONLINE_NETEASE_AUTH_KEY = STORAGE_KEY + '.netease.auth';
-  const DEFAULT_TITLE = 'Echos';
+  const DEFAULT_TITLE = '回声 Echos';
   const SORTS = ['curated', 'recent', 'year', 'title', 'artist'];
   const SORT_LABELS = { curated: 'Curated', recent: 'Recent', year: 'Year', title: 'Title', artist: 'Artist' };
   const LAYOUTS = ['front', 'side', 'ring'];
@@ -7653,7 +7671,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   /* expose the shared surface (app.js is loaded in the same global scope and
      simply references these identifiers; window.Echos is a small debug hook) */
   window.Echos = {
-    version: '2.0',
+    version: '1.0.0',
     keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
     get networkMode() { return NET.mode; },
     resolveNetworkMode: resolveNetworkMode,
@@ -7696,7 +7714,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     dom.app.dataset.boot = 'error';
     dom.loader.classList.add('is-error');
     dom.loaderError.hidden = false;
-    dom.loaderErrorText.textContent = (err && err.message) || 'Something went wrong while opening the archive.';
+    dom.loaderErrorText.textContent = (err && err.message) || 'Something went wrong while opening the record shelf.';
   }
 
   function setBootReady() {
@@ -7889,13 +7907,19 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (topbarKeyFocus) return true;
     try { return active.matches(':focus-visible'); } catch (err) { return false; }
   }
+  function recRailIsOpen() {
+    return !!(dom.recRail && !dom.recRail.hidden && dom.recRail.classList.contains('is-open'));
+  }
   function updateEdgePeek() {
     edgeScheduled = false;
     if (searchOpen) { dom.app.classList.remove('is-peek-top', 'is-peek-dock'); return; }
     const sortOpen = dom.sortMenu && !dom.sortMenu.hidden;
     const layoutOpen = dom.layoutMenu && !dom.layoutMenu.hidden;
     const topActive = dom.topbar.matches(':hover') || topbarHoldsFocus() || sortOpen || layoutOpen;
-    const nearTop = topActive || (pointer.y != null && pointer.y <= (sortOpen || layoutOpen ? 200 : 84));
+    /* A full-height recommendation rail and the top bar must never be visible
+       together: the rail owns the left edge while the pointer is inside it. */
+    const railOpen = recRailIsOpen();
+    const nearTop = !railOpen && (topActive || (pointer.y != null && pointer.y <= (sortOpen || layoutOpen ? 200 : 84)));
     dom.app.classList.toggle('is-peek-top', !!nearTop);
     /* edge-peek only while the dock actually has actions to offer: not during a
        Play flight (busy / peek stage) or while the case is locked */
@@ -8011,7 +8035,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       '<span class="back-wash"></span>' +
       '<span class="back-rule"></span>' +
       '<div class="back-layout">' +
-        '<p class="back-eyebrow"><span>Echos Archive</span><em>' + esc(album.catalog) + '</em></p>' +
+        '<p class="back-eyebrow"><span>Echos</span><em>' + esc(album.catalog) + '</em></p>' +
         '<p class="back-title">' + esc(album.name) + '</p>' +
         '<p class="back-artist">' + esc(album.artist) + (album.releaseYear ? ' <i>·</i> ' + esc(String(album.releaseYear)) : '') + '</p>' +
         '<div class="back-foot"><span class="back-line"></span><span class="back-note">Stereo · 44.1 kHz · Compact Disc</span><span class="back-swatches">' + sw.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('') + '</span></div>' +
@@ -9070,7 +9094,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
               '<div class="booklet-palette"><span class="booklet-palette-label">Palette</span><span class="booklet-palette-name">' + esc(p.name) + ' <em>' + esc(p.nameEn || '') + '</em></span><span class="booklet-dots">' +
                 sw.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('') +
               '</span></div>' +
-              '<div class="booklet-foot"><span>Echos Archive</span><span>' + esc(album.catalog) + '</span></div>' +
+              '<div class="booklet-foot"><span>Echos</span><span>' + esc(album.catalog) + '</span></div>' +
             '</div>' +
           '</div>' +
         '</div>' +
@@ -9597,6 +9621,24 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     return a - 180;
   }
 
+  /* Normalize the stored angle to its short equivalent without letting the CSS
+     transition replay the difference. The visible pose is unchanged: 370° and
+     10° are the same orientation. */
+  function normalizeInspectAngleSilently(els) {
+    const wrapped = wrapInspectAngle(inspect.ry);
+    if (Math.abs(wrapped - inspect.ry) < 0.01) return;
+    const data = els || getInspectEls();
+    if (!data || !data.caseEl || dom.inspectLayer.hidden) {
+      inspect.ry = wrapped;
+      return;
+    }
+    dom.inspectLayer.classList.add('is-angle-normalizing');
+    inspect.ry = wrapped;
+    applyInspectRotation();
+    void data.caseEl.offsetWidth;
+    dom.inspectLayer.classList.remove('is-angle-normalizing');
+  }
+
   /* The returning inspect rig at the moment it is captured: its rest position /
      scale (including any hand drag) and the orientation it currently shows. */
   function shelfReturnOrigin(caseEl) {
@@ -9882,11 +9924,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     dom.playerLayer.hidden = true;
 
     dom.inspectLayer.hidden = false;
+    dom.inspectLayer.classList.toggle('is-rec-enter', origin === 'recommend');
     dom.inspectRig.classList.add('is-arriving');
     setAppScene('inspect');
     applySceneLayout(true);
     clearStageAmbient();
-    document.title = album.name + ' — Echos';
+    document.title = album.name + ' — 回声 Echos';
     dom.deck.style.removeProperty('--deck-x');
     dom.deck.style.removeProperty('--deck-y');
     applyInspectRotation();
@@ -9895,6 +9938,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const finishOpen = function () {
       if (inspect.albumId !== album.id) return;
       dom.inspectRig.classList.remove('is-arriving');
+      dom.inspectLayer.classList.remove('is-rec-enter');
       busy = false;
       inspect.locked = false;
       updateDockVisibility();
@@ -10919,13 +10963,13 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (scene === 'playing' && active && info) {
       if (player.discOnDeck) {
         const prefix = player.state === 'playing' ? '▶ ' : player.state === 'paused' ? '❚❚ ' : '';
-        document.title = prefix + info.track.name + ' — ' + info.album.artist + ' · Echos';
+        document.title = prefix + info.track.name + ' — ' + info.album.artist + ' · 回声 Echos';
       } else {
-        document.title = info.album.name + ' — Echos';
+        document.title = info.album.name + ' — 回声 Echos';
       }
     } else if (scene === 'inspect') {
       const a = getAlbum(inspect.albumId);
-      document.title = a ? a.name + ' — Echos' : DEFAULT_TITLE;
+      document.title = a ? a.name + ' — 回声 Echos' : DEFAULT_TITLE;
     } else if (scene === 'shelf' || scene === 'wall') {
       document.title = DEFAULT_TITLE;
     }
@@ -12350,6 +12394,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
 
     const els = getInspectEls();
+    normalizeInspectAngleSilently(els);
     if (inspect.discOut) {
       inspect.discOut = false;
       dom.discOut.classList.remove('is-visible');
@@ -12690,15 +12735,16 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   }
 
   function recOrdinalWord(n) {
-    switch (Number(n) || 1) {
-      case 1: return '';
-      case 2: return '又';
-      case 3: return '双';
-      case 4: return '叒';
-      case 5: return '叕';
-      case 6: return '叕又';
-      default: return '第' + (Number(n) || 1) + '次';
+    const num = Math.max(1, Math.floor(Number(n) || 1));
+    let total = num - 1;
+    if (!total) return '';
+    const digits = ['', '又', '双', '叒'];
+    let out = '';
+    while (total >= 4) {
+      out += '叕';
+      total -= 4;
     }
+    return out + digits[total % 4];
   }
 
   function recAlbumFromRecord(rec) {
@@ -12982,6 +13028,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (dom.recRail) {
       if (!showRail) {
         dom.recRail.classList.remove('is-open');
+        dom.app.classList.remove('is-rec-rail-open');
         dom.recRail.hidden = true;
         recState.railPinnedUntil = 0;
         window.clearTimeout(recState.railHideTimer);
@@ -13023,29 +13070,16 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
   }
 
-  function setRecRailOpen(open, pinMs) {
+  function setRecRailOpen(open) {
     if (!dom.recRail) return;
     window.clearTimeout(recState.railHideTimer);
     recState.railHideTimer = 0;
-    if (open) {
-      dom.recRail.classList.add('is-open');
-      if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'true');
-      if (pinMs) {
-        recState.railPinnedUntil = performance.now() + pinMs;
-        recState.railHideTimer = window.setTimeout(function () {
-          recState.railHideTimer = 0;
-          recState.railPinnedUntil = 0;
-          if (scene === 'playing' && recState.currentId && dom.recRail && !dom.recRail.matches(':hover')) {
-            dom.recRail.classList.remove('is-open');
-            if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'false');
-          }
-        }, pinMs);
-      }
-    } else {
-      dom.recRail.classList.remove('is-open');
-      recState.railPinnedUntil = 0;
-      if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'false');
-    }
+    recState.railPinnedUntil = 0;
+    dom.recRail.classList.toggle('is-open', !!open);
+    dom.app.classList.toggle('is-rec-rail-open', !!open);
+    if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', String(!!open));
+    /* Opening/closing the rail changes whether the top bar may peek in. */
+    scheduleEdge();
   }
 
   async function switchRecommendation(recId) {
@@ -13055,7 +13089,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (!item || !item.album) return;
     recState.switching = true;
     busy = true;
-    setRecRailOpen(true, 6000);
+    setRecRailOpen(true);
     try {
       if (player.isPlaying || player.state === 'loading') {
         player.gen++;
@@ -13066,10 +13100,6 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       const els = getInspectEls();
       if (els && els.caseEl) els.caseEl.classList.remove('is-open');
       inspect.open = false;
-      dom.inspectLayer.classList.add('is-rec-leaving');
-      dom.playerLayer.classList.add('is-rec-leaving');
-      dom.infoPanel.classList.remove('is-visible');
-      await wait(reduceMotion.matches ? 20 : 420);
 
       stopPlaybackCore();
       dom.inspectLayer.classList.remove('is-rec-leaving', 'is-dismissing', 'is-instant', 'is-disc-dragging', 'is-wall-return', 'is-returning');
@@ -14454,32 +14484,19 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     on(dom.recEmptyAdmin, 'click', function () { openRecAdmin(); });
     on(dom.recRailTab, 'click', function () {
       if (!recState.currentId || scene !== 'playing') return;
-      if (dom.recRail.classList.contains('is-open')) setRecRailOpen(false, 0);
-      else setRecRailOpen(true, 6000);
+      setRecRailOpen(true);
     });
     on(dom.recRail, 'pointerenter', function () {
       if (!recState.currentId || scene !== 'playing') return;
-      window.clearTimeout(recState.railHideTimer);
-      recState.railHideTimer = 0;
-      dom.recRail.classList.add('is-open');
-      if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'true');
+      setRecRailOpen(true);
     });
     on(dom.recRail, 'pointerleave', function () {
       if (!recState.currentId || scene !== 'playing') return;
-      if (recState.railPinnedUntil > performance.now()) return;
-      window.clearTimeout(recState.railHideTimer);
-      recState.railHideTimer = window.setTimeout(function () {
-        recState.railHideTimer = 0;
-        if (recState.railPinnedUntil <= performance.now() && scene === 'playing' && recState.currentId && dom.recRail && !dom.recRail.matches(':hover')) {
-          dom.recRail.classList.remove('is-open');
-          if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'false');
-        }
-      }, 480);
+      setRecRailOpen(false);
     });
     on(dom.recRailList, 'click', function (e) {
       const item = e.target.closest ? e.target.closest('.rec-rail-item[data-rec-id]') : null;
       if (!item || !recState.currentId || scene !== 'playing') return;
-      setRecRailOpen(true, 3000);
       switchRecommendation(item.dataset.recId);
     });
     on(dom.recAdminGear, 'click', function (e) { e.stopPropagation(); openRecAdmin(); });
@@ -14830,8 +14847,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       '<button class="liner-close" id="linerClose" type="button" aria-label="关闭完整介绍" data-close-liner>',
         '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
       '</button>',
-      '<div class="liner-rec-stamps" id="linerRecStamps" aria-live="polite" hidden></div>',
       '<div class="liner-scroll" id="linerScroll" tabindex="0">',
+        '<div class="liner-rec-stamps" id="linerRecStamps" aria-live="polite" hidden></div>',
         '<header class="liner-head">',
           '<div class="liner-sleeve" id="linerSleeve">',
             '<img id="linerCover" alt="" decoding="async">',
@@ -14994,7 +15011,16 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (window.Echos && typeof window.Echos.recOrdinalWord === 'function') {
       try { return window.Echos.recOrdinalWord(n); } catch (err) { /* ignore */ }
     }
-    return n === 2 ? '又' : n === 3 ? '双' : n === 4 ? '叒' : n === 5 ? '叕' : n === 6 ? '叕又' : '';
+    var num = Math.max(1, Math.floor(Number(n) || 1));
+    var total = num - 1;
+    if (!total) return '';
+    var digits = ['', '又', '双', '叒'];
+    var out = '';
+    while (total >= 4) {
+      out += '叕';
+      total -= 4;
+    }
+    return out + digits[total % 4];
   }
 
   function fillLinerRecs(album) {
