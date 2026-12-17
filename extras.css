@@ -910,8 +910,15 @@ html[data-theme="night"] .liner-wash {
   filter: blur(32px) saturate(1.24);
   transform: scale(1.08);
 }
+/* pre-blurred 96px JPEG from app.js: no full-screen blur pass at all */
+.ambient-cover img.is-preblurred {
+  filter: none;
+}
 html[data-theme="night"] .ambient-cover img {
   filter: blur(32px) saturate(1.12) brightness(.62);
+}
+html[data-theme="night"] .ambient-cover img.is-preblurred {
+  filter: brightness(.62) saturate(1.12);
 }
 /* let the deck + panel take the first frame; the wash is a 1.7s fade anyway */
 .app.has-cover-ambient .ambient-cover {
@@ -979,4 +986,281 @@ html[data-theme="night"] .ambient-cover img {
 .app.has-cover-ambient .ambient-fringe,
 .app.has-cover-ambient .ambient-rings i {
   animation-play-state: paused;
+}
+
+/* ==========================================================================
+   AUTHOR'S PICKS — owner recommendations
+   ========================================================================== */
+
+.rec-star-btn {
+  width: 35px; height: 35px; flex: none; border-radius: 50%;
+  border: 1px solid var(--line); background: var(--glass); color: var(--ink);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  transition: background .3s, border-color .3s, color .3s, transform .4s var(--ease);
+}
+.rec-star-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; transition: fill .3s, transform .4s var(--ease); }
+.rec-star-btn:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+.rec-star-btn:hover svg { fill: color-mix(in srgb, var(--accent) 32%, transparent); transform: rotate(-12deg) scale(1.06); }
+.rec-star-btn.is-active { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.rec-star-btn.is-active svg { fill: var(--paper); }
+
+.rec-empty-layer {
+  position: fixed; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center;
+  pointer-events: none; text-align: center; padding: 80px 24px 90px;
+  background: radial-gradient(60% 55% at 50% 45%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 72%);
+}
+.rec-empty-layer[hidden] { display: none !important; }
+.rec-empty-inner { max-width: 560px; animation: recFadeIn .7s var(--ease) both; }
+.rec-empty-kicker { margin: 0 0 14px; font-family: var(--font-mono); font-size: 9px; letter-spacing: .28em; text-transform: uppercase; color: var(--accent); }
+.rec-empty-title { margin: 0; font-family: var(--font-serif); font-weight: 400; font-size: clamp(36px, 5vw, 58px); line-height: 1.05; letter-spacing: .01em; color: var(--ink); }
+.rec-empty-copy { margin: 16px 0 0; font-size: 12.5px; line-height: 1.8; letter-spacing: .03em; color: var(--ink-soft); }
+.rec-empty-actions { margin-top: 28px; display: flex; justify-content: center; gap: 10px; }
+
+.rec-notice {
+  position: fixed; top: 26px; left: 50%; z-index: 95; transform: translateX(-50%);
+  padding: 10px 24px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--line));
+  background: color-mix(in srgb, var(--paper) 82%, transparent);
+  backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow: 0 18px 44px -24px var(--shadow);
+  font-family: var(--font-serif); font-size: clamp(16px, 1.6vw, 21px); letter-spacing: .05em; color: var(--ink);
+  white-space: nowrap; pointer-events: none; animation: recNoticeIn .61s var(--ease) both;
+}
+.rec-notice[hidden] { display: none !important; }
+.rec-notice.is-leaving { animation: recNoticeOut .38s var(--ease) both; }
+
+.rec-particles { position: fixed; inset: 0; z-index: 19; width: 100%; height: 100%; pointer-events: none; }
+.rec-particles[hidden] { display: none !important; }
+
+.rec-rail { position: fixed; inset: 0 auto 0 0; z-index: 80; width: 228px; pointer-events: none; }
+.rec-rail[hidden] { display: none !important; }
+.rec-rail-tab {
+  position: absolute; left: 0; top: 50%; transform: translateY(-50%); z-index: 2;
+  width: 32px; height: 64px; padding: 0; border-radius: 0 18px 18px 0;
+  border: 1px solid var(--line); border-left: 0; background: var(--glass); color: var(--ink-soft);
+  display: flex; align-items: center; justify-content: center; cursor: pointer; pointer-events: auto;
+  backdrop-filter: blur(16px) saturate(1.2); -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  opacity: .62; transition: opacity .3s, color .3s, background .3s;
+}
+.rec-rail-tab svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform .35s var(--ease); }
+.rec-rail-tab:hover { opacity: 1; color: var(--ink); background: var(--edge-bg, var(--glass)); }
+.rec-rail.is-open .rec-rail-tab { opacity: 0; pointer-events: none; }
+.rec-rail.is-open .rec-rail-tab svg { transform: rotate(180deg); }
+.rec-rail.is-open .rec-rail-panel { pointer-events: auto; }
+.rec-rail-panel {
+  position: absolute; inset: 0 auto 0 0; width: 228px; padding: 100px 16px 26px 22px;
+  display: flex; flex-direction: column;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--paper) 94%, transparent), color-mix(in srgb, var(--paper) 82%, transparent));
+  border-right: 1px solid var(--line);
+  box-shadow: 28px 0 60px -48px var(--shadow);
+  backdrop-filter: blur(26px) saturate(1.15); -webkit-backdrop-filter: blur(26px) saturate(1.15);
+  transform: translateX(-104%); opacity: 0; pointer-events: auto;
+  transition: transform .56s var(--ease), opacity .36s ease;
+}
+.rec-rail.is-open .rec-rail-panel { transform: none; opacity: 1; }
+.rec-rail-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 4px 16px 2px; border-bottom: 1px solid var(--line); }
+.rec-rail-title { margin: 0; font-family: var(--font-serif); font-size: 25px; font-weight: 400; letter-spacing: .04em; color: var(--ink); white-space: nowrap; }
+.rec-admin-gear { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink-soft); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity .25s, color .25s, background .25s, transform .35s var(--ease); }
+.rec-rail-head:hover .rec-admin-gear, .rec-admin-gear:focus-visible, .rec-admin-gear.is-visible { opacity: 1; pointer-events: auto; }
+.rec-admin-gear:hover { color: var(--ink); background: var(--glass); transform: rotate(38deg); }
+.rec-admin-gear[hidden] { display: none !important; }
+.rec-admin-gear svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.35; }
+.rec-rail-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 18px 4px 18px 2px; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.rec-rail-none { margin: 18px 0; font-size: 11px; line-height: 1.7; color: var(--ink-faint); }
+.rec-rail-item { position: relative; flex: none; width: 100%; aspect-ratio: 1; padding: 0; border: 0; border-radius: 7px; overflow: hidden; background: var(--paper-2); cursor: pointer; box-shadow: 0 10px 24px -16px rgba(0, 0, 0, .5); transition: opacity .45s ease, transform .45s var(--ease), filter .3s ease; }
+.rec-rail-item img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.rec-rail-item:hover { transform: translateY(-2px); }
+.rec-rail-item.is-current { opacity: .32; filter: saturate(.8); }
+.rec-rail-item.is-current:hover { opacity: .46; }
+.rec-rail-item.is-future { opacity: .24; filter: grayscale(1); cursor: default; }
+
+.rec-admin-layer { position: fixed; inset: 0; z-index: 460; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.rec-admin-layer[hidden] { display: none !important; }
+.rec-admin-backdrop { position: absolute; inset: 0; background: rgba(12, 10, 8, .5); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px); }
+.rec-admin-panel { position: relative; width: min(960px, 95vw); height: min(82vh, 760px); max-height: 88vh; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 22px; background: var(--paper); color: var(--ink); box-shadow: 0 44px 110px -34px rgba(0, 0, 0, .6); animation: recAdminIn .42s var(--ease) both; }
+.rec-admin-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 26px 28px 20px; border-bottom: 1px solid var(--line); background: linear-gradient(180deg, color-mix(in srgb, var(--paper) 96%, transparent), color-mix(in srgb, var(--paper) 80%, transparent)); }
+.rec-admin-kicker { margin: 0 0 7px; font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .24em; text-transform: uppercase; color: var(--accent); }
+.rec-admin-title { margin: 0; font-family: var(--font-serif); font-weight: 400; font-size: 34px; line-height: 1; letter-spacing: .02em; }
+.rec-admin-close { flex: none; width: 36px; height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: transparent; color: var(--ink-soft); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background .3s, color .3s, transform .3s; }
+.rec-admin-close:hover { color: var(--ink); background: var(--glass); transform: rotate(90deg); }
+.rec-admin-close svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.rec-admin-list { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 28px 28px; scrollbar-width: thin; }
+.rec-admin-list[hidden], .rec-form[hidden] { display: none !important; }
+.rec-admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 16px; align-items: start; }
+.rec-admin-empty { grid-column: 1 / -1; margin: 22px 0 8px; font-size: 12px; line-height: 1.7; color: var(--ink-faint); }
+.rec-admin-tile { position: relative; aspect-ratio: 1; border-radius: 7px; overflow: hidden; background: var(--paper-2); box-shadow: 0 12px 26px -20px rgba(0, 0, 0, .6); }
+.rec-admin-tile > img { width: 100%; height: 100%; display: block; object-fit: cover; transition: filter .3s ease, opacity .3s ease; }
+.rec-admin-tile.is-future > img { filter: grayscale(1) brightness(.78); opacity: .58; }
+.rec-admin-tile.is-future::after { content: '未推送'; position: absolute; left: 7px; top: 7px; padding: 3px 7px; border-radius: 999px; background: rgba(0, 0, 0, .45); color: rgba(255, 255, 255, .86); font-size: 8.5px; letter-spacing: .12em; }
+.rec-admin-tile .rec-admin-hover { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: linear-gradient(180deg, transparent 22%, rgba(0, 0, 0, .34)); opacity: 0; transition: opacity .25s ease; }
+.rec-admin-tile:hover .rec-admin-hover, .rec-admin-tile:focus-within .rec-admin-hover { opacity: 1; }
+.rec-admin-date { position: absolute; left: 8px; bottom: 7px; font-family: var(--font-mono); font-size: 8px; letter-spacing: .12em; color: rgba(255, 255, 255, .92); text-shadow: 0 1px 6px rgba(0, 0, 0, .5); opacity: 0; transform: translateY(4px); transition: opacity .25s, transform .25s; }
+.rec-admin-tile:hover .rec-admin-date, .rec-admin-tile:focus-within .rec-admin-date { opacity: 1; transform: none; }
+.rec-admin-action { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 252, 246, .92); color: #1c1915; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 6px 16px -8px rgba(0, 0, 0, .6); transition: transform .25s var(--ease), background .25s; }
+.rec-admin-action:hover { transform: scale(1.08); background: #fff; }
+.rec-admin-action svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.rec-admin-action--del:hover { color: #c8552f; }
+.rec-admin-add { width: 100%; aspect-ratio: 1; padding: 0; border: 1px dashed var(--line-strong); border-radius: 7px; background: color-mix(in srgb, var(--ink) 3%, transparent); color: var(--ink-faint); cursor: pointer; display: flex; align-items: center; justify-content: center; font-family: var(--font-serif); font-size: 52px; font-weight: 300; line-height: 1; opacity: .62; transition: opacity .3s, border-color .3s, background .3s, transform .35s var(--ease); }
+.rec-admin-add:hover { opacity: 1; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); transform: translateY(-2px); }
+
+.rec-form { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 28px 28px; display: flex; flex-direction: column; gap: 14px; scrollbar-width: thin; }
+.rec-form-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.rec-form-title { margin: 0; font-family: var(--font-serif); font-size: 25px; font-weight: 400; letter-spacing: .02em; }
+.rec-form-field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.rec-form-label { font-size: 10px; letter-spacing: .12em; color: var(--ink-soft); text-transform: uppercase; font-family: var(--font-mono); }
+.rec-form-label em { margin-left: 5px; font-style: normal; color: var(--ink-faint); letter-spacing: .08em; }
+.rec-form-input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--paper) 58%, transparent); color: var(--ink); font-family: var(--font-sans); font-size: 12.5px; line-height: 1.5; outline: none; }
+.rec-form-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+.rec-form-textarea { resize: vertical; min-height: 104px; }
+.rec-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.rec-form-search { display: flex; gap: 8px; align-items: center; }
+.rec-form-search .rec-form-input { flex: 1; }
+.rec-form-results { display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow-y: auto; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--paper) 88%, transparent); }
+.rec-form-results[hidden] { display: none !important; }
+.rec-form-result { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 7px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); cursor: pointer; text-align: left; font-family: var(--font-sans); font-size: 12px; }
+.rec-form-result:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.rec-form-result img { width: 34px; height: 34px; flex: none; border-radius: 4px; object-fit: cover; }
+.rec-form-result span { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rec-form-result strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-form-result em { font-style: normal; font-size: 10px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-form-result-empty { padding: 7px 6px; font-size: 11px; color: var(--ink-faint); }
+.rec-form-picked { display: flex; align-items: center; gap: 10px; padding: 7px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--paper) 58%, transparent); }
+.rec-form-picked[hidden] { display: none !important; }
+.rec-form-picked img { width: 44px; height: 44px; flex: none; border-radius: 5px; object-fit: cover; }
+.rec-form-picked-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rec-form-picked-copy strong { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-form-picked-copy span { font-size: 10px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-form-picked-clear { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink-faint); cursor: pointer; font-size: 16px; line-height: 1; }
+.rec-form-picked-clear:hover { color: var(--ink); background: var(--glass); }
+.rec-form-error { margin: 0; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); font-size: 11px; line-height: 1.5; }
+.rec-form-error[hidden] { display: none !important; }
+.rec-form-actions { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+.rec-form-actions .pill-btn { min-width: 120px; }
+
+@keyframes recFadeIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes recNoticeIn { from { opacity: 0; transform: translate(-50%, -10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes recNoticeOut { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, -8px); } }
+@keyframes recAdminIn { from { opacity: 0; transform: translateY(16px) scale(.985); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 720px) {
+  .rec-rail, .rec-rail-panel { width: 172px; }
+  .rec-rail-panel { padding: 92px 12px 20px 16px; }
+  .rec-rail-title { font-size: 20px; }
+  .rec-admin-panel { width: 96vw; height: 88vh; }
+  .rec-admin-head, .rec-form { padding-left: 18px; padding-right: 18px; }
+  .rec-admin-list { padding: 18px 18px 22px; }
+  .rec-admin-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+  .rec-form-row { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rec-rail-panel, .rec-rail-tab, .rec-admin-panel, .rec-empty-inner, .rec-notice { transition: none; animation: none; }
+}
+
+/* --------------------------------------------------------------------------
+   Author's reason inside the liner notes + the switch-out easing
+   -------------------------------------------------------------------------- */
+.liner-rec {
+  position: relative;
+  margin: 0 0 30px;
+  padding: 20px 22px 22px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-radius: 14px;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 9%, transparent), transparent 58%),
+    color-mix(in srgb, var(--paper) 44%, transparent);
+}
+.liner-rec-stamp {
+  margin: 0 0 14px;
+  text-align: right;
+  font-family: var(--font-serif);
+  font-size: 12px;
+  line-height: 1.4;
+  letter-spacing: .08em;
+  color: color-mix(in srgb, var(--accent) 88%, var(--ink));
+  transform: rotate(4deg);
+  transform-origin: right center;
+}
+.liner-rec .liner-label { margin-top: 0; }
+.liner-rec-reason {
+  margin: 14px 0 0;
+  font-size: 14px;
+  line-height: 2;
+  letter-spacing: .025em;
+  color: var(--ink);
+  white-space: normal;
+}
+
+/* recommendation view out-transition (used by the rail switcher) */
+.inspect-layer.is-rec-leaving,
+.player-layer.is-rec-leaving {
+  opacity: 0 !important;
+  transition: opacity .3s ease !important;
+  pointer-events: none !important;
+}
+
+/* the empty state sits above the stage, and its Home button is clickable */
+.rec-empty-layer { z-index: 15; }
+.rec-empty-actions { pointer-events: auto; }
+
+/* --------------------------------------------------------------------------
+   v11 flicker mitigation — inspect is the one scene where the cover wash is
+   absent, so the background blur layers keep animating right under the 3D
+   case. Freeze them while the case is on stage; the composition is static
+   around the rotating object and the compositor has fewer moving tiles.
+   The frozen frames match the existing still ambient look; removing the
+   scene returns motion the moment we go back to the shelves.
+   -------------------------------------------------------------------------- */
+.app[data-scene="inspect"] .ambient-blob,
+.app[data-scene="inspect"] .ambient-aurora,
+.app[data-scene="inspect"] .ambient-beams,
+.app[data-scene="inspect"] .ambient-floor,
+.app[data-scene="inspect"] .ambient-fringe,
+.app[data-scene="inspect"] .ambient-rings i {
+  animation-play-state: paused;
+}
+
+/* --------------------------------------------------------------------------
+   v12 flicker mitigation — take the giant blur surfaces out of the inspect /
+   playing compositor instead of merely pausing them.  The v9/v11 work stopped
+   the motion but left several multi-megapixel blurred layers alive; a GPU at
+   its compositing limit can still drop tiles from them (the white bands and
+   missing card rows seen in the 2026-12-17 review video).
+   -------------------------------------------------------------------------- */
+
+/* These blobs are already smooth radial gradients fading to transparent; the
+   90px filter only adds a large offscreen pass (and its retained texture) for
+   practically no visible change. */
+.ambient-blob {
+  filter: none;
+}
+
+/* 150vmax conic disc + 78px blur: by far the biggest texture in the page.
+   In inspect/playing the colour fields are carried by the blobs and (when
+   playing) the cover wash, so drop the disc entirely for those scenes. */
+.app[data-scene="inspect"] .ambient-aurora,
+.app[data-scene="playing"] .ambient-aurora {
+  display: none;
+}
+
+/* The remaining glass pills no longer request a live backdrop copy while the
+   3D case is on stage. Their existing tint is enough for legibility. */
+.app[data-scene="inspect"] .seg,
+.app[data-scene="playing"] .seg,
+.app[data-scene="inspect"] .dock-inner,
+.app[data-scene="playing"] .dock-inner,
+.app[data-scene="inspect"] .account-btn,
+.app[data-scene="playing"] .account-btn,
+.app[data-scene="inspect"] .info-panel,
+.app[data-scene="playing"] .info-panel {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Recommendation chrome should not reintroduce a large blur pass while the
+   rail or notice sits over the playing stage; both already have a near-opaque
+   paper wash behind their text. */
+.rec-rail-panel,
+.rec-rail-tab,
+.rec-notice {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }

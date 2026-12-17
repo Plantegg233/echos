@@ -53,6 +53,7 @@
        still parked on the Play button keeps the dock on screen in the player */
     if (name !== 'inspect') dom.app.classList.remove('is-peek-dock');
     updateDockVisibility();
+    syncRecommendationChrome();
   }
   function updateDockVisibility() {
     const show = scene === 'inspect' && !busy && !searchOpen && !deckPeek && !caseDiscDrag && !loginOpen && !inspect.locked;
@@ -1267,7 +1268,13 @@
   /* ==========================================================================
      PART 3 — INSPECT, THE CD MACHINE, PACKING, DOCK
      ========================================================================== */
-  const AUDIO = dom.audio;
+  let AUDIO = dom.audio;
+  /* Up to five tracks keep their own <audio> element, so going back to a
+     previous track resumes from the already-buffered media instead of asking
+     the resolver (or the network) for it again. */
+  const AUDIO_CACHE_LIMIT = 5;
+  const audioCache = new Map();
+  let audioCacheSeq = 0;
   let pendingSeek = 0;
   /* v4 stage state: deck preview while dragging a disc out of the case, plus
      the case-disc drag session and account state. */
@@ -1282,6 +1289,34 @@
   let qrLibPromise = null;
   let playFlow = 0;
   let promptNudgeTimer = 0;
+
+  /* Owner recommendations. The records are author-published snapshots (not the
+     listener's library); the admin surface is gated by both the UI and server. */
+  const REC_ADMIN_ID = '1339611742';
+  const recState = {
+    loaded: false,
+    items: [],
+    today: '',
+    currentId: '',
+    returnScene: 'shelf',
+    emptyOpen: false,
+    noticeDismissed: false,
+    loading: false,
+    switching: false,
+    adminOpen: false,
+    adminItems: [],
+    formMode: 'add',
+    formId: '',
+    formAlbum: null,
+    searchSeq: 0,
+    railHideTimer: 0,
+    railPinnedUntil: 0,
+    particlesRaf: 0,
+    particlesLast: 0,
+    particles: [],
+    particlesW: 0,
+    particlesH: 0
+  };
 
   function inspectIsMobile() { return window.innerWidth <= 820; }
 
@@ -1367,6 +1402,53 @@
     '</div>';
   }
 
+  /* The playing scene's cover wash used to be a full-resolution image blurred
+     at 32px on the GPU. On a busy compositor that giant filter surface is a
+     prime suspect for dropped tiles (the "flicker" on inspect entry/exit).
+     Bake the blur once into a tiny JPEG instead: upscaling a 96px texture is
+     visually indistinguishable here and costs a fraction of the GPU memory. */
+  const ambientBlurCache = new Map();
+  const AMBIENT_BLUR_CACHE_LIMIT = 24;
+  let ambientBlurSeq = 0;
+  function ambientBlurredUrl(src) {
+    if (!src) return Promise.resolve('');
+    if (ambientBlurCache.has(src)) return Promise.resolve(ambientBlurCache.get(src));
+    return new Promise(function (resolve) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.crossOrigin = 'anonymous';
+      img.onload = function () {
+        try {
+          const size = 96;
+          const canvas = document.createElement('canvas');
+          canvas.width = size; canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) { resolve(''); return; }
+          const sw = img.naturalWidth || img.width;
+          const sh = img.naturalHeight || img.height;
+          const s = Math.max(size / sw, size / sh);
+          const dw = sw * s, dh = sh * s;
+          const dx = (size - dw) / 2, dy = (size - dh) / 2;
+          /* opaque base so the blurred edge never turns into a dark/transparent
+             rim when the JPEG is flattened */
+          ctx.drawImage(img, dx, dy, dw, dh);
+          ctx.filter = 'blur(7px) saturate(1.22)';
+          ctx.drawImage(img, dx, dy, dw, dh);
+          const url = canvas.toDataURL('image/jpeg', 0.86);
+          if (!url || url.length < 800) { resolve(''); return; }
+          ambientBlurCache.set(src, url);
+          if (ambientBlurCache.size > AMBIENT_BLUR_CACHE_LIMIT) {
+            ambientBlurCache.delete(ambientBlurCache.keys().next().value);
+          }
+          resolve(url);
+        } catch (err) {
+          resolve('');
+        }
+      };
+      img.onerror = function () { resolve(''); };
+      img.src = src;
+    });
+  }
   function applyStageAmbient(album, opts) {
     if (!album) return;
     opts = opts || {};
@@ -1376,9 +1458,24 @@
     dom.app.style.setProperty('--ambient-c', p.alt || '#e7d8b9');
     if (opts.cover) {
       const src = album.cover ? coverUrl(album, 700) : '';
+      const seq = ++ambientBlurSeq;
       if (dom.ambientCoverImg) {
-        if (src) dom.ambientCoverImg.src = src;
-        dom.app.classList.toggle('has-cover-ambient', !!src);
+        dom.ambientCoverImg.classList.remove('is-preblurred');
+        if (src) dom.app.classList.add('has-cover-ambient');
+        else dom.app.classList.remove('has-cover-ambient');
+        if (src) {
+          ambientBlurredUrl(src).then(function (url) {
+            if (seq !== ambientBlurSeq) return;
+            if (!dom.ambientCoverImg) return;
+            if (url) {
+              dom.ambientCoverImg.src = url;
+              dom.ambientCoverImg.classList.add('is-preblurred');
+            } else {
+              /* CORS / decode failure: keep the old GPU blur as a fallback. */
+              dom.ambientCoverImg.src = src;
+            }
+          });
+        }
       }
     }
   }
@@ -1813,6 +1910,15 @@
     } catch (err) { done(); }
   }
 
+  /* Keep a hand-rotated case's angle in (-180, 180]. A full 370° spin and a 10°
+     turn show the same face; storing the short equivalent makes the return
+     animation retrace 10° instead of unwinding 370° the wrong way. */
+  function wrapInspectAngle(deg) {
+    let a = ((Number(deg) || 0) + 180) % 360;
+    if (a < 0) a += 360;
+    return a - 180;
+  }
+
   /* The returning inspect rig at the moment it is captured: its rest position /
      scale (including any hand drag) and the orientation it currently shows. */
   function shelfReturnOrigin(caseEl) {
@@ -1848,7 +1954,7 @@
       rx: inspect.discRx || 0,
       ry: inspect.discRy || 0
     } : null;
-    return { cx: cx, cy: cy, scale: scale, rx: inspect.rx, ry: inspect.ry, rz: inspect.rz, lid: lid, lidOpen: lidOpen, tray: tray };
+    return { cx: cx, cy: cy, scale: scale, rx: inspect.rx, ry: wrapInspectAngle(inspect.ry), rz: inspect.rz, lid: lid, lidOpen: lidOpen, tray: tray };
   }
 
   function flyShelfOpen(album, rec, target, finishOpen) {
@@ -2026,7 +2132,7 @@
     if (dom.shelf.classList.contains('is-layout-animating')) return;
     const album = getAlbum(id);
     if (!album) return;
-    const origin = opts.origin === 'wall' ? 'wall' : 'shelf';
+    const origin = opts.origin === 'recommend' ? 'recommend' : (opts.origin === 'wall' ? 'wall' : 'shelf');
     hideHoverCard();
     closeMenus();
     busy = true;
@@ -2048,7 +2154,7 @@
           };
         }
       }
-    } else {
+    } else if (origin === 'shelf') {
       const rec = shelfSlots.find(function (s) { return s.id === String(id); });
       if (rec) {
         shelfRec = rec;
@@ -2382,6 +2488,7 @@
     /* lifting the disc out of the tray is a drag gesture, not a rotation */
     const onDisc = e.target.closest && e.target.closest('.in-tray, .tray-hub, .tray-well, .tray-notch');
     if (onDisc && inspect.open) {
+      dismissRecNotice();
       if (startCaseDiscDrag(e)) return;
     }
     e.preventDefault();
@@ -2413,7 +2520,12 @@
     window.removeEventListener('pointercancel', onInspectDragEnd);
     dom.inspectRig.classList.remove('is-dragging');
     document.body.classList.remove('is-rotating');
-    if (inspectDrag.moved) suppressClickUntil = performance.now() + 260;
+    if (inspectDrag.moved) {
+      suppressClickUntil = performance.now() + 260;
+      /* same face, short angle — see wrapInspectAngle */
+      inspect.ry = wrapInspectAngle(inspect.ry);
+      applyInspectRotation();
+    }
     inspectDrag = null;
   }
   function onInspectClick(e) {
@@ -2439,6 +2551,7 @@
   function onDiscPointerDown(e) {
     if (scene !== 'inspect' || !inspect.discOut || inspect.locked || busy || packing.active) return;
     if (e.button != null && e.button !== 0) return;
+    dismissRecNotice();
     e.preventDefault();
     e.stopPropagation();
     discDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, rx: inspect.discRx, ry: inspect.discRy, moved: false };
@@ -3044,6 +3157,14 @@
     return player.clockBase + (performance.now() - player.clockStart) / 1000;
   }
 
+  function syncPanelReaderLabel(isRecommendation) {
+    const btn = byId('panelDescMore');
+    if (!btn) return;
+    btn.innerHTML = isRecommendation
+      ? '<span>Read the full reason</span><em>完整理由</em><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5L13 17.5"/></svg>'
+      : '<span>Read the full story</span><em>完整介绍</em><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5L13 17.5"/></svg>';
+  }
+
   function renderPanel(album) {
     setVars(dom.infoPanel, paletteVars(album.palette, album.focal));
     dom.panelTitle.textContent = album.name;
@@ -3054,7 +3175,10 @@
     const sw = (album.palette.swatch || []).slice(0, 4);
     dom.panelSwatches.innerHTML = sw.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('');
     dom.panelPalette.textContent = album.palette.name || album.palette.nameEn || '';
-    dom.panelDesc.textContent = album.description || '';
+    const recNote = recommendationForAlbum(album);
+    dom.panelDesc.textContent = recNote ? (recNote.reason || '') : (album.description || '');
+    dom.panelDesc.title = recNote ? '查看完整推荐理由' : '查看完整介绍';
+    syncPanelReaderLabel(!!recNote);
     dom.panelTracks.innerHTML = album.tracks.map(function (t, i) {
       return '<li class="track-item" data-item-index="' + i + '">' +
         '<button class="panel-track" type="button" data-track-index="' + i + '">' +
@@ -3081,6 +3205,7 @@
       renderPanel(album);
       dom.infoPanel.dataset.albumId = album && album.id != null ? String(album.id) : '';
     }
+    syncPanelReaderLabel(!!recommendationForAlbum(album));
     dom.infoPanel.classList.add('is-visible');
   }
 
@@ -3104,7 +3229,7 @@
   }
   function syncReturnPrompt() {
     if (!dom.returnPrompt) return;
-    const show = returnReadyNow();
+    const show = returnReadyNow() && !recState.currentId && !recState.emptyOpen;
     dom.returnPrompt.hidden = !show;
     dom.returnPrompt.inert = !show;
     dom.returnPrompt.setAttribute('aria-hidden', show ? 'false' : 'true');
@@ -3199,27 +3324,41 @@
   function renderDock() {
     if (!dom.dock) return;
     let spec = null;
-    if (scene === 'inspect' && !player.deckActive && inspect.albumId && !searchOpen) {
+    if (scene === 'inspect' && !player.deckActive && !searchOpen && recState.emptyOpen) {
+      spec = {
+        kicker: "AUTHOR'S PICKS",
+        label: '这里空空如也...',
+        actions: [
+          { id: 'back', label: 'Home', icon: 'home', style: 'dock-btn--quiet' }
+        ]
+      };
+      if (busy || inspect.locked || packing.active || lidClosing) spec.disabled = true;
+    } else if (scene === 'inspect' && !player.deckActive && inspect.albumId && !searchOpen) {
       const album = getAlbum(inspect.albumId);
       if (album) {
+        const isRec = inspect.origin === 'recommend';
+        const homeAction = { id: 'back', label: isRec ? 'Home' : 'Back', icon: 'home', style: 'dock-btn--quiet' };
+        const tailAction = isRec
+          ? { id: 'add', label: 'Add to library', icon: 'plus', style: 'dock-btn--quiet' }
+          : { id: 'remove', label: 'Remove', icon: 'trash', style: 'dock-btn--quiet' };
         if (!inspect.open) {
           spec = {
-            kicker: 'INSPECTING · ' + album.catalog,
-            label: 'Drag to turn · open the case to read the liner notes',
+            kicker: (isRec ? "AUTHOR'S PICK · " : 'INSPECTING · ') + album.catalog,
+            label: isRec ? 'Drag to turn · open the case to read why it was picked' : 'Drag to turn · open the case to read the liner notes',
             actions: [
               { id: 'open-lid', label: 'Open case', icon: 'lidOpen', style: 'dock-btn--primary' },
-              { id: 'back', label: 'Back', icon: 'home', style: 'dock-btn--quiet' },
-              { id: 'remove', label: 'Remove', icon: 'trash', style: 'dock-btn--quiet' }
+              homeAction,
+              tailAction
             ]
           };
         } else {
           spec = {
-            kicker: 'INSPECTING · ' + album.catalog,
-            label: 'Drag the disc to the player — or press Play',
+            kicker: (isRec ? "AUTHOR'S PICK · " : 'INSPECTING · ') + album.catalog,
+            label: isRec ? 'Drag the disc to the player — or press Play' : 'Drag the disc to the player — or press Play',
             actions: [
               { id: 'play', label: 'Play', icon: 'play', style: 'dock-btn--primary' },
-              { id: 'back', label: 'Back', icon: 'home', style: 'dock-btn--quiet' },
-              { id: 'remove', label: 'Remove', icon: 'trash', style: 'dock-btn--quiet' }
+              homeAction,
+              tailAction
             ]
           };
         }
@@ -3228,7 +3367,8 @@
     }
     const key = spec ? JSON.stringify({
       scene: scene, albumId: inspect.albumId, open: inspect.open, discOut: inspect.discOut,
-      deck: player.deckActive, busy: packing.busy || busy || inspect.locked, label: spec.label
+      deck: player.deckActive, busy: packing.busy || busy || inspect.locked, label: spec.label,
+      empty: recState.emptyOpen, rec: recState.currentId, origin: inspect.origin
     }) : 'none';
     if (key === dockSpecKey) return;
     dockSpecKey = key;
@@ -3290,9 +3430,70 @@
     try {
       AUDIO.pause();
       AUDIO.loop = false;
-      AUDIO.removeAttribute('src');
-      AUDIO.load();
     } catch (err) { /* ignore */ }
+  }
+
+  /* ---- a five-record playback cache ---------------------------------------
+     Every cached track owns an <audio> node and its already-loaded media.
+     Switching tracks pauses the old node but leaves its data intact (cached
+     nodes are released only when the LRU grows past five). Coming back simply
+     swaps AUDIO to that node, seeks to 0 and plays — no resolver round-trip
+     and no reload. */
+  function audioCacheKey(albumId, trackIndex) {
+    return String(albumId) + '|' + String(trackIndex);
+  }
+  function bindPooledAudio(el) {
+    if (!el || el.dataset.echosBound) return;
+    el.dataset.echosBound = '1';
+    el.addEventListener('ended', onAudioEnded);
+    el.addEventListener('error', onAudioRuntimeError);
+  }
+  function createPooledAudio() {
+    const el = document.createElement('audio');
+    el.preload = 'auto';
+    el.className = 'echos-audio';
+    el.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(el);
+    bindPooledAudio(el);
+    return el;
+  }
+  function touchAudioEntry(entry) {
+    entry.used = ++audioCacheSeq;
+  }
+  function clearAudioEntry(key) {
+    const entry = audioCache.get(key);
+    if (!entry) return;
+    audioCache.delete(key);
+    try {
+      entry.el.pause();
+      entry.el.removeAttribute('src');
+      entry.el.load();
+      if (entry.el.parentNode) entry.el.parentNode.removeChild(entry.el);
+    } catch (err) { /* ignore */ }
+    if (AUDIO === entry.el) AUDIO = dom.audio;
+  }
+  function evictAudioCache(keepKey) {
+    while (audioCache.size > AUDIO_CACHE_LIMIT) {
+      let victimKey = null;
+      let victimUsed = Infinity;
+      audioCache.forEach(function (entry, key) {
+        if (key === keepKey) return;
+        if (entry.used < victimUsed) { victimUsed = entry.used; victimKey = key; }
+      });
+      if (victimKey == null) break;
+      clearAudioEntry(victimKey);
+    }
+  }
+  function acquireAudioEntry(key) {
+    const existing = audioCache.get(key);
+    if (existing) { touchAudioEntry(existing); return existing; }
+    const entry = {
+      el: createPooledAudio(), url: '', source: '', quality: '', trial: false,
+      used: ++audioCacheSeq
+    };
+    audioCache.set(key, entry);
+    evictAudioCache(key);
+    return entry;
   }
 
   function tryAudioUrl(gen, url, loop, defer) {
@@ -3376,6 +3577,60 @@
     });
   }
 
+  /* Play a cached track: AUDIO already has the media; just rewind and play
+     (or load silently for a deferred start after the disc lands). */
+  function tryCachedAudio(gen, entry, defer) {
+    return new Promise(function (resolve) {
+      if (gen !== player.gen) { resolve({ ok: false, stale: true }); return; }
+      const el = entry.el;
+      if (AUDIO !== el) {
+        try { AUDIO.pause(); } catch (err) { /* ignore */ }
+        AUDIO = el;
+      }
+      let settled = false;
+      let timer = 0;
+      const finish = function (result) {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        el.removeEventListener('error', onErr);
+        el.removeEventListener('playing', onPlaying);
+        el.removeEventListener('canplay', onReady);
+        el.removeEventListener('loadedmetadata', onReady);
+        resolve(result);
+      };
+      const onErr = function () { finish({ ok: false, error: el.error || new Error('The cached audio failed') }); };
+      const onPlaying = function () { finish({ ok: true }); };
+      const onReady = function () { if (defer) finish({ ok: true }); };
+      el.addEventListener('error', onErr);
+      if (defer) {
+        el.addEventListener('canplay', onReady);
+        el.addEventListener('loadedmetadata', onReady);
+      } else {
+        el.addEventListener('playing', onPlaying);
+      }
+      try {
+        el.pause();
+        el.loop = false;
+        el.volume = clamp(state.volume, 0, 1);
+        el.muted = !!state.muted;
+        try { el.currentTime = 0; } catch (err) { /* ignore */ }
+        if (defer) {
+          if (el.readyState >= 1) finish({ ok: true });
+        } else {
+          const p = el.play();
+          if (p && typeof p.then === 'function') {
+            p.then(function () { finish({ ok: true }); }).catch(function (err) {
+              if (err && err.name === 'NotAllowedError') finish({ ok: false, notAllowed: true, error: err });
+              else finish({ ok: false, error: err });
+            });
+          }
+        }
+      } catch (err) { finish({ ok: false, error: err }); }
+      timer = window.setTimeout(function () { finish({ ok: false, error: new Error('The cached audio timed out') }); }, 9000);
+    });
+  }
+
   async function prepareCurrentTrack(gen, albumId, trackIndex, skip, defer) {
     const album = getAlbum(albumId);
     if (!album || !album.tracks[trackIndex]) return { ok: false, error: new Error('Track unavailable') };
@@ -3383,8 +3638,58 @@
     let skipped = Array.isArray(skip) ? skip.slice() : [];
     let lastError = null;
 
+    const acceptRealSource = function (resolved) {
+      player.engine = 'real';
+      player.source = resolved.source || '';
+      player.ready = true;
+      player.skipSources = skipped;
+      player.quality = resolved.quality || '';
+      // A resolver may quietly hand back a 30-second preview (e.g. when only meting-injahow is
+      // reachable) even though its metadata says trial:false. Trust the actual media duration
+      // so the progress bar and auto-advance stay honest, and tell the listener why.
+      const expectedDur = track.durationMs ? track.durationMs / 1000 : 0;
+      const actualDur = isFinite(AUDIO.duration) && AUDIO.duration > 0 ? AUDIO.duration : 0;
+      const looksPreview = !resolved.trial && expectedDur > 75 && actualDur > 0 && actualDur < expectedDur * 0.6;
+      if (resolved.trial) {
+        showToast('当前音源只提供 30 秒试听 — 完整版本可能需要网易云会员。', { icon: 'info', duration: 5200 });
+      } else if (looksPreview) {
+        showToast('当前公开音源只提供了试听片段，完整版本可登录网易云音乐或稍后重试。', { icon: 'info', duration: 5200 });
+      }
+      player.duration = (resolved.trial || looksPreview) ? (actualDur || 30) : (expectedDur || actualDur || 180);
+      player.preview = resolved.trial || looksPreview;
+      if (!defer) {
+        player.clockBase = 0;
+        player.clockStart = performance.now();
+        player.isPlaying = true;
+        startTicker();
+      }
+      return { ok: true, engine: 'real' };
+    };
+
     if (track.id) {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      const key = audioCacheKey(albumId, trackIndex);
+
+      /* Cache hit: no resolver call, no src change, no network reload. */
+      if (skipped.length === 0) {
+        const cached = audioCache.get(key);
+        if (cached && cached.url) {
+          touchAudioEntry(cached);
+          const cachedOutcome = await tryCachedAudio(gen, cached, defer);
+          if (gen !== player.gen) return { ok: false, stale: true };
+          if (cachedOutcome.ok) {
+            return acceptRealSource({ source: cached.source, quality: cached.quality, trial: cached.trial });
+          }
+          if (cachedOutcome.notAllowed) return { ok: false, notAllowed: true, error: cachedOutcome.error };
+          lastError = cachedOutcome.error || lastError;
+          if (cached.source) skipped = skipped.concat(cached.source);
+          clearAudioEntry(key);
+        }
+      }
+
+      const entry = acquireAudioEntry(key);
+      /* Four attempts let all three public sources fail over to the logged-in
+         official URL as the last resort (the previous code only allowed two). */
+      for (let attempt = 0; attempt < 4; attempt++) {
         let resolved = null;
         try {
           resolved = await resolveAudioUrl(track.id, skipped);
@@ -3394,39 +3699,26 @@
         }
         if (gen !== player.gen) return { ok: false, stale: true };
         if (!resolved || !resolved.url) { lastError = new Error('No playable source'); break; }
+        if (AUDIO !== entry.el) {
+          try { AUDIO.pause(); } catch (err) { /* ignore */ }
+          AUDIO = entry.el;
+        }
         const outcome = await tryAudioUrl(gen, resolved.url, false, defer);
         if (gen !== player.gen) return { ok: false, stale: true };
         if (outcome.ok) {
-          player.engine = 'real';
-          player.source = resolved.source || '';
-          player.ready = true;
-          player.skipSources = skipped;
-          player.quality = resolved.quality || '';
-          // A resolver may quietly hand back a 30-second preview (e.g. when only meting-injahow is
-          // reachable) even though its metadata says trial:false. Trust the actual media duration
-          // so the progress bar and auto-advance stay honest, and tell the listener why.
-          const expectedDur = track.durationMs ? track.durationMs / 1000 : 0;
-          const actualDur = isFinite(AUDIO.duration) && AUDIO.duration > 0 ? AUDIO.duration : 0;
-          const looksPreview = !resolved.trial && expectedDur > 75 && actualDur > 0 && actualDur < expectedDur * 0.6;
-          if (resolved.trial) {
-            showToast('会员完整曲目需要登录 — 当前为 30 秒试听。可在右上角扫码登录。', { icon: 'info', duration: 5200 });
-          } else if (looksPreview) {
-            showToast('当前公开音源只提供了试听片段，完整版本可登录网易云音乐或稍后重试。', { icon: 'info', duration: 5200 });
-          }
-          player.duration = (resolved.trial || looksPreview) ? (actualDur || 30) : (expectedDur || actualDur || 180);
-          player.preview = resolved.trial || looksPreview;
-          if (!defer) {
-            player.clockBase = 0;
-            player.clockStart = performance.now();
-            player.isPlaying = true;
-            startTicker();
-          }
-          return { ok: true, engine: 'real' };
+          entry.url = resolved.url;
+          entry.source = resolved.source || '';
+          entry.quality = resolved.quality || '';
+          entry.trial = !!resolved.trial;
+          touchAudioEntry(entry);
+          evictAudioCache(key);
+          return acceptRealSource(resolved);
         }
         if (outcome.notAllowed) return { ok: false, notAllowed: true, error: outcome.error };
         lastError = outcome.error || lastError;
         if (resolved.source) skipped = skipped.concat(resolved.source);
       }
+      if (gen === player.gen) clearAudioEntry(key);
     }
 
     player.engine = 'none';
@@ -3904,6 +4196,7 @@
     if (!e.target.closest || !e.target.closest('.deck')) return;
     if (e.target.closest('.deck-disc') && player.discOnDeck) {
       e.preventDefault();
+      dismissRecNotice();
       deckDiscDrag = {
         id: e.pointerId, x: e.clientX, y: e.clientY,
         moved: false, started: false, over: false,
@@ -4241,6 +4534,7 @@
      PUT AWAY ALL — one fluid motion: disc home, lid shut, case back in line
      ========================================================================== */
   async function putAwayAll() {
+    if (recState.currentId) { await closeRecommendationView(); return; }
     if (scene !== 'playing' || !player.deckActive || packing.active || busy) return;
     if (inspect.locked) return;
     if (returnReadyNow()) {
@@ -4356,6 +4650,7 @@
 
   /* FLIP the whole case (and its entire 3D content) back to its shelf slot / wall tile */
   async function returnCaseToLibraryView(targetView) {
+    if (recState.currentId || recState.emptyOpen) return closeRecommendationView();
     if (!inspect.albumId) return;
     if (busy) return;
     const albumId = inspect.albumId;
@@ -4578,6 +4873,7 @@
   }
 
   function leaveInspect() {
+    if (recState.emptyOpen || recState.currentId) { closeRecommendationView(); return; }
     if (scene !== 'inspect' || busy || inspect.locked || packing.active || player.deckActive) return;
     returnCaseToLibraryView(inspect.origin === 'wall' ? 'wall' : 'shelf');
   }
@@ -4663,6 +4959,801 @@
     announce('Restored ' + album.name);
   }
 
+  /* ==========================================================================
+     AUTHOR'S PICKS — owner recommendations
+     ========================================================================== */
+  function isRecommendationAdmin() {
+    return !!(account && account.loggedIn && account.user &&
+      String(account.user.userId == null ? '' : account.user.userId) === REC_ADMIN_ID);
+  }
+
+  function recommendationForAlbum(album) {
+    return album && album.recommendation ? album.recommendation : null;
+  }
+
+  function recAlbumFromRecord(rec) {
+    if (!rec || !rec.album) return null;
+    const album = normalizeAlbum(rec.album, {
+      isSeed: false,
+      id: 'rec-' + String(rec.id),
+      neteaseId: String(rec.album.id != null ? rec.album.id : ''),
+      catalog: rec.catalogCode || 'ECH-XXX',
+      addedAt: Date.parse(rec.createdAt || '') || Date.now()
+    });
+    if (!album) return null;
+    album.recommendation = {
+      id: String(rec.id),
+      reason: String(rec.reason || ''),
+      date: String(rec.date || ''),
+      note: String(rec.note || ''),
+      catalogCode: String(rec.catalogCode || ''),
+      published: rec.published !== false,
+      createdAt: String(rec.createdAt || ''),
+      updatedAt: String(rec.updatedAt || '')
+    };
+    return registerRecommendationAlbum(album);
+  }
+
+  function recItemById(recId) {
+    const key = String(recId);
+    return recState.items.find(function (item) { return String(item.rec.id) === key; }) || null;
+  }
+
+  function recItemByAlbumId(albumId) {
+    const key = String(albumId);
+    return recState.items.find(function (item) { return String(item.album.id) === key; }) || null;
+  }
+
+  async function fetchPublicRecommendations() {
+    const data = await recommendApi('/recommendations', { timeout: 15000 });
+    const list = data && Array.isArray(data.recommendations) ? data.recommendations : [];
+    if (data && data.today) recState.today = String(data.today);
+    recState.items = list.map(function (rec) {
+      const album = recAlbumFromRecord(rec);
+      return album ? { rec: rec, album: album } : null;
+    }).filter(Boolean);
+    recState.loaded = true;
+    return recState.items;
+  }
+
+  async function refreshPublicRecommendations() {
+    try {
+      await fetchPublicRecommendations();
+      syncRecommendationChrome();
+    } catch (err) { /* keep the last known list; admin writes still succeeded */ }
+  }
+
+  async function onRecStarClick() {
+    if (recState.loading || busy || searchOpen || loginOpen) return;
+    if (scene !== 'shelf' && scene !== 'wall') return;
+    recState.loading = true;
+    try {
+      await fetchPublicRecommendations();
+      if (scene !== 'shelf' && scene !== 'wall') return;
+      recState.returnScene = scene === 'wall' ? 'wall' : 'shelf';
+      if (!recState.items.length) openRecommendationEmpty();
+      else openRecommendationById(recState.items[0].rec.id);
+    } catch (err) {
+      showToast(shortError(err), { icon: 'info', duration: 5200 });
+    } finally {
+      recState.loading = false;
+      syncRecommendationChrome();
+    }
+  }
+
+  function openRecommendationById(recId) {
+    if (busy) return false;
+    if (scene !== 'shelf' && scene !== 'wall') return false;
+    if (recState.emptyOpen || recState.currentId) return false;
+    const item = recItemById(recId);
+    if (!item || !item.album) return false;
+    recState.currentId = String(item.rec.id);
+    recState.noticeDismissed = false;
+    recState.railPinnedUntil = 0;
+    openInspect(item.album.id, { origin: 'recommend' });
+    if (inspect.albumId !== item.album.id) { recState.currentId = ''; return false; }
+    syncRecommendationChrome();
+    return true;
+  }
+
+  function openRecommendationEmpty() {
+    if (busy) return;
+    recState.emptyOpen = true;
+    recState.currentId = '';
+    recState.noticeDismissed = false;
+    if (player.deckActive) stopPlaybackCore();
+    inspect.albumId = null;
+    inspect.open = false;
+    inspect.locked = false;
+    inspect.origin = 'recommend';
+    inspect.discOut = false;
+    dom.inspectLayer.hidden = true;
+    dom.playerLayer.hidden = true;
+    hidePanel();
+    dom.recEmptyLayer.hidden = false;
+    setAppScene('inspect');
+    updateEdgePeek();
+  }
+
+  function stopRecParticles() {
+    if (recState.particlesRaf) window.cancelAnimationFrame(recState.particlesRaf);
+    recState.particlesRaf = 0;
+    if (dom.recParticles) {
+      try {
+        const ctx = dom.recParticles.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, dom.recParticles.width, dom.recParticles.height);
+      } catch (err) { /* ignore */ }
+      dom.recParticles.hidden = true;
+    }
+    recState.particles = [];
+  }
+
+  function startRecParticles() {
+    if (!dom.recParticles || reduceMotion.matches) return;
+    stopRecParticles();
+    const canvas = dom.recParticles;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    canvas.width = Math.max(1, Math.floor(W * dpr));
+    canvas.height = Math.max(1, Math.floor(H * dpr));
+    canvas.hidden = false;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) { canvas.hidden = true; return; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const colors = ['#e9b648', '#f4d889', '#e7a45f', '#fff0c2', '#d9c07a'];
+    const now = performance.now();
+    const list = [];
+    for (let i = 0; i < 42; i++) {
+      const angle = Math.PI * 2 * (i / 42) + (Math.random() - 0.5) * 0.22;
+      const speed = 150 + Math.random() * 250;
+      list.push({
+        x: W * 0.5 + (Math.random() - 0.5) * 70,
+        y: H * 0.54 + (Math.random() - 0.5) * 24,
+        vx: Math.cos(angle) * speed * 1.25,
+        vy: Math.sin(angle) * speed * 0.85 - 170 - Math.random() * 110,
+        r: 2.4 + Math.random() * 3.8,
+        rot: Math.random() * Math.PI * 2,
+        vr: (Math.random() - 0.5) * 6,
+        color: colors[i % colors.length],
+        born: now,
+        life: 1.5 + Math.random() * 0.9
+      });
+    }
+    recState.particles = list;
+    recState.particlesLast = now;
+    const drawStar = function (r, color) {
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const rad = i % 2 === 0 ? r : r * 0.45;
+        const a = -Math.PI / 2 + i * Math.PI / 5;
+        const x = Math.cos(a) * rad;
+        const y = Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    };
+    const tick = function (t) {
+      const dt = Math.min(0.034, Math.max(0.001, (t - recState.particlesLast) / 1000 || 0.016));
+      recState.particlesLast = t;
+      ctx.clearRect(0, 0, W, H);
+      let alive = false;
+      for (let i = 0; i < recState.particles.length; i++) {
+        const p = recState.particles[i];
+        const age = (t - p.born) / 1000;
+        if (age > p.life) continue;
+        alive = true;
+        p.vy += 430 * dt;
+        p.vx *= 0.996;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vr * dt;
+        const alpha = Math.max(0, Math.min(1, (p.life - age) / 0.5));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        drawStar(p.r, p.color);
+        ctx.restore();
+      }
+      if (alive) recState.particlesRaf = window.requestAnimationFrame(tick);
+      else {
+        recState.particlesRaf = 0;
+        ctx.clearRect(0, 0, W, H);
+        canvas.hidden = true;
+      }
+    };
+    recState.particlesRaf = window.requestAnimationFrame(tick);
+  }
+
+  function dismissRecNotice() {
+    if (!recState.currentId || recState.noticeDismissed || !dom.recNotice) return;
+    recState.noticeDismissed = true;
+    if (dom.recNotice.hidden) return;
+    dom.recNotice.classList.add('is-leaving');
+    window.setTimeout(function () {
+      if (recState.noticeDismissed) dom.recNotice.hidden = true;
+      dom.recNotice.classList.remove('is-leaving');
+    }, reduceMotion.matches ? 0 : 380);
+  }
+
+  function renderRecRailItems() {
+    if (!dom.recRailList) return;
+    if (!recState.items.length) {
+      dom.recRailList.innerHTML = '<p class="rec-rail-none">还没有往期推荐。</p>';
+      return;
+    }
+    dom.recRailList.innerHTML = recState.items.map(function (item) {
+      const album = item.album;
+      const current = String(item.rec.id) === String(recState.currentId);
+      const img = album.cover ? coverUrl(album, 360) : '';
+      return '<button class="rec-rail-item' + (current ? ' is-current' : '') + '" type="button" data-rec-id="' + esc(item.rec.id) + '" aria-label="' + esc(album.name + ' — ' + album.artist) + '" aria-pressed="' + String(current) + '">' +
+        (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" draggable="false" onerror="this.style.opacity=0">' : '') +
+        '</button>';
+    }).join('');
+  }
+
+  function revealRecRailCurrent() {
+    if (!dom.recRailList) return;
+    const current = dom.recRailList.querySelector('.rec-rail-item.is-current');
+    if (current && current.scrollIntoView) {
+      try { current.scrollIntoView({ block: 'nearest' }); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function syncRecommendationChrome() {
+    if (!dom.recStarBtn) return;
+    const inRec = !!recState.currentId;
+    const empty = recState.emptyOpen;
+    const isAdmin = isRecommendationAdmin();
+    dom.recStarBtn.classList.toggle('is-active', inRec || empty);
+    dom.recStarBtn.setAttribute('aria-pressed', String(inRec || empty));
+    if (dom.recEmptyLayer) dom.recEmptyLayer.hidden = !empty;
+    if (dom.recAdminGear) dom.recAdminGear.hidden = !isAdmin;
+    if (dom.recEmptyAdmin) dom.recEmptyAdmin.hidden = !isAdmin;
+    if (!isAdmin && recState.adminOpen) closeRecAdmin();
+
+    const showRail = !!(inRec && (scene === 'playing' || recState.switching));
+    if (dom.recRail) {
+      if (!showRail) {
+        dom.recRail.classList.remove('is-open');
+        dom.recRail.hidden = true;
+        recState.railPinnedUntil = 0;
+        window.clearTimeout(recState.railHideTimer);
+        recState.railHideTimer = 0;
+      } else {
+        dom.recRail.hidden = false;
+        if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', String(dom.recRail.classList.contains('is-open')));
+      }
+    }
+
+    if (dom.recNotice) {
+      const show = inRec && !recState.noticeDismissed &&
+        (scene === 'inspect' || scene === 'playing') &&
+        recState.items.length > 0 &&
+        String(recState.items[0].rec.id) === String(recState.currentId);
+      if (show) {
+        dom.recNotice.hidden = false;
+        dom.recNotice.classList.remove('is-leaving');
+      } else if (!dom.recNotice.classList.contains('is-leaving')) {
+        dom.recNotice.hidden = true;
+      }
+    }
+
+    if (showRail) renderRecRailItems();
+    const sceneKey = inRec ? (String(recState.currentId) + '|' + scene) : '';
+    if (showRail && sceneKey !== recState.railSceneKey) {
+      recState.railSceneKey = sceneKey;
+      window.setTimeout(function () { if (recState.currentId) revealRecRailCurrent(); }, 80);
+    }
+    if (inRec && (scene === 'inspect' || scene === 'playing') && sceneKey !== recState.particlesKey) {
+      recState.particlesKey = sceneKey;
+      window.setTimeout(function () {
+        if (recState.currentId && (scene === 'inspect' || scene === 'playing')) startRecParticles();
+      }, 420);
+    }
+    if (!inRec) {
+      recState.railSceneKey = '';
+      recState.particlesKey = '';
+    }
+  }
+
+  function setRecRailOpen(open, pinMs) {
+    if (!dom.recRail) return;
+    window.clearTimeout(recState.railHideTimer);
+    recState.railHideTimer = 0;
+    if (open) {
+      dom.recRail.classList.add('is-open');
+      if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'true');
+      if (pinMs) {
+        recState.railPinnedUntil = performance.now() + pinMs;
+        recState.railHideTimer = window.setTimeout(function () {
+          recState.railHideTimer = 0;
+          recState.railPinnedUntil = 0;
+          if (scene === 'playing' && recState.currentId && dom.recRail && !dom.recRail.matches(':hover')) {
+            dom.recRail.classList.remove('is-open');
+            if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'false');
+          }
+        }, pinMs);
+      }
+    } else {
+      dom.recRail.classList.remove('is-open');
+      recState.railPinnedUntil = 0;
+      if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  async function switchRecommendation(recId) {
+    if (recState.switching || busy || packing.active || scene !== 'playing' || !player.deckActive) return;
+    if (String(recState.currentId) === String(recId)) return;
+    const item = recItemById(recId);
+    if (!item || !item.album) return;
+    recState.switching = true;
+    busy = true;
+    setRecRailOpen(true, 6000);
+    try {
+      if (player.isPlaying || player.state === 'loading') {
+        player.gen++;
+        stopTicker();
+        stopAudioHard();
+        player.isPlaying = false;
+      }
+      const els = getInspectEls();
+      if (els && els.caseEl) els.caseEl.classList.remove('is-open');
+      inspect.open = false;
+      dom.inspectLayer.classList.add('is-rec-leaving');
+      dom.playerLayer.classList.add('is-rec-leaving');
+      dom.infoPanel.classList.remove('is-visible');
+      await wait(reduceMotion.matches ? 20 : 420);
+
+      stopPlaybackCore();
+      dom.inspectLayer.classList.remove('is-rec-leaving', 'is-dismissing', 'is-instant', 'is-disc-dragging', 'is-wall-return', 'is-returning');
+      dom.playerLayer.classList.remove('is-rec-leaving');
+      dom.deck.classList.remove('is-leaving');
+      dom.inspectLayer.hidden = true;
+      dom.inspectLayer.style.visibility = '';
+      dom.inspectRig.classList.remove('is-arriving', 'is-dragging', 'is-drop-target');
+      dom.inspectRigInner.innerHTML = '';
+      dom.inspectRig.style.removeProperty('--rig-x');
+      dom.inspectRig.style.removeProperty('--rig-y');
+      dom.inspectRig.style.removeProperty('--rig-scale');
+      dom.inspectRig.style.removeProperty('--case-dx');
+      dom.inspectRig.style.removeProperty('--disc-x');
+      dom.inspectRig.style.removeProperty('--disc-y');
+      dom.discOut.classList.remove('is-visible');
+      dom.discOut.hidden = true;
+      dom.discOut.style.transform = '';
+      dom.discFloat.classList.remove('is-dragging');
+      dom.discFloat.innerHTML = '';
+      dom.discFloat.style.transform = '';
+      clearStageAmbient();
+      window.clearTimeout(lidTimer);
+      lidClosing = false;
+      packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
+      inspect.albumId = null; inspect.open = false; inspect.discOut = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
+      inspect.rx = -4; inspect.ry = -14; inspect.rz = 0; inspect.discRx = 0; inspect.discRy = 0;
+      busy = false;
+      playFlow++;
+
+      recState.currentId = String(item.rec.id);
+      recState.noticeDismissed = false;
+      /* openInspect normally only starts from a library scene. Point the scene
+         variable at the remembered library view for the one synchronous call;
+         openInspect immediately sets the DOM back to 'inspect' and the rail
+         remains pinned open while the new case is prepared. */
+      scene = recState.returnScene === 'wall' ? 'wall' : 'shelf';
+      openInspect(item.album.id, { origin: 'recommend' });
+      let tries = 0;
+      while (busy && tries < 120) { await wait(30); tries++; }
+      if (scene === 'inspect' && inspect.albumId === item.album.id && !busy) {
+        await playFromInspect();
+      }
+    } catch (err) {
+      showToast(shortError(err), { icon: 'info', duration: 4800 });
+    } finally {
+      recState.switching = false;
+      syncRecommendationChrome();
+    }
+  }
+
+  async function closeRecommendationView() {
+    if (busy || packing.active || recState.switching) return;
+    if (!recState.currentId && !recState.emptyOpen) return;
+    const view = recState.returnScene === 'wall' ? 'wall' : 'shelf';
+    if (player.deckActive) {
+      dom.deck.classList.add('is-leaving');
+      stopPlaybackCore();
+    }
+    dom.inspectLayer.hidden = true;
+    dom.inspectLayer.classList.remove('is-dismissing', 'is-instant', 'is-disc-dragging', 'is-wall-return', 'is-returning', 'is-rec-leaving');
+    dom.inspectLayer.style.visibility = '';
+    dom.inspectRig.classList.remove('is-arriving', 'is-dragging', 'is-drop-target');
+    dom.inspectRigInner.innerHTML = '';
+    dom.inspectRig.style.removeProperty('--rig-x');
+    dom.inspectRig.style.removeProperty('--rig-y');
+    dom.inspectRig.style.removeProperty('--rig-scale');
+    dom.inspectRig.style.removeProperty('--case-dx');
+    dom.inspectRig.style.removeProperty('--disc-x');
+    dom.inspectRig.style.removeProperty('--disc-y');
+    dom.discOut.classList.remove('is-visible');
+    dom.discOut.hidden = true;
+    dom.discOut.style.transform = '';
+    dom.discFloat.classList.remove('is-dragging');
+    dom.discFloat.innerHTML = '';
+    dom.discFloat.style.transform = '';
+    clearStageAmbient();
+    window.clearTimeout(lidTimer);
+    lidClosing = false;
+    window.clearTimeout(recState.railHideTimer);
+    recState.railHideTimer = 0;
+    recState.railPinnedUntil = 0;
+    packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
+    inspect.albumId = null; inspect.open = false; inspect.discOut = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
+    inspect.rx = -4; inspect.ry = -14; inspect.rz = 0; inspect.discRx = 0; inspect.discRy = 0;
+    busy = false;
+    playFlow++;
+    dom.deck.classList.remove('is-leaving');
+    recState.currentId = '';
+    recState.emptyOpen = false;
+    recState.noticeDismissed = false;
+    recState.switching = false;
+    recState.railSceneKey = '';
+    recState.particlesKey = '';
+    stopRecParticles();
+    dom.recEmptyLayer.hidden = true;
+    dom.recRail.hidden = true;
+    dom.recRail.classList.remove('is-open');
+    dom.recNotice.hidden = true;
+    dom.recNotice.classList.remove('is-leaving');
+    closeRecAdmin();
+    state.view = view;
+    dom.app.dataset.view = view;
+    dom.shelfScene.hidden = view !== 'shelf';
+    dom.wallScene.hidden = view !== 'wall';
+    closeMenus();
+    hideHoverCard();
+    entranceDone = true;
+    setAppScene(view);
+    syncTopbarControls();
+    rebuildShelf(false);
+    if (view === 'wall') renderWall();
+    updateEmptyStates();
+    shelfSlots.forEach(function (s) { s.el.classList.add('is-ready'); });
+    if (view === 'shelf') {
+      layoutShelf();
+      applyParallaxToAll();
+    }
+    updateEdgePeek();
+    document.title = DEFAULT_TITLE;
+    syncRecommendationChrome();
+    announce('已回到唱片架');
+  }
+
+  async function addRecommendationToLibrary(albumId) {
+    if (addBusy) return;
+    const album = getAlbum(albumId);
+    if (!album) return;
+    if (isResultInLibrary({ id: album.neteaseId })) {
+      showToast('《' + album.name + '》已经在唱片架上了', { icon: 'info' });
+      return;
+    }
+    addBusy = true;
+    try {
+      const data = await apiGet('/api/netease/album/' + encodeURIComponent(album.neteaseId), { timeout: 15000 });
+      const detail = data && data.album ? data.album : null;
+      if (!detail) throw new Error('The album details could not be read.');
+      const merged = Object.assign({}, album, detail);
+      let palette = album.palette || null;
+      if (merged.cover && PAL && typeof PAL.extractFromUrl === 'function') {
+        try { palette = await PAL.extractFromUrl(proxiedCover(merged.cover, 600), 5500); } catch (err) { palette = null; }
+      }
+      if (palette) merged.palette = palette;
+      const existing = customAlbums.find(function (a) { return a.id === 'ne' + String(album.neteaseId) || a.neteaseId === String(album.neteaseId); });
+      if (existing) {
+        showToast('《' + existing.name + '》已经在唱片架上了', { icon: 'info' });
+        return;
+      }
+      const added = normalizeAlbum(merged, {
+        isSeed: false, id: 'ne' + String(album.neteaseId), neteaseId: String(album.neteaseId),
+        catalog: nextCatalogCode(), addedAt: Date.now()
+      });
+      if (!added || !added.tracks.length) throw new Error('The album could not be added.');
+      if (album.recommendation) added.recommendation = album.recommendation;
+      customAlbums.push(added);
+      refreshLibraryAfterChange();
+      showToast('《' + added.name + '》已加入唱片架', {
+        icon: 'check', actionLabel: 'View', duration: 7000,
+        onAction: function () {
+          if (recState.currentId || recState.emptyOpen) closeRecommendationView().then(function () { viewAlbumFromToast(added.id); });
+        }
+      });
+      announce('Added ' + added.name + ' by ' + added.artist);
+      updateDockVisibility();
+    } catch (err) {
+      showToast(shortError(err), { icon: 'info', duration: 4800 });
+    } finally {
+      addBusy = false;
+    }
+  }
+
+  /* ---------- admin: recommendation list + edit form ---------- */
+  function recAdminError(message) {
+    if (!dom.recFormError) return;
+    dom.recFormError.textContent = message || '';
+    dom.recFormError.hidden = !message;
+  }
+
+  function recCoverOfAlbum(album, size) {
+    const cover = album && album.cover ? String(album.cover) : '';
+    if (!cover) return '';
+    return proxiedCover(cover, size || 300);
+  }
+
+  function recFormAlbumPayload(album) {
+    return {
+      id: String(album.id != null ? album.id : ''),
+      name: String(album.name || ''),
+      artist: String(album.artist || ''),
+      cover: String(album.cover || ''),
+      year: Number(album.year || album.releaseYear) || null,
+      releaseDate: String(album.releaseDate || ''),
+      company: String(album.company || ''),
+      description: String(album.description || ''),
+      tracks: (album.tracks || []).map(function (t, i) {
+        t = t || {};
+        return {
+          id: String(t.id != null ? t.id : ''),
+          no: Number(t.no) > 0 ? Number(t.no) : i + 1,
+          name: String(t.name || t.title || '未知曲目'),
+          artist: String(t.artist || ''),
+          durationMs: Math.max(0, Number(t.durationMs) || 0)
+        };
+      })
+    };
+  }
+
+  function renderRecAdminGrid() {
+    if (!dom.recAdminGrid) return;
+    const items = recState.adminItems || [];
+    let html = '<button class="rec-admin-add" type="button" data-rec-add aria-label="添加推荐" title="添加推荐">+</button>';
+    items.forEach(function (rec) {
+      const album = rec.album || {};
+      const img = recCoverOfAlbum(album, 360);
+      const future = !rec.published;
+      html += '<div class="rec-admin-tile' + (future ? ' is-future' : '') + '" data-rec-id="' + esc(rec.id) + '">' +
+        (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" draggable="false" onerror="this.style.opacity=0">' : '') +
+        '<div class="rec-admin-hover">' +
+          '<button class="rec-admin-action" type="button" data-rec-edit="' + esc(rec.id) + '" aria-label="修改推荐" title="修改">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5h4l10-10-4-4-10 10v4Z"/><path d="m13 7 4 4"/></svg>' +
+          '</button>' +
+          '<button class="rec-admin-action rec-admin-action--del" type="button" data-rec-del="' + esc(rec.id) + '" aria-label="删除推荐" title="删除">' + ICON.trash + '</button>' +
+        '</div>' +
+        '<span class="rec-admin-date">' + esc(rec.date || '') + '</span>' +
+      '</div>';
+    });
+    if (!items.length) html += '<p class="rec-admin-empty">还没有推荐。点左上角的加号添加第一张。</p>';
+    dom.recAdminGrid.innerHTML = html;
+  }
+
+  async function loadAdminRecommendations() {
+    if (!dom.recAdminGrid) return;
+    dom.recAdminGrid.innerHTML = '<p class="rec-admin-empty">正在读取推荐…</p>';
+    try {
+      const data = await recommendApi('/recommendations/admin', { auth: true, timeout: 15000 });
+      if (!recState.adminOpen) return;
+      recState.adminItems = data && Array.isArray(data.recommendations) ? data.recommendations : [];
+      if (data && data.today) recState.today = String(data.today);
+      renderRecAdminGrid();
+    } catch (err) {
+      if (dom.recAdminGrid) dom.recAdminGrid.innerHTML = '<p class="rec-admin-empty">' + esc(shortError(err)) + '</p>';
+    }
+  }
+
+  function openRecAdmin() {
+    if (!isRecommendationAdmin() || recState.adminOpen) return;
+    recState.adminOpen = true;
+    dom.recAdminLayer.hidden = false;
+    dom.recAdminList.hidden = false;
+    dom.recForm.hidden = true;
+    renderRecAdminGrid();
+    loadAdminRecommendations();
+    window.setTimeout(function () {
+      if (dom.recAdminLayer && !dom.recAdminLayer.hidden) {
+        const closeBtn = dom.recAdminLayer.querySelector('.rec-admin-close');
+        if (closeBtn) try { closeBtn.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+      }
+    }, 40);
+  }
+
+  function closeRecAdmin() {
+    if (!recState.adminOpen) { if (dom.recAdminLayer) dom.recAdminLayer.hidden = true; return; }
+    recState.adminOpen = false;
+    if (dom.recAdminLayer) dom.recAdminLayer.hidden = true;
+    if (dom.recForm) dom.recForm.hidden = true;
+    if (dom.recAdminList) dom.recAdminList.hidden = false;
+    recAdminError('');
+  }
+
+  function trapRecAdminFocus(e) {
+    if (!dom.recAdminLayer) return;
+    const focusables = Array.prototype.slice.call(
+      dom.recAdminLayer.querySelectorAll('button:not([hidden]):not(:disabled), input:not([hidden]), textarea:not([hidden]), [tabindex]:not([tabindex="-1"])')
+    ).filter(function (el) { return el.offsetParent !== null; });
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+
+  function renderRecFormPicked(album) {
+    if (!dom.recFormPicked) return;
+    if (!album) {
+      dom.recFormPicked.hidden = true;
+      dom.recFormPicked.innerHTML = '';
+      return;
+    }
+    const img = recCoverOfAlbum(album, 180);
+    const meta = [album.artist || '', album.year || album.releaseYear || ''].filter(Boolean).join(' · ');
+    dom.recFormPicked.hidden = false;
+    dom.recFormPicked.innerHTML = (img ? '<img src="' + esc(img) + '" alt="" draggable="false">' : '') +
+      '<div class="rec-form-picked-copy"><strong>' + esc(album.name || '未命名专辑') + '</strong><span>' + esc(meta) + '</span></div>' +
+      '<button class="rec-form-picked-clear" type="button" data-rec-form-clear aria-label="清除所选专辑">×</button>';
+  }
+
+  function renderRecFormResults(albums) {
+    if (!dom.recFormResults) return;
+    if (!albums.length) {
+      dom.recFormResults.hidden = false;
+      dom.recFormResults.innerHTML = '<div class="rec-form-result-empty">没有找到专辑，换个关键词试试。</div>';
+      return;
+    }
+    dom.recFormResults.hidden = false;
+    dom.recFormResults.innerHTML = albums.map(function (a) {
+      const img = recCoverOfAlbum(a, 120);
+      return '<button class="rec-form-result" type="button" data-rec-album="' + esc(a.id) + '">' +
+        (img ? '<img src="' + esc(img) + '" alt="" draggable="false">' : '') +
+        '<span><strong>' + esc(a.name || '未知专辑') + '</strong><em>' + esc(a.artist || '') + (a.year ? ' · ' + esc(a.year) : '') + '</em></span>' +
+      '</button>';
+    }).join('');
+  }
+
+  function openRecForm(mode, recId) {
+    if (!isRecommendationAdmin()) return;
+    recState.formMode = mode === 'edit' ? 'edit' : 'add';
+    recState.formId = recState.formMode === 'edit' ? String(recId) : '';
+    recState.formAlbum = null;
+    recState.formResults = [];
+    recState.searchSeq++;
+    if (dom.recForm) dom.recForm.reset();
+    recAdminError('');
+    if (dom.recFormResults) { dom.recFormResults.hidden = true; dom.recFormResults.innerHTML = ''; }
+    renderRecFormPicked(null);
+    if (dom.recFormTitle) dom.recFormTitle.textContent = recState.formMode === 'edit' ? '修改推荐' : '添加推荐';
+    if (dom.recFormSubmit) dom.recFormSubmit.textContent = recState.formMode === 'edit' ? '保存修改' : '确定添加推荐';
+    if (dom.recFormDate) dom.recFormDate.value = recState.today || new Date().toISOString().slice(0, 10);
+    if (dom.recAdminList) dom.recAdminList.hidden = true;
+    if (dom.recForm) dom.recForm.hidden = false;
+    if (recState.formMode === 'edit') {
+      const rec = (recState.adminItems || []).find(function (r) { return String(r.id) === recState.formId; });
+      if (rec) {
+        recState.formAlbum = rec.album || null;
+        if (dom.recFormReason) dom.recFormReason.value = rec.reason || '';
+        if (dom.recFormDate) dom.recFormDate.value = rec.date || '';
+        if (dom.recFormCatalog) dom.recFormCatalog.value = rec.catalogCode || '';
+        if (dom.recFormNote) dom.recFormNote.value = rec.note || '';
+        renderRecFormPicked(rec.album);
+      }
+    }
+    if (dom.recFormSearch) window.setTimeout(function () { if (dom.recFormSearch) dom.recFormSearch.focus({ preventScroll: true }); }, 60);
+  }
+
+  async function loadRecFormAlbum(albumId) {
+    const seq = ++recState.searchSeq;
+    recState.formAlbum = null;
+    if (dom.recFormResults) dom.recFormResults.hidden = true;
+    if (dom.recFormPicked) {
+      dom.recFormPicked.hidden = false;
+      dom.recFormPicked.innerHTML = '<div class="rec-form-picked-copy"><strong>正在读取专辑…</strong></div>';
+    }
+    try {
+      const data = await apiGet('/api/netease/album/' + encodeURIComponent(albumId), { timeout: 15000 });
+      if (seq !== recState.searchSeq) return;
+      const album = data && data.album ? data.album : null;
+      if (!album) throw new Error('这张专辑的信息读取失败。');
+      recState.formAlbum = album;
+      renderRecFormPicked(album);
+      recAdminError('');
+    } catch (err) {
+      if (seq !== recState.searchSeq) return;
+      recState.formAlbum = null;
+      renderRecFormPicked(null);
+      recAdminError(shortError(err));
+    }
+  }
+
+  async function searchRecForm() {
+    if (!dom.recFormSearch) return;
+    const q = dom.recFormSearch.value.trim();
+    if (!q) { if (dom.recFormResults) { dom.recFormResults.hidden = false; dom.recFormResults.innerHTML = '<div class="rec-form-result-empty">请输入专辑名称。</div>'; } return; }
+    const seq = ++recState.searchSeq;
+    if (dom.recFormResults) {
+      dom.recFormResults.hidden = false;
+      dom.recFormResults.innerHTML = '<div class="rec-form-result-empty">正在查找…</div>';
+    }
+    if (dom.recFormSearchBtn) dom.recFormSearchBtn.disabled = true;
+    try {
+      const data = await apiGet('/api/netease/search?q=' + encodeURIComponent(q) + '&limit=8', { timeout: 15000 });
+      if (seq !== recState.searchSeq) return;
+      const albums = data && Array.isArray(data.albums) ? data.albums : [];
+      recState.formResults = albums;
+      renderRecFormResults(albums);
+    } catch (err) {
+      if (seq !== recState.searchSeq) return;
+      if (dom.recFormResults) {
+        dom.recFormResults.hidden = false;
+        dom.recFormResults.innerHTML = '<div class="rec-form-result-empty">' + esc(shortError(err)) + '</div>';
+      }
+    } finally {
+      if (seq === recState.searchSeq && dom.recFormSearchBtn) dom.recFormSearchBtn.disabled = false;
+    }
+  }
+
+  async function saveRecForm() {
+    if (recState.formBusy || !isRecommendationAdmin()) return;
+    const album = recState.formAlbum;
+    const reason = dom.recFormReason ? dom.recFormReason.value.trim() : '';
+    const date = dom.recFormDate ? dom.recFormDate.value : '';
+    const note = dom.recFormNote ? dom.recFormNote.value.trim() : '';
+    const catalogCode = dom.recFormCatalog ? dom.recFormCatalog.value.trim() : '';
+    if (!album || !Array.isArray(album.tracks) || !album.tracks.length) { recAdminError('请选择一张有效的专辑。'); return; }
+    if (!reason) { recAdminError('请填写推荐理由。'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { recAdminError('请选择推荐日期。'); return; }
+    if (catalogCode && catalogCode.length > 60) { recAdminError('自定义编号太长了。'); return; }
+    recState.formBusy = true;
+    recAdminError('');
+    if (dom.recFormSubmit) { dom.recFormSubmit.disabled = true; dom.recFormSubmit.textContent = '正在保存…'; }
+    try {
+      const body = { album: recFormAlbumPayload(album), reason: reason, date: date, note: note, catalogCode: catalogCode };
+      if (recState.formMode === 'edit') {
+        await recommendApi('/recommendations/' + encodeURIComponent(recState.formId), { method: 'PUT', auth: true, body: body, timeout: 20000 });
+      } else {
+        await recommendApi('/recommendations', { method: 'POST', auth: true, body: body, timeout: 20000 });
+      }
+      recState.adminOpen = true;
+      await loadAdminRecommendations();
+      if (dom.recForm) dom.recForm.hidden = true;
+      if (dom.recAdminList) dom.recAdminList.hidden = false;
+      await refreshPublicRecommendations();
+      showToast(recState.formMode === 'edit' ? '推荐已更新' : '推荐已添加', { icon: 'check' });
+    } catch (err) {
+      recAdminError(shortError(err));
+    } finally {
+      recState.formBusy = false;
+      if (dom.recFormSubmit) {
+        dom.recFormSubmit.disabled = false;
+        dom.recFormSubmit.textContent = recState.formMode === 'edit' ? '保存修改' : '确定添加推荐';
+      }
+    }
+  }
+
+  async function deleteRecommendation(recId) {
+    if (!isRecommendationAdmin() || recState.formBusy) return;
+    if (!window.confirm('确定删除这条推荐吗？')) return;
+    try {
+      await recommendApi('/recommendations/' + encodeURIComponent(recId), { method: 'DELETE', auth: true, timeout: 15000 });
+      showToast('推荐已删除', { icon: 'check' });
+      await loadAdminRecommendations();
+      await refreshPublicRecommendations();
+    } catch (err) {
+      showToast(shortError(err), { icon: 'info', duration: 4800 });
+    }
+  }
+
+  window.Echos.recommendationFor = recommendationForAlbum;
+
   /* ---------- dock + panel + deck wiring helpers (bound in Part 4) ---------- */
   function onDockClick(e) {
     const btn = e.target.closest ? e.target.closest('[data-dock-action]') : null;
@@ -4672,6 +5763,7 @@
     else if (act === 'play') playFromInspect();
     else if (act === 'back') leaveInspect();
     else if (act === 'remove') removeInspectedAlbum();
+    else if (act === 'add') addRecommendationToLibrary(inspect.albumId);
   }
   function onPanelTrackClick(e) {
     const btn = e.target.closest ? e.target.closest('[data-track-index]') : null;
@@ -5174,6 +6266,7 @@
     }
     if (dom.accountLabel) dom.accountLabel.textContent = user ? (user.nickname || 'Account') : 'Sign in';
     syncAccountAvatar(user);
+    syncRecommendationChrome();
   }
 
   function renderLoginAccount() {
@@ -5371,6 +6464,7 @@
   function onBrandClick(e) {
     if (e) e.preventDefault();
     if (busy) return;
+    if (recState.currentId || recState.emptyOpen) { closeRecommendationView(); return; }
     if (scene === 'inspect') {
       if (!inspect.locked && !packing.active) leaveInspect();
       return;
@@ -5428,6 +6522,20 @@
     if (searchOpen) {
       if (key === 'Escape') { e.preventDefault(); closeSearch(); }
       else if (key === 'Tab') trapSearchFocus(e);
+      return;
+    }
+    if (recState.adminOpen) {
+      if (key === 'Escape') { e.preventDefault(); closeRecAdmin(); }
+      else if (key === 'Tab') trapRecAdminFocus(e);
+      return;
+    }
+    if (recState.emptyOpen) {
+      if (key === 'Escape') { e.preventDefault(); closeRecommendationView(); }
+      return;
+    }
+    if (key === 'Escape' && recState.currentId && !busy) {
+      e.preventDefault();
+      closeRecommendationView();
       return;
     }
     if (key === 'Escape') {
@@ -5531,6 +6639,85 @@
     on(dom.themeBtn, 'click', toggleTheme);
     on(dom.searchBtn, 'click', function () { openSearch(); });
     on(dom.accountBtn, 'click', function () { if (loginOpen) closeLogin(); else openLogin(); });
+
+    /* author recommendations: star, empty state, rail, admin */
+    on(dom.recStarBtn, 'click', onRecStarClick);
+    on(dom.recEmptyHome, 'click', function () { closeRecommendationView(); });
+    on(dom.recEmptyAdmin, 'click', function () { openRecAdmin(); });
+    on(dom.recRailTab, 'click', function () {
+      if (!recState.currentId || scene !== 'playing') return;
+      if (dom.recRail.classList.contains('is-open')) setRecRailOpen(false, 0);
+      else setRecRailOpen(true, 6000);
+    });
+    on(dom.recRail, 'pointerenter', function () {
+      if (!recState.currentId || scene !== 'playing') return;
+      window.clearTimeout(recState.railHideTimer);
+      recState.railHideTimer = 0;
+      dom.recRail.classList.add('is-open');
+      if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'true');
+    });
+    on(dom.recRail, 'pointerleave', function () {
+      if (!recState.currentId || scene !== 'playing') return;
+      if (recState.railPinnedUntil > performance.now()) return;
+      window.clearTimeout(recState.railHideTimer);
+      recState.railHideTimer = window.setTimeout(function () {
+        recState.railHideTimer = 0;
+        if (recState.railPinnedUntil <= performance.now() && scene === 'playing' && recState.currentId && dom.recRail && !dom.recRail.matches(':hover')) {
+          dom.recRail.classList.remove('is-open');
+          if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'false');
+        }
+      }, 480);
+    });
+    on(dom.recRailList, 'click', function (e) {
+      const item = e.target.closest ? e.target.closest('.rec-rail-item[data-rec-id]') : null;
+      if (!item || !recState.currentId || scene !== 'playing') return;
+      setRecRailOpen(true, 3000);
+      switchRecommendation(item.dataset.recId);
+    });
+    on(dom.recAdminGear, 'click', function (e) { e.stopPropagation(); openRecAdmin(); });
+    if (dom.recAdminLayer) {
+      on(dom.recAdminLayer, 'click', function (e) {
+        if (e.target.closest && e.target.closest('[data-close-rec-admin]')) closeRecAdmin();
+      });
+    }
+    on(dom.recAdminGrid, 'click', function (e) {
+      if (!e.target.closest) return;
+      const add = e.target.closest('[data-rec-add]');
+      if (add) { openRecForm('add'); return; }
+      const edit = e.target.closest('[data-rec-edit]');
+      if (edit) { openRecForm('edit', edit.dataset.recEdit); return; }
+      const del = e.target.closest('[data-rec-del]');
+      if (del) { deleteRecommendation(del.dataset.recDel); }
+    });
+    on(dom.recForm, 'submit', function (e) { e.preventDefault(); saveRecForm(); });
+    on(dom.recFormSearchBtn, 'click', function () { searchRecForm(); });
+    on(dom.recFormSearch, 'keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); searchRecForm(); }
+    });
+    on(dom.recFormResults, 'click', function (e) {
+      const btn = e.target.closest ? e.target.closest('[data-rec-album]') : null;
+      if (btn) loadRecFormAlbum(btn.dataset.recAlbum);
+    });
+    on(dom.recFormPicked, 'click', function (e) {
+      if (e.target.closest && e.target.closest('[data-rec-form-clear]')) {
+        recState.formAlbum = null;
+        renderRecFormPicked(null);
+        if (dom.recFormResults) dom.recFormResults.hidden = true;
+        recAdminError('');
+      }
+    });
+    on(dom.recFormBack, 'click', function () {
+      if (recState.formBusy) return;
+      if (dom.recForm) dom.recForm.hidden = true;
+      if (dom.recAdminList) dom.recAdminList.hidden = false;
+      recAdminError('');
+    });
+    on(dom.recFormCancel, 'click', function () {
+      if (recState.formBusy) return;
+      if (dom.recForm) dom.recForm.hidden = true;
+      if (dom.recAdminList) dom.recAdminList.hidden = false;
+      recAdminError('');
+    });
 
     /* library empty states */
     on(dom.emptySearchBtn, 'click', function () { openSearch(); });

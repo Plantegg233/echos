@@ -299,6 +299,32 @@
     var metaEl = byId('linerMeta');
     if (metaEl) metaEl.innerHTML = chips.map(function (c) { return '<span class="liner-chip">' + c + '</span>'; }).join('');
 
+    /* Author's reason sits directly above the album story. */
+    var rec = album.recommendation || null;
+    if (!rec && window.Echos && typeof window.Echos.recommendationFor === 'function') {
+      try { rec = window.Echos.recommendationFor(album); } catch (err) { rec = null; }
+    }
+    var storyEl = linerLayer ? linerLayer.querySelector('.liner-story') : null;
+    var recBox = byId('linerRec');
+    if (rec && rec.reason) {
+      if (!recBox && storyEl) {
+        recBox = doc.createElement('section');
+        recBox.id = 'linerRec';
+        recBox.className = 'liner-rec';
+        storyEl.insertBefore(recBox, storyEl.firstChild);
+      }
+      if (recBox) {
+        var dateText = rec.date ? String(rec.date).slice(2).replace(/-/g, '.') : '';
+        recBox.hidden = false;
+        recBox.innerHTML = '<p class="liner-rec-stamp">茄 在 ' + escHtml(dateText) + ' 推荐了这张专辑！</p>' +
+          '<p class="liner-label">Why this record<em>推荐理由</em></p>' +
+          '<p class="liner-rec-reason">' + escHtml(String(rec.reason)).replace(/\n/g, '<br>') + '</p>';
+      }
+    } else if (recBox) {
+      recBox.hidden = true;
+      recBox.innerHTML = '';
+    }
+
     var raw = album.description == null ? '' : String(album.description);
     var text = raw.replace(/\r\n?/g, '\n').trim();
     var body = byId('linerBody');
@@ -388,14 +414,10 @@
 
   function albumForPanel() {
     var list = catalogList();
-    var catEl = byId('panelCatalog');
-    var cat = catEl ? String(catEl.textContent || '').trim().toLowerCase() : '';
     var i;
-    if (cat) {
-      for (i = 0; i < list.length; i++) {
-        if (list[i] && String(list[i].catalog || '').toLowerCase() === cat) return list[i];
-      }
-    }
+    /* Resolve the album that is actually on stage first: recommendations keep
+       their own lookup and may reuse an ECH code, so a catalog-only lookup
+       would open the wrong liner notes. */
     var id = '';
     try {
       id = (window.Echos && window.Echos.player && window.Echos.player.albumId) || inspectAlbumId() || '';
@@ -404,6 +426,13 @@
       var hit = null;
       try { hit = window.getAlbum(id); } catch (err) { hit = null; }
       if (hit) return hit;
+    }
+    var catEl = byId('panelCatalog');
+    var cat = catEl ? String(catEl.textContent || '').trim().toLowerCase() : '';
+    if (cat) {
+      for (i = 0; i < list.length; i++) {
+        if (list[i] && String(list[i].catalog || '').toLowerCase() === cat) return list[i];
+      }
     }
     var titleEl = byId('panelTitle');
     var title = titleEl ? String(titleEl.textContent || '').trim() : '';

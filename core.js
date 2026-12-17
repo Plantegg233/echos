@@ -171,6 +171,17 @@
     searchSuggest: byId('searchSuggest'), searchStatus: byId('searchStatus'), searchStatusText: byId('searchStatusText'),
     searchResults: byId('searchResults'),
 
+    recStarBtn: byId('recStarBtn'), recNotice: byId('recNotice'), recParticles: byId('recParticles'),
+    recEmptyLayer: byId('recEmptyLayer'), recEmptyHome: byId('recEmptyHome'), recEmptyAdmin: byId('recEmptyAdmin'),
+    recRail: byId('recRail'), recRailTab: byId('recRailTab'), recRailPanel: byId('recRailPanel'),
+    recAdminGear: byId('recAdminGear'), recRailList: byId('recRailList'),
+    recAdminLayer: byId('recAdminLayer'), recAdminGrid: byId('recAdminGrid'), recAdminList: byId('recAdminList'),
+    recForm: byId('recForm'), recFormTitle: byId('recFormTitle'), recFormSearch: byId('recFormSearch'),
+    recFormSearchBtn: byId('recFormSearchBtn'), recFormResults: byId('recFormResults'),
+    recFormPicked: byId('recFormPicked'), recFormReason: byId('recFormReason'), recFormDate: byId('recFormDate'),
+    recFormCatalog: byId('recFormCatalog'), recFormNote: byId('recFormNote'), recFormError: byId('recFormError'),
+    recFormSubmit: byId('recFormSubmit'), recFormBack: byId('recFormBack'), recFormCancel: byId('recFormCancel'),
+
     toastStack: byId('toastStack'), liveRegion: byId('liveRegion'),
     audio: byId('audio'), flyLayer: byId('flyLayer')
   };
@@ -195,6 +206,10 @@
   let customRaw = [];
   let customAlbums = [];
   let catalog = [];
+  /* Recommendation snapshots are not part of the user's library. They are kept
+     in a separate lookup so a recommended album can be inspected/played without
+     being added to the shelf or persisted in customAlbums. */
+  const recommendationAlbums = new Map();
 
   let booted = false;
   let scene = 'shelf';
@@ -478,7 +493,18 @@
   function getAlbum(id) {
     const key = String(id);
     for (let i = 0; i < catalog.length; i++) if (catalog[i].id === key) return catalog[i];
-    return null;
+    return recommendationAlbums.get(key) || null;
+  }
+
+  function registerRecommendationAlbum(album) {
+    if (!album || album.id == null) return null;
+    const key = String(album.id);
+    recommendationAlbums.set(key, album);
+    return album;
+  }
+
+  function clearRecommendationAlbums() {
+    recommendationAlbums.clear();
   }
 
   function findSeedByNeteaseId(id) {
@@ -1173,12 +1199,17 @@
         const saved = onlineReadAuth();
         if (saved && saved.token) headers.Authorization = 'Bearer ' + saved.token;
       }
-      fetch(ONLINE_API_BASE + path, {
+      const init = {
         method: opts.method || 'GET',
         cache: 'no-store',
         headers: headers,
         signal: ctrl.signal
-      }).then(function (res) {
+      };
+      if (opts.body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+        init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
+      }
+      fetch(ONLINE_API_BASE + path, init).then(function (res) {
         return res.text().then(function (text) {
           let data = null;
           if (text) {
@@ -1305,31 +1336,41 @@
       const id = url.searchParams.get('id') || '';
       const skip = (url.searchParams.get('skip') || '').split(',').filter(Boolean);
       const saved = onlineReadAuth();
-      if (!ONLINE_API_BASE || !saved || skip.indexOf('official') >= 0) return netRemoteAudio(id, skip, opts);
-      function fallback(trial) {
-        return netRemoteAudio(id, skip.concat(['official']), opts).catch(function (err) {
-          if (err && err.cancelled) throw err;
-          if (trial && trial.url) return trial;
-          throw err;
+      /* The public resolvers are tried first whether or not the listener has
+         signed in: they are fast and already serve full VIP/copyright tracks.
+         A signed-in official URL is only the last resort when all three public
+         sources have failed (skip then contains gdstudio/qijieya/injahow). */
+      const canUseOfficial = !!(ONLINE_API_BASE && saved && skip.indexOf('official') < 0);
+      return netRemoteAudio(id, skip, opts).catch(function (publicErr) {
+        if (publicErr && publicErr.cancelled) throw publicErr;
+        if (!canUseOfficial) throw publicErr;
+        return onlineApiJson('/netease/audio-url?id=' + encodeURIComponent(id), {
+          auth: true,
+          signal: opts.signal,
+          timeout: Math.min(opts.timeout || 12000, 12000)
+        }).then(function (data) {
+          if (data && data.url) return data;
+          throw netRemoteError('官方音源没有返回可播放地址。', { badReply: true });
+        }).catch(function (officialErr) {
+          if (officialErr && officialErr.status === 401) onlineClearAuth();
+          if (officialErr && officialErr.cancelled) throw officialErr;
+          throw (publicErr && !publicErr.noSource) ? publicErr : officialErr;
         });
-      }
-      return onlineApiJson('/netease/audio-url?id=' + encodeURIComponent(id), {
-        auth: true,
-        signal: opts.signal,
-        timeout: Math.min(opts.timeout || 12000, 12000)
-      }).then(function (data) {
-        if (data && data.url && !data.trial) return data;
-        return fallback(data && data.url ? data : null);
-      }).catch(function (err) {
-        if (err && err.status === 401) onlineClearAuth();
-        if (err && err.cancelled) throw err;
-        return fallback(null);
       });
     }
     if (p === '/api/netease/cover') {
       return Promise.reject(netRemoteError('单文件在线模式不使用本地封面代理。'));
     }
     return Promise.reject(netRemoteError('单文件在线模式不支持这个请求。'));
+  }
+
+  function recommendApi(path, opts) {
+    opts = opts || {};
+    if (!REMOTE_CAPABLE) return requestJson(API_BASE + '/api' + path, opts);
+    return resolveNetworkMode().then(function (mode) {
+      if (mode === 'remote') return onlineApiJson(path, opts);
+      return requestJson(LOCAL_API_BASE + '/api' + path, opts);
+    });
   }
 
   function apiGet(path, opts) {
@@ -1367,7 +1408,13 @@
       window.clearTimeout(timer);
       if (opts.signal && onOuterAbort) opts.signal.removeEventListener('abort', onOuterAbort);
     };
-    return fetch(url, { cache: 'no-store', signal: ctrl.signal, headers: { Accept: 'application/json' } })
+    const init = { cache: 'no-store', signal: ctrl.signal, headers: { Accept: 'application/json' } };
+    if (opts.method) init.method = String(opts.method).toUpperCase();
+    if (opts.body !== undefined) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
+    }
+    return fetch(url, init)
       .then(function (res) {
         return res.text().then(function (text) {
           let data = null;
@@ -1531,8 +1578,14 @@
     state: state, get catalog() { return catalog; }, get player() { return player; },
     get inspect() { return inspect; }, get packing() { return packing; },
     get scene() { return scene; }, get booted() { return booted; },
+    getAlbum: getAlbum,
+    registerRecommendationAlbum: registerRecommendationAlbum,
+    recommendApi: recommendApi,
     fmtTime: fmtTime, shortError: shortError
   };
+  /* extras.js's liner reader resolves albums through window.getAlbum; keep
+     recommendation snapshots and library records reachable from there. */
+  window.getAlbum = getAlbum;
 
   /* core.js is a classic script: its top-level declarations share the global
      lexical scope with app.js, which is loaded after it. */

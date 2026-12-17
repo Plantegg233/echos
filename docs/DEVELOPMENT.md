@@ -4,9 +4,9 @@
 
 Echos 把收藏的专辑做成竖立的 3D CD 盒。打开网站时只有居中的唱片标志安静转动；加载完成后，唱片盒从画面外沿曲线滑入，落成一行或一圈。唱片架提供 **Front 正面**、**Sides 侧影** 与 **Halo 万花筒** 三种陈列；悬停只浮出一张文字信息卡。点开一张专辑，它会从原位连续放大到画面中央，你可以 360° 转动、翻开盒盖读内页；把 CD 从托盘拖向唱机，一台由代码建模的 3D CD 机进入画面，CD 保持 3D 旋转并从鼠标处连续飞入主轴。唱机、盒子与 CD 在播放中都能旋转检视；把 CD 拖回盒中、合上盒盖后，点 `Back`、按 `Esc` 或直接点 `Put away all` 都能看一段连贯的归位动画。唱片架与封面墙、检视、唱机之间共用同一只真盒模型，不再有模型闪烁或瞬移。
 
-**v4** 接入了网易云音乐扫码登录：登录后由本机服务端携带会话请求更高音质与会员完整曲目，浏览器不接触 Cookie；未登录或遇到会员曲目时，会按顺序回退到公共解析源与官方 30 秒试听，并如实提示“试听”。同时重做了 CD 盒背面的排版、唱机、背景动效与封面墙。**v5** 补齐了滚轮缩放、全屏、完整专辑介绍阅读、拟真音效、立体唱机、Shelf 缩放平移、Wall 正视图盒子演变与一系列拖碟 / 转场连续性修复。**v6** 进一步统一了 Shelf、Wall 与检视的盒模型，清除了拖放、播放入机与 Wall 归位中的瞬移和残影，并重做了唱机圆角机身与层级。**v7** 继续打磨交互：拖碟悬停时盒子保持 3D 体积、Shelf / Wall 归还时 CD 留到盒子落位、Put away all 会先开盖再收碟、唱机与盒子同阻尼且 hover 有缓动、Sides 遮挡与后盖统一、检视开始 / 结束的 UI 过渡不再割裂。**v8** 针对新一轮反馈修正了投影和归属动画：检视与唱机恢复近大远小的真实透视、盒子厚度收敛到统一的 30px、从唱机拖回盒子的路径不再瞬移且光盘一直留到落位、检视起止的 UI / 3D 过渡不再撕裂、拖碟悬停的橙色描边已去掉。**v9** 精简为默认 3 张专辑并彻底移除内置试听音频，单文件版从 37 MB 降到约 7.4 MB；同时修复了播放时托盘 CD 从空中闪现、Sides 遮挡层级、全屏下导航偶发点不动，以及播放态进出检视时背景与右侧文字的闪烁。**v10** 重做了底部 `Play` 的入机动画：保持检视布局，唱机从右侧探出，CD 从托盘原位飞到唱盘，再切换播放布局并等落盘后起播；同时把在线网络层内建进单文件版——在没有本机服务时，双击 HTML 也能通过公共中继搜索、添加专辑并播放真实音源。**v11** 给在线版补上了网易云扫码登录：由 Netlify Functions 托管一个无状态登录后端，会话以加密令牌保存在当前浏览器，不需要运行本机服务。
+**v4** 接入了网易云音乐扫码登录：登录后由本机服务端携带会话请求更高音质与会员完整曲目，浏览器不接触 Cookie；未登录或遇到会员曲目时，会按顺序回退到公共解析源与官方 30 秒试听，并如实提示“试听”。同时重做了 CD 盒背面的排版、唱机、背景动效与封面墙。**v5** 补齐了滚轮缩放、全屏、完整专辑介绍阅读、拟真音效、立体唱机、Shelf 缩放平移、Wall 正视图盒子演变与一系列拖碟 / 转场连续性修复。**v6** 进一步统一了 Shelf、Wall 与检视的盒模型，清除了拖放、播放入机与 Wall 归位中的瞬移和残影，并重做了唱机圆角机身与层级。**v7** 继续打磨交互：拖碟悬停时盒子保持 3D 体积、Shelf / Wall 归还时 CD 留到盒子落位、Put away all 会先开盖再收碟、唱机与盒子同阻尼且 hover 有缓动、Sides 遮挡与后盖统一、检视开始 / 结束的 UI 过渡不再割裂。**v8** 针对新一轮反馈修正了投影和归属动画：检视与唱机恢复近大远小的真实透视、盒子厚度收敛到统一的 30px、从唱机拖回盒子的路径不再瞬移且光盘一直留到落位、检视起止的 UI / 3D 过渡不再撕裂、拖碟悬停的橙色描边已去掉。**v9** 精简为默认 3 张专辑并彻底移除内置试听音频，单文件版从 37 MB 降到约 7.4 MB；同时修复了播放时托盘 CD 从空中闪现、Sides 遮挡层级、全屏下导航偶发点不动，以及播放态进出检视时背景与右侧文字的闪烁。**v10** 重做了底部 `Play` 的入机动画：保持检视布局，唱机从右侧探出，CD 从托盘原位飞到唱盘，再切换播放布局并等落盘后起播；同时把在线网络层内建进单文件版——在没有本机服务时，双击 HTML 也能通过公共中继搜索、添加专辑并播放真实音源。**v11** 给在线版补上了网易云扫码登录：由 Netlify Functions 托管一个无状态登录后端，会话以加密令牌保存在当前浏览器，不需要运行本机服务。**v12** 把播放顺序改为“匿名公共解析源优先，登录后的官方音源只作备用”，并加入 5 首播放缓存与任意圈数旋转归位修复；同时加入作者推荐：顶栏星标、推荐检视 / 播放、重力星星粒子、往期推荐侧栏，以及只对网易云 UID `1339611742` 可见的推荐管理面板。推荐数据存于 Netlify Blobs，不需要新增服务器或数据库。
 
-同目录另有单文件版 `Echos-standalone.html`（约 7.39 MB）：把界面、字体子集、3 张封面、在线网络层与托管登录配置全部内嵌在一个 HTML 中，双击即可离线浏览与开盒检视；没有本地 API 时自动切到在线模式（公共中继 + 音源解析 + 网易云扫码登录），本地 API 在运行时自动优先走本地（保留登录与完整音源）。
+同目录另有单文件版 `Echos-standalone.html`（约 7.47 MB）：把界面、字体子集、3 张封面、在线网络层与托管登录配置全部内嵌在一个 HTML 中，双击即可离线浏览与开盒检视；没有本地 API 时自动切到在线模式（公共中继 + 音源解析 + 网易云扫码登录），本地 API 在运行时自动优先走本地（保留登录与完整音源）。
 
 公开仓库：<https://github.com/Plantegg233/echos>（含源版、单文件版、中英文 README 与截图）。
 
@@ -37,7 +37,7 @@ $env:PORT = 4180; node server.mjs
 
 **方式四：单文件版 `Echos-standalone.html`（适合拷贝 / 分享）**
 
-双击 `Echos-standalone.html` 即可，不必携带 `assets/`、`data/`、`styles.css` 等任何其他文件。3 张封面、字体（拉丁字体 + Noto Serif / Sans SC 的 GB2312 子集与界面用字）、纹理、全部 CSS / JS 以及在线网络层都已内嵌。断网时仍可完整浏览、开盒检视与拖放 CD；联网且没有本地服务时，它会自动用公共中继访问网易云搜索 / 专辑并解析真实音频，直接搜索、添加专辑与播放。**无论对方是双击（`file://`）、通过聊天 / 网盘 / 编辑器预览（`http://`）、还是放到静态网站托管，单文件都会先探测本机服务；探测不到就自动走在线模式，不会再要求对方运行 `node server.mjs`。** 当本机服务在 `127.0.0.1:4173` 运行时，页面会优先走本地服务（登录、完整音源、本地代理封面）；没有本机服务时，在线模式会使用托管后端完成网易云扫码登录，并在登录后先请求官方音源。离线且无服务时按 `Play` 会提示在线模式暂时无法解析，不会假装播放。重新构建：`node tools/build-standalone.mjs`；字体子集说明见 `tools/standalone/README.md`。
+双击 `Echos-standalone.html` 即可，不必携带 `assets/`、`data/`、`styles.css` 等任何其他文件。3 张封面、字体（拉丁字体 + Noto Serif / Sans SC 的 GB2312 子集与界面用字）、纹理、全部 CSS / JS 以及在线网络层都已内嵌。断网时仍可完整浏览、开盒检视与拖放 CD；联网且没有本地服务时，它会自动用公共中继访问网易云搜索 / 专辑并解析真实音频，直接搜索、添加专辑与播放。**无论对方是双击（`file://`）、通过聊天 / 网盘 / 编辑器预览（`http://`）、还是放到静态网站托管，单文件都会先探测本机服务；探测不到就自动走在线模式，不会再要求对方运行 `node server.mjs`。** 当本机服务在 `127.0.0.1:4173` 运行时，页面会优先走本地服务（登录、完整音源、本地代理封面）；没有本机服务时，在线模式会使用托管后端完成网易云扫码登录；登录后的官方音源只在公共解析源失败时作为备用请求。离线且无服务时按 `Play` 会提示在线模式暂时无法解析，不会假装播放。重新构建：`node tools/build-standalone.mjs`；字体子集说明见 `tools/standalone/README.md`。
 
 ## 功能
 
@@ -52,8 +52,17 @@ $env:PORT = 4180; node server.mjs
 - 登录后，顶栏账号按钮显示昵称与首字头像；弹窗显示头像、昵称、VIP 标识与 UID，以及“退出登录”。ESC、点击遮罩或关闭按钮都可关闭弹窗，焦点回到账号按钮。
 - **本地服务模式**：登录 Cookie 只保存在本机服务端 `echos/.cache/netease/session.json`（尽力 0600 权限），不会返回给浏览器，也不会写入日志；刷新页面后由 `/api/netease/login/status` 恢复账号状态。不提供账号密码登录。
 - **在线模式（托管后端）**：本地服务不可用时，单文件或直接打开 `index.html` 会通过 `https://echos-netease-api.netlify.app/api` 扫码登录。后端无状态：Cookie 被 AES-GCM 封装成不透明令牌，浏览器通过 `Authorization: Bearer …` 发回；令牌只由浏览器存入 `localStorage["echos.v2.netease.auth"]`，不包含明文 Cookie。刷新时经 `/api/netease/login/status` 校验并恢复；退出登录只清除当前浏览器的令牌；令牌失效（401）时自动清除并回退匿名播放。
-- **播放顺序**：`/api/netease/audio-url` 先请求官方完整音质（本地模式带上本机服务端会话；在线模式带上托管后端签发的令牌）→ `meting-qijieya` → `gdstudio` → `meting-injahow` → 官方 30 秒试听兜底。在线模式请求官方音源失败（未登录、401、网络错误或无地址）时自动回退到公共解析源；浏览器加载某个地址失败时会带上 `skip` 跳过该源重试；所有源都失败时会在面板上提示无法载入音源，再按播放键可重试。
+- **播放顺序（v12）**：`/api/netease/audio-url` 先按未登录时相同的顺序尝试公共解析源 `meting-qijieya` → `gdstudio` → `meting-injahow`；公共源全部失败且已登录时，才请求官方完整音质作为备用（本地模式带上本机服务端会话；在线模式带上托管后端签发的令牌），最后才回退到官方 30 秒试听。浏览器加载某个地址失败时会带上 `skip` 跳过该源重试；所有源都失败时会在面板上提示无法载入音源，再按播放键可重试。已播放过的曲目会在当前页面内存中保留最多 5 首音频。
 - **试听如实显示**：服务端返回 `trial` 字段，或浏览器实际拿到的音频时长明显短于曲目元数据（例如只有 30 秒）时，界面会提示当前只能播放试听，进度条按真实可播放长度显示，不会假装已经播放整首。
+
+### 作者推荐（v12）
+- 顶栏搜索与日 / 夜切换之间新增星标按钮；点击后自动打开最近一次已到发布日期的推荐专辑。没有已发布推荐时显示“这里空空如也...”，底部保留 `Home`，管理员另有进入推荐管理的入口。
+- 推荐检视态顶部显示“收到了新的专辑推荐！”，唱片盒下方有带重力模拟的星星粒子向两侧和上方飞出；鼠标按住 / 抓取 CD 时提示消失。底部操作是 `Open case`、`Home` 与 `Add to library`（加入自己的唱片架）。
+- 推荐的 `[ECH-XXX]` 可在管理面板里单独填写；右侧介绍改为推荐理由，“完整介绍”改为“完整理由”。推荐理由在弹窗内页中位于专辑故事上方，右上角有倾斜的“茄 在 YY.MM.DD 推荐了这张专辑！”字样。
+- 推荐播放界面左侧有可隐藏的“往期推荐”竖栏：1:1 封面从上到下排列，可滚动；当前推荐以低不透明度显示。点击其它封面会切歌，侧栏在切换期间保持展开，随后可用左缘标签或悬停重新展开。齿轮按钮只在管理员鼠标悬停“往期推荐”标题区域时出现。
+- 推荐管理（仅网易云 UID `1339611742`）：列表第一位是半透明加号封面，之后按推荐时间从新到旧排列；未到发布日期的推荐以灰色“未推送”显示。悬停封面显示推荐日期、铅笔与垃圾桶；表单支持按专辑名搜索、推荐理由、推荐日期、自定义 `ECH-XXX` 与备注。所有写操作都在服务端再次校验管理员身份，前端隐藏入口不是唯一防线。
+- 发布规则：以北京时间 `YYYY-MM-DD` 为准，到达推荐日期后才会进入公开列表、导航栏星标和“往期推荐”；未到日期只能在管理员面板看到。推荐保存的是专辑快照，包含曲目、封面、年份与自定义编号，因此即使之后网易云专辑数据变化也能继续展示。
+- **接近零成本的实现**：推荐数据存放在 Netlify Blobs 的站点级 store（`site:echos-recommendations`，key `recommendations`），读写走函数运行时自带的 `NETLIFY_BLOBS_CONTEXT`，不需要新账号、数据库或额外付费；页面与音频仍由 GitHub Pages / 公共源提供，Netlify 函数只负责登录令牌和推荐 JSON。代码在 `serverless/recommendations.mjs`，本地模式则写入 `.cache/recommendations.json`。
 
 ### 唱片架 · 三种陈列 · 3D CD 盒
 - 每张专辑是一只带真实厚度、圆角、透明书脊与上下边的 3D CD 盒——唱片架、封面墙、飞行过渡与检视舞台共用同一套 340×300×46 的 `insp-base + insp-lid` 盒模型，不再有“展示用假盒 / 可打开真盒”两套几何与材质；盒面不堆叠常驻文字，只在悬停时显示一张轻量信息卡：编号、专辑名、音乐人、曲目数、发行年份、取色命名与色点。年份只在编号行出现一次，不再与标题旁的年份重复。
@@ -107,7 +116,7 @@ $env:PORT = 4180; node server.mjs
 - 日间：温暖纸白、赤陶橙、编辑感衬线标题；夜间：近黑、铜橙光与柔和光晕。切换有过渡并记忆；首次打开跟随系统偏好。
 
 ### 单文件版 `Echos-standalone.html`
-- 约 7.39 MB 的独立 HTML：6 个脚本（`palette.js`、`seed-data.js`、`core.js`、`app.js`、`extras.js`、`sound.js`）与全部样式（`styles.css` + `extras.css`）按原顺序内联；3 张封面（1000×1000 WebP）以 base64 内嵌，不包含任何音频；纹理、favicon 与 5 个拉丁字体内联；中日韩字体裁为 Noto Serif SC / Noto Sans SC 可变字体子集（GB2312 全集 + 界面静态用字，共约 4.7 MB），子集之外的极少数动态字符回退到系统字体。
+- 约 7.47 MB 的独立 HTML：6 个脚本（`palette.js`、`seed-data.js`、`core.js`、`app.js`、`extras.js`、`sound.js`）与全部样式（`styles.css` + `extras.css`）按原顺序内联；3 张封面（1000×1000 WebP）以 base64 内嵌，不包含任何音频；纹理、favicon 与 5 个拉丁字体内联；中日韩字体裁为 Noto Serif SC / Noto Sans SC 可变字体子集（GB2312 全集 + 界面静态用字，共约 4.7 MB），子集之外的极少数动态字符回退到系统字体。
 - **在线网络层已内建**：单文件带 `<meta name="echos-standalone">` 标记，无论通过 `file://`、聊天 / 网盘的 HTTP 预览，还是静态网站托管打开，都会先用 1.5s 超时探测 `http://127.0.0.1:4173/api/health`；服务在线则走本地（登录、会员音源、本地封面代理与缓存），服务不可用则切到远端模式：搜索与专辑详情通过公共 CORS 中继（allorigins raw/get → corsfix → codetabs → json2jsonp → microlink）访问网易云；登录、登录状态与已登录音频请求走 `meta[name="echos-online-api"]` 指向的托管后端；匿名音频地址依次尝试 gdstudio（320 kbps）→ qijieya meting → injahow meting，封面直连 `music.126.net`，返回结构与本机服务一致。代理全部失败或断网时会给出可读错误与重试，不会无限请求。非单文件的普通 `index.html` 仍按源码版行为运行：通过本地服务打开走本地、直接 `file://` 打开走在线模式。
 - **在线模式限制**：网易云扫码登录依赖 `https://echos-netease-api.netlify.app` 可访问，登录后可请求官方音源，但 VIP / 无损是否可用仍取决于账号与上游返回；搜索 / 添加依赖公共中继，实测约 4–9 秒，偶尔超时或被限流；音频源由第三方解析服务或网易云官方接口提供，可用性不受本项目控制。需要更稳定的检索与完全本机的会话时，请启动本地服务。
 - 重新生成：`node tools/build-standalone.mjs`（读取当前 `index.html`、`styles.css`、脚本与 `data/`，输出 `Echos-standalone.html`；会校验无外链资源、内嵌数量与脚本闭合）。字体子集的重建方式见 `tools/standalone/README.md`。
@@ -148,17 +157,22 @@ $env:PORT = 4180; node server.mjs
 | GET | `/api/netease/search?q=<kw>&limit=<1-30>` | 搜索专辑；返回规范化字段 `{id,name,artist,artists,artistIds,cover,year,releaseDate,trackCount,company}` |
 | GET | `/api/netease/album/:id` | 专辑详情：完整曲目（含 `durationMs`、`no`）、简介、发行日期等 |
 | GET | `/api/netease/cover?url=<网易云封面 URL>` | 图片代理（仅允许 https `*.music.126.net`；可附加 `?param=<W>y<H>` 缩小）；带 CORS，供 canvas 取色 |
-| GET | `/api/netease/audio-url?id=<songId>&skip=<sources>` | 解析可播放音频；官方优先，失败后回退公共解析源；返回 `{url, source, br, size, official, loggedIn, trial, vip, quality, ...}`；失败 `audio_unavailable` |
+| GET | `/api/netease/audio-url?id=<songId>&skip=<sources>` | 解析可播放音频；v12 先公共解析源、登录后的官方音源仅作备用；返回 `{url, source, br, size, official, loggedIn, trial, vip, quality, ...}`；失败 `audio_unavailable` |
 | GET | `/api/netease/login/qr/key` | 生成登录二维码：`{ok, key, url, qrDataUrl}`；上游不可用返回 502 `{error:"upstream_failed"}` |
 | GET | `/api/netease/login/qr/check?key=<key>` | 轮询扫码状态：`{code, message, loggedIn, profile?}`；801/802 继续轮询；800 过期；803 且 `loggedIn:true` 为成功；缺失 / 非法 key 返回 400 `invalid_request`；上游不可用 502 |
 | GET | `/api/netease/login/status` | 当前登录状态 `{loggedIn, profile|null, verified}`；profile 含 `userId, nickname, avatarUrl, backgroundUrl, signature, vipType, isVip` |
 | GET | `/api/netease/logout` | 清除服务端会话，返回 `{loggedIn:false}` |
 | GET | `/api/netease/song-url?id=<songId>` | 旧版直连接口（未登录时通常返回 `url: null`）；仅供调试，不用于播放 |
+| GET | `/api/recommendations` | 公开推荐列表（只返回 `date <= 今天(北京)`）；`{ok, recommendations, today}` |
+| GET | `/api/recommendations/admin` | 管理员列表（含未到日期的推荐）；本地模式要求本机网易云会话，在线模式要求 Bearer 会话；非 `1339611742` 返回 403 |
+| POST | `/api/recommendations` | 新建推荐（管理员）；请求体 `{album, reason, date, note, catalogCode}`，返回 201 |
+| PUT | `/api/recommendations/:id` | 修改推荐（管理员） |
+| DELETE | `/api/recommendations/:id` | 删除推荐（管理员） |
 | GET | 其他路径 | 静态站点（ETag、Range 支持；dotfiles 与目录穿越拒绝） |
 
-- 音频解析顺序（`server.mjs`）：官方完整音质（自动使用服务端登录会话）→ `meting-qijieya`（完整）→ `gdstudio` → `meting-injahow`（可能是 30 秒试听）→ 官方 30 秒试听；返回地址只接受 https 的网易云 CDN 域名（`*.music.126.net` / `*.126.net`）。`skip` 支持解析源名称、`official` 与 `all`。磁盘缓存 TTL：搜索 12 小时、专辑 30 天、封面 30 天、audio-url 6 分钟、旧 song-url 5 分钟；上游超时但有旧缓存时按规则返回过期缓存。
+- 音频解析顺序（`server.mjs`，v12）：`meting-qijieya`（完整）→ `gdstudio` → `meting-injahow`（可能是 30 秒试听）→ 官方完整音质（自动使用服务端登录会话，仅在公共源全部失败后尝试）→ 官方 30 秒试听；返回地址只接受 https 的网易云 CDN 域名（`*.music.126.net` / `*.126.net`）。`skip` 支持解析源名称、`official` 与 `all`。磁盘缓存 TTL：搜索 12 小时、专辑 30 天、封面 30 天、audio-url 6 分钟、旧 song-url 5 分钟；上游超时但有旧缓存时按规则返回过期缓存。
 - 登录：扫码只用于获取会话，不接触账号密码；服务端只有在 `code === 803` 且拿到非空 `MUSIC_U` 之后，再向官方账号接口验证，才会报告登录成功。会话文件由服务端独占读取，静态服务拒绝访问 `.cache` 与点文件。轮询结果同 key 缓存约 1 秒，前端每 2 秒轮询。
-- 主要环境变量：`PORT`、`ECHOS_CACHE_DIR`、`ECHOS_NETEASE_LEVEL`、`ECHOS_NETEASE_SESSION_FILE`、`ECHOS_NETEASE_LOGIN_BASE`、`ECHOS_NETEASE_API_BASE`、`ECHOS_NETEASE_LOGIN_MIN_GAP_MS`、`ECHOS_NETEASE_LOGIN_POLL_CACHE_MS`、`ECHOS_NETEASE_STATUS_TTL_MS`。细节、字段映射、错误码与测试说明见 [`docs/netease-api.md`](docs/netease-api.md)。
+- 主要环境变量：`PORT`、`ECHOS_CACHE_DIR`、`ECHOS_NETEASE_LEVEL`、`ECHOS_NETEASE_SESSION_FILE`、`ECHOS_NETEASE_LOGIN_BASE`、`ECHOS_NETEASE_API_BASE`、`ECHOS_NETEASE_LOGIN_MIN_GAP_MS`、`ECHOS_NETEASE_LOGIN_POLL_CACHE_MS`、`ECHOS_NETEASE_STATUS_TTL_MS`、`ECHOS_RECS_FILE`（本地推荐 JSON 路径，默认 `.cache/recommendations.json`）。细节、字段映射、错误码与测试说明见 [`docs/netease-api.md`](docs/netease-api.md)。
 
 ## 托管登录后端（在线模式）
 
@@ -170,6 +184,8 @@ $env:PORT = 4180; node server.mjs
   - `GET /netease/login/status`（`Authorization: Bearer <session>`）→ `{loggedIn, profile|null, verified}`，成功时轮换 `session`；无效会话返回 `loggedIn:false`。
   - `GET /netease/logout` → `{loggedIn:false}`；在线模式由浏览器删除本地令牌，服务端无状态。
   - `GET /netease/audio-url?id=…`（Bearer）→ 与本地 `/api/netease/audio-url` 同结构；未登录或令牌无效返回 401 `login_required`。
+  - `GET /recommendations` → 公开推荐；`GET /recommendations/admin`、`POST /recommendations`、`PUT /recommendations/:id`、`DELETE /recommendations/:id` → 管理员接口（Bearer 网易云会话，`profile.userId === "1339611742"`；未登录 401、非管理员 403）。
+  - 推荐保存在 Netlify Blobs 站点级 store `site:echos-recommendations` 的 `recommendations` key；函数从运行时注入的 `NETLIFY_BLOBS_CONTEXT` 读取站点 ID / 令牌 / edge URL（可含 region），无需额外的数据库或环境变量。不存在该上下文时（本地开发）回退到磁盘 JSON。
 - 环境变量：`ECHOS_SESSION_SECRET`（生产必填，≥32 字符；用于加密 pending/session 令牌）；`ECHOS_ALLOW_ORIGIN`（默认 `*`）；`ECHOS_NETEASE_LEVEL`（请求音质，默认 `exhigh`）；`ECHOS_NETEASE_LOGIN_BASE` / `ECHOS_NETEASE_API_BASE` 仅测试时覆盖上游地址。`ECHOS_SESSION_SECRET` 变更会让旧令牌全部失效。
 - 无状态与安全：后端不写磁盘、不保存账号数据库；二维码 pending 令牌（加密的 QR key 与上游 Cookie，10 分钟）和会话令牌（加密 Cookie jar + 展示资料，30 天）均以 AES-GCM 返回给浏览器，浏览器只存会话令牌；明文 Cookie 不进入 `localStorage`，也不在页面脚本中解码。`ECHOS_SESSION_SECRET` 只放在 Netlify 环境变量，不提交。
 - 重新部署：把 `serverless/`、`netlify/`、`netlify.toml` 打进 zip，用 Netlify Build API `POST /api/v1/sites/{site_id}/builds` 以 multipart 字段 `zip` 上传；不要为 `/api/*` 再加 `[[redirects]]` 到 `/.netlify/functions/api/:splat`，会与函数的 `config.path: "/api/*"` 冲突并导致 404。
@@ -183,17 +199,18 @@ echos/
 ├─ palette.js              # 封面取色引擎：聚类 → 中英文色名 → 可访问对比度文字色
 ├─ core.js                 # 数据规范化、目录、持久化、API 访问、音频解析、Toast，以及单文件在线模式的远端传输层
 ├─ app.js                  # 布局求解、FLIP 开场 / 归位、登录、检视与拖碟、唱机、Play 飞行、面板、搜索、事件与启动
-├─ extras.js               # v5–v10 增强：检视滚轮缩放、全屏、完整介绍阅读弹层、顶栏焦点修复、网易云头像、dock 文案清理、首屏提示整理、播放态闪烁与全屏导航修复
-├─ extras.css              # v5–v10 增强样式：缩放、全屏按钮、阅读弹层、dock 文案清理、首字斜体修正、预模糊背景、面板 / 提示过渡、唱机不透明过渡、播放态背景与面板稳定（静态虚化封面、独立合成层）
+├─ extras.js               # v5–v12 增强：检视滚轮缩放、全屏、完整介绍阅读弹层、顶栏焦点修复、网易云头像、dock 文案清理、首屏提示整理、播放态闪烁与全屏导航修复、推荐理由 / 推荐内页
+├─ extras.css              # v5–v12 增强样式：缩放、全屏按钮、阅读弹层、推荐星标 / 推荐态 / 管理面板、预模糊背景、面板 / 提示过渡、唱机不透明过渡、播放态背景与面板稳定（静态虚化封面、独立合成层）
 ├─ sound.js                # 拟真交互音效（纯 WebAudio 合成，自然切歌保持静音）
 ├─ server.mjs              # 零依赖本地服务：静态站点 + 网易云代理 + 扫码登录 / 会话 + 音频解析 + 缓存
-├─ serverless/netease-api.mjs # 无状态在线登录后端（Web Fetch handler；二维码 / 会话令牌 / 官方音源）
+├─ serverless/netease-api.mjs # 无状态在线后端（Web Fetch handler；二维码 / 会话令牌 / 官方音源 / 推荐路由）
+├─ serverless/recommendations.mjs # 推荐数据层：输入规范化、日期规则、Netlify Blobs / 本地 JSON 存储
 ├─ serverless/dev-server.mjs  # 在线后端本地开发服务器
 ├─ netlify/functions/api.mjs  # Netlify Functions 入口（注入 context.env）
 ├─ netlify/site/index.html    # 在线后端落地页
 ├─ netlify.toml            # Netlify 函数路由 / 发布目录配置
 ├─ start.bat               # 一键启动（自动探测 Node；已在运行则直接打开；延迟开浏览器）
-├─ Echos-standalone.html   # 单文件版（约 7.39 MB；由 tools/build-standalone.mjs 生成，内嵌 3 张封面、字体子集、样式、脚本与在线网络层，不含音频）
+├─ Echos-standalone.html   # 单文件版（约 7.47 MB；由 tools/build-standalone.mjs 生成，内嵌 3 张封面、字体子集、样式、脚本与在线网络层，不含音频）
 ├─ README.md
 ├─ data/
 │  ├─ seed-albums.json     # 3 张默认专辑（I'm OK / Bad / SWAG II，网易云真实元数据与封面取色）
@@ -389,13 +406,31 @@ v8 针对新一轮 5 项反馈继续修正：
 - **验证**：本地 mock 后端（801→802→803、资料、刷新恢复、退出、官方音源与回退、401 清令牌）通过；真实浏览器 + 本地 mock（单文件）：扫码弹窗 801/802/803、账号显示、刷新保持、退出均通过；托管后端 `/api/health`、`/api/netease/login/status`、`/api/netease/login/qr/key`（真实上游）、CORS 预检均通过。**真实手机扫码 803 与托管环境下的实际登录 / 音源仍需用真实账号最终验收。**
 - **运维**：`ECHOS_SESSION_SECRET` 至少 32 字符，只保存在 Netlify 环境变量；部署使用 Build API 上传 zip，未使用 `netlify` CLI。细节见上文“托管登录后端（在线模式）”。
 
+## v12 更新（音源顺序 · 播放缓存 · 旋转归位 · 作者推荐）
+
+**背景**：登录后的官方音源在部分网络下比匿名公共源慢；检视旋转没有角度收纳，持续转超过 360° 后归位会反向转很久；同时需要一套作者推荐与往期推荐界面。
+
+- **音源顺序**：本地 `server.mjs` 与在线 `remoteApiGet` 都改为公共解析源优先，已登录时的官方完整音源只作备用；官方 30 秒试听仍是最后兜底。未登录与登录用户现在走同一套快速源。
+- **5 首播放缓存**：`app.js` 使用 5 个 `Audio` 池节点 + 最多 5 条 LRU 记录；同一曲目再次播放（上一首 / 下一首 / 往期推荐回切）直接复用已缓冲的音频元素，不重新解析。缓存命中不会发 `audio-url` 请求；某个源加载失败时会清掉该条缓存并带 `skip` 重试。
+- **旋转归位**：拖拽旋转结束、从唱机 / 唱片架归还时，先把 `inspect.ry` 归一到 `(-180°, 180°]`，归位动画取最短角度；因此连续转 370° 后只需反向约 10° 回到初始朝向。
+- **检视闪烁**：在 v9 / v11 暂停环境图层的基础上，v12 进一步把播放态封面背景改为 24px 预模糊位图（不再用大尺寸 CSS `filter: blur()`），移除背景色斑的 90px 高斯模糊，检视 / 播放时隐藏 `ambient-aurora`，并关闭面板、dock、顶栏与账号按钮的 `backdrop-filter`。这些改动减少大尺寸模糊 / 背景采样层的数量，画面布局与信息不变。
+- **作者推荐**：顶栏星标、空状态、推荐检视 / 播放、星星粒子、往期推荐侧栏、推荐理由与内页印章、管理员 CRUD 面板、日期发布规则与 UID `1339611742` 服务端鉴权均已加入；详见上文“作者推荐（v12）”。
+- **存储**：`serverless/recommendations.mjs` 在 Netlify 函数内使用 `NETLIFY_BLOBS_CONTEXT` 直连 Blobs REST（站点级 store `site:echos-recommendations`），本地模式落到 `.cache/recommendations.json`。
+- **验证**：
+  - 本地音频：首曲请求公共源成功（服务端日志显示 200）；连续切 6 首后保留 5 条池缓存，回到第 1 首无新 `audio-url` 请求；`sound.js` 的结束监听按当前 `AUDIO` 工作。
+  - 旋转：将 `inspect.ry` 置为 352° 后做 10px 拖拽，松手归一为 -3.8°；归还以 0° 为目标，不再反向 352° / 370°。
+  - 推荐：空态、星标打开最新、推荐检视 / `Open case` / `Add to library` / 播放、通知、粒子、往期推荐侧栏开关与切歌、当前项低透明度、内页理由与印章、管理员新建 / 编辑 / 删除 / 未来日期灰色 / 排序、公开列表过滤未来日期均走查通过；本地管理员会话（UID `1339611742`）可写，未登录 / 非管理员被拒。
+  - 200 ms 级 CDP 录屏（1256×808 与 2296×1408）未复现原视频中的白块 / 缺行；本机无法模拟触发真实显卡的合成层丢失，最终效果需在出现问题的机器上确认。
+  - 重新构建：`node tools/build-standalone.mjs`，单文件 7,829,520 字节（7.47 MB，6 个内联脚本）。
+- **仍需真实验收**：使用真实手机在线上托管后端完成 803 登录并读 / 写推荐；真实账号的 VIP / 无损音源；以及闪烁缓解在用户显卡环境下的效果。
+
 ## 备注
 
 - **关于“绕过网易云音乐播放”**：网易云官方未登录接口返回 `url: null`，无法直接取得播放地址。v4 提供两条路径：① 用户主动扫码登录自己的网易云账号，由本机服务端带会话请求官方音频；② 未登录或官方不给地址时，调用第三方公共解析源（GD Studio、Meting 公开实例）作为后备。第二条路径不是官方接口，仅用于本机个人收藏与学习演示，可能限流、失效或改变行为；第三条路是官方 30 秒试听，界面会如实提示，不会静默假播；v9 起项目不再内置任何演示音频。请遵守网易云音乐的用户协议与版权规则，不要将解析地址或账号会话用于公开分发或商业用途。
 - 搜索与专辑元数据依赖本机可访问网易云音乐；网络不可用或接口限流时，页面会给出 `Try again` 提示。v9 的本地唱片架、开盒检视与拖放 CD 不依赖网络，但真实歌曲播放需要网络或本机服务能够访问网易云。
 - 会话文件 `.cache/netease/session.json` 等同账号凭据：不要提交到版本库，不要暴露 `.cache` 或本地服务到公网；退出登录即可让服务端删除会话。服务只监听 `127.0.0.1`。
 - 所有远端文本在插入 DOM 前都会转义；封面请求经本地代理并限制在 `*.music.126.net`；音频地址只接受 https 的网易云 CDN 域名。`.cache/` 静态访问被拒绝。
-- 本项目默认是单机本地工具，没有内置账号系统与云端同步；v11 额外提供一个无状态的可选登录后端（`serverless/` + Netlify）。`.shots/`、`tools/` 与 `.cache/` 为走查 / 开发辅助目录，可整体删除而不影响页面运行（删除 `.cache` 会同时清除本地缓存与登录会话）。`.shots/v4` 中的走查截图部分带有 DSH 宿主叠加层，不是页面元素。
+- 本项目默认是单机本地工具，没有内置账号系统与云端同步；v11 额外提供一个无状态的可选登录后端（`serverless/` + Netlify），v12 用同一后端 + Netlify Blobs 保存作者推荐。`.shots/`、`tools/` 与 `.cache/` 为走查 / 开发辅助目录，可整体删除而不影响页面运行（删除 `.cache` 会同时清除本地缓存与登录会话）。`.shots/v4` 中的走查截图部分带有 DSH 宿主叠加层，不是页面元素。
 
 ---
 

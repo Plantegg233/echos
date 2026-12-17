@@ -20,6 +20,18 @@
      ECHOS_NETEASE_LEVEL   optional; exhigh (default), lossless, hires, ...
    ========================================================================== */
 import qrcode from './vendor/qrcode.mjs';
+import {
+  ADMIN_NETEASE_ID,
+  RecommendationStoreError,
+  normalizeRecommendationInput,
+  publicRecommendations,
+  readRecommendations,
+  sortRecommendations,
+  storeKind,
+  todayBeijing,
+  writeRecommendations,
+  isPublished,
+} from './recommendations.mjs';
 
 const LOGIN_BASE = 'https://interface.music.163.com';
 const API_BASE = 'https://music.163.com';
@@ -93,7 +105,7 @@ function allowOrigin(env) {
 function corsHeaders(env) {
   const headers = {
     'Access-Control-Allow-Origin': allowOrigin(env),
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
     'Access-Control-Max-Age': '86400',
   };
@@ -529,13 +541,100 @@ async function audioUrl(request, url, secret, env) {
 }
 
 /* --------------------------------------------------------------------------
+   Author recommendations (NetEase Blobs) — admin is exclusively userId 1339611742
+   -------------------------------------------------------------------------- */
+async function readJsonBody(request, maxBytes = 160 * 1024) {
+  const text = await request.text();
+  if (text.length > maxBytes) throw new RecommendationStoreError('提交的内容太长了。');
+  if (!text) return {};
+  try {
+    const data = JSON.parse(text);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('not an object');
+    return data;
+  } catch (err) {
+    throw new RecommendationStoreError('请求内容不是有效的 JSON。');
+  }
+}
+
+async function requireAdmin(request, secret, env) {
+  const token = authToken(request);
+  if (!token) return { response: jsonResponse(401, { error: 'login_required', message: '请先登录网易云音乐。' }, env) };
+  const session = await openToken(secret, 'session', token);
+  if (!session) return { response: jsonResponse(401, { error: 'login_required', message: '登录已失效，请重新登录。' }, env) };
+  let profile = normalizeProfile(session.profile);
+  if (!profile) {
+    try {
+      profile = await fetchProfile(cookieHeaderFor(sanitizeJar(session.cookies)), env);
+    } catch (err) {
+      profile = null;
+    }
+  }
+  if (!profile) return { response: jsonResponse(401, { error: 'login_required', message: '登录已失效，请重新登录。' }, env) };
+  if (String(profile.userId) !== ADMIN_NETEASE_ID) {
+    return { response: jsonResponse(403, { error: 'forbidden', message: '只有站点作者可以管理专辑推荐。' }, env) };
+  }
+  return { session, profile };
+}
+
+async function listPublicRecommendations(env) {
+  const today = todayBeijing();
+  const all = await readRecommendations(env);
+  const recommendations = publicRecommendations(all, today);
+  return jsonResponse(200, { ok: true, recommendations, today }, env);
+}
+
+async function listAdminRecommendations(request, secret, env) {
+  const auth = await requireAdmin(request, secret, env);
+  if (auth.response) return auth.response;
+  const today = todayBeijing();
+  const all = sortRecommendations(await readRecommendations(env)).map((rec) => ({
+    ...rec, published: isPublished(rec, today),
+  }));
+  return jsonResponse(200, { ok: true, recommendations: all, today }, env);
+}
+
+async function createRecommendation(request, secret, env) {
+  const auth = await requireAdmin(request, secret, env);
+  if (auth.response) return auth.response;
+  const body = await readJsonBody(request);
+  const rec = normalizeRecommendationInput(body, null);
+  const list = await readRecommendations(env);
+  list.push(rec);
+  await writeRecommendations(env, list);
+  return jsonResponse(201, { ok: true, recommendation: rec, today: todayBeijing() }, env);
+}
+
+async function updateRecommendation(request, secret, env, id) {
+  const auth = await requireAdmin(request, secret, env);
+  if (auth.response) return auth.response;
+  const body = await readJsonBody(request);
+  const list = await readRecommendations(env);
+  const index = list.findIndex((r) => r && String(r.id) === id);
+  if (index < 0) return jsonResponse(404, { error: 'not_found', message: '没有找到这条推荐。' }, env);
+  const updated = normalizeRecommendationInput(body, list[index]);
+  list[index] = updated;
+  await writeRecommendations(env, list);
+  return jsonResponse(200, { ok: true, recommendation: updated, today: todayBeijing() }, env);
+}
+
+async function deleteRecommendation(request, secret, env, id) {
+  const auth = await requireAdmin(request, secret, env);
+  if (auth.response) return auth.response;
+  const list = await readRecommendations(env);
+  const next = list.filter((r) => !(r && String(r.id) === id));
+  if (next.length === list.length) return jsonResponse(404, { error: 'not_found', message: '没有找到这条推荐。' }, env);
+  await writeRecommendations(env, next);
+  return jsonResponse(200, { ok: true, id, today: todayBeijing() }, env);
+}
+
+/* --------------------------------------------------------------------------
    Entry point
    -------------------------------------------------------------------------- */
 export async function handleRequest(request, env = process.env) {
   const method = String(request.method || 'GET').toUpperCase();
   if (method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(env) });
-  if (method !== 'GET' && method !== 'POST') {
-    return jsonResponse(405, { error: 'method_not_allowed', message: 'Method not allowed.' }, env, { Allow: 'GET, POST, OPTIONS' });
+  if (method !== 'GET' && method !== 'POST' && method !== 'PUT' && method !== 'DELETE') {
+    return jsonResponse(405, { error: 'method_not_allowed', message: 'Method not allowed.' }, env, { Allow: 'GET, POST, PUT, DELETE, OPTIONS' });
   }
   const url = new URL(request.url);
   const path = normalizePath(url.pathname);
@@ -543,11 +642,22 @@ export async function handleRequest(request, env = process.env) {
 
   try {
     if (path === '/health') {
-      return jsonResponse(200, { ok: true, service: 'echos-online-auth', version: 1, configured: secret.length >= 32 }, env);
+      return jsonResponse(200, {
+        ok: true, service: 'echos-online-auth', version: 2, configured: secret.length >= 32,
+        recommendations: storeKind(env),
+      }, env);
     }
     if (secret.length < 32) {
       return jsonResponse(503, { error: 'not_configured', message: '在线登录服务尚未配置，请稍后再试。' }, env);
     }
+
+    if (path === '/recommendations' && method === 'GET') return await listPublicRecommendations(env);
+    if (path === '/recommendations/admin' && method === 'GET') return await listAdminRecommendations(request, secret, env);
+    if (path === '/recommendations' && method === 'POST') return await createRecommendation(request, secret, env);
+    const recMatch = /^\/recommendations\/([^/]+)$/.exec(path);
+    if (recMatch && method === 'PUT') return await updateRecommendation(request, secret, env, decodeURIComponent(recMatch[1]));
+    if (recMatch && method === 'DELETE') return await deleteRecommendation(request, secret, env, decodeURIComponent(recMatch[1]));
+
     if (path === '/netease/login/status') return loginStatus(request, secret, env);
     if (path === '/netease/login/qr/key') return qrKey(secret, env);
     if (path === '/netease/login/qr/check') return qrCheck(request, url, secret, env);
@@ -557,6 +667,10 @@ export async function handleRequest(request, env = process.env) {
   } catch (err) {
     // Never log request/response cookies or tokens.
     console.error(`[echos-online-auth] ${path} failed: ${(err && err.message) || 'error'}`);
+    if (err instanceof RecommendationStoreError) {
+      const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 400;
+      return jsonResponse(status, { error: status === 400 ? 'invalid_request' : 'store_unavailable', message: err.message || '推荐服务暂时不可用。' }, env);
+    }
     if (err instanceof UpstreamError) {
       return jsonResponse(502, { error: 'upstream_failed', message: '网易云音乐暂时没有响应，请稍后再试。' }, env);
     }

@@ -527,7 +527,7 @@
 
   function onAudioEnded(e) {
     var t = e && e.target;
-    if (!t || t.id !== 'audio') return;
+    if (!t || (t.id !== 'audio' && !(t.classList && t.classList.contains('echos-audio')))) return;
     var at = now();
     endedAt = at;
     autoMuteUntil = Math.max(autoMuteUntil, at + 2600);

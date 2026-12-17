@@ -112,6 +112,9 @@
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4.5 4.5"></path></svg>
         <span class="edge-btn-label">Search</span><kbd>/</kbd>
       </button>
+      <button class="rec-star-btn library-only" id="recStarBtn" type="button" aria-label="作者推荐" title="作者推荐">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.4 2.65 5.39 5.95.86-4.3 4.19 1.02 5.92L12 16.97l-5.32 2.79 1.02-5.92-4.3-4.19 5.95-.86L12 3.4Z"></path></svg>
+      </button>
       <button class="theme-btn" id="themeBtn" type="button" role="switch" aria-checked="false" aria-label="夜间模式">
         <svg class="theme-ico theme-ico--sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.8v2.1M12 19.1v2.1M2.8 12h2.1M19.1 12h2.1M5.5 5.5l1.5 1.5M17 17l1.5 1.5M18.5 5.5 17 7M7 17l-1.5 1.5"></path></svg>
         <svg class="theme-ico theme-ico--moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.4A8.4 8.4 0 0 1 9.6 4a8.4 8.4 0 1 0 10.4 10.4Z"></path></svg>
@@ -267,7 +270,38 @@
         </div>
       </div>
     </section>
+    <canvas class="rec-particles" id="recParticles" aria-hidden="true" hidden></canvas>
+    <div class="rec-notice" id="recNotice" hidden aria-live="polite">收到了新的专辑推荐！</div>
   </main>
+
+  <!-- author recommendations: empty state -->
+  <section class="rec-empty-layer" id="recEmptyLayer" hidden aria-label="作者推荐">
+    <div class="rec-empty-inner">
+      <p class="rec-empty-kicker">AUTHOR'S PICKS · 作者推荐</p>
+      <h2 class="rec-empty-title">这里空空如也...</h2>
+      <p class="rec-empty-copy">第一张推荐还在路上，过一阵再来看看。</p>
+      <div class="rec-empty-actions">
+        <button class="pill-btn" id="recEmptyHome" type="button">Home</button>
+        <button class="pill-btn" id="recEmptyAdmin" type="button" hidden>管理推荐</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- author recommendations: past picks rail -->
+  <aside class="rec-rail" id="recRail" hidden aria-label="往期推荐">
+    <button class="rec-rail-tab" id="recRailTab" type="button" aria-label="展开往期推荐" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg>
+    </button>
+    <div class="rec-rail-panel" id="recRailPanel">
+      <div class="rec-rail-head">
+        <p class="rec-rail-title">往期推荐</p>
+        <button class="rec-admin-gear" id="recAdminGear" type="button" aria-label="管理推荐" title="管理推荐" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1"></circle><path d="M19.4 13.6a7.7 7.7 0 0 0 0-3.2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-2.7-1.6L14 2h-4l-.3 2.8a7.5 7.5 0 0 0-2.7 1.6l-2.4-1-2 3.4 2 1.6a7.7 7.7 0 0 0 0 3.2l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 2.7 1.6L10 22h4l.3-2.8a7.5 7.5 0 0 0 2.7-1.6l2.4 1 2-3.4-2-1.6Z"></path></svg>
+        </button>
+      </div>
+      <div class="rec-rail-list" id="recRailList"></div>
+    </div>
+  </aside>
 
   <!-- right info panel (playing) -->
   <aside class="info-panel" id="infoPanel" aria-hidden="true" aria-label="Album information">
@@ -403,6 +437,63 @@
         <p class="login-status" id="loginStatus" role="status">正在生成二维码…</p>
         <button class="login-refresh" id="loginRefresh" type="button">刷新二维码</button>
       </div>
+    </div>
+  </section>
+
+  <!-- author recommendations: admin modal -->
+  <section class="rec-admin-layer" id="recAdminLayer" hidden aria-label="推荐管理">
+    <div class="rec-admin-backdrop" data-close-rec-admin></div>
+    <div class="rec-admin-panel" role="dialog" aria-modal="true" aria-labelledby="recAdminTitle">
+      <header class="rec-admin-head">
+        <div>
+          <p class="rec-admin-kicker">AUTHOR'S PICKS · 推荐管理</p>
+          <h2 class="rec-admin-title" id="recAdminTitle">推荐管理</h2>
+        </div>
+        <button class="rec-admin-close" type="button" data-close-rec-admin aria-label="关闭推荐管理">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+        </button>
+      </header>
+      <div class="rec-admin-list" id="recAdminList">
+        <div class="rec-admin-grid" id="recAdminGrid"></div>
+      </div>
+      <form class="rec-form" id="recForm" novalidate hidden>
+        <div class="rec-form-head">
+          <h3 class="rec-form-title" id="recFormTitle">添加推荐</h3>
+          <button class="text-btn" type="button" id="recFormBack">返回列表</button>
+        </div>
+        <div class="rec-form-field">
+          <span class="rec-form-label">选择专辑 <em>Album</em></span>
+          <div class="rec-form-search">
+            <input class="rec-form-input" id="recFormSearch" type="search" placeholder="输入专辑名称查找" autocomplete="off" spellcheck="false">
+            <button class="pill-btn pill-btn--solid" type="button" id="recFormSearchBtn">查找</button>
+          </div>
+          <div class="rec-form-results" id="recFormResults" hidden></div>
+          <div class="rec-form-picked" id="recFormPicked" hidden></div>
+        </div>
+        <label class="rec-form-field">
+          <span class="rec-form-label">推荐理由 <em>Reason</em></span>
+          <textarea class="rec-form-input rec-form-textarea" id="recFormReason" rows="4" maxlength="6000" placeholder="写下你推荐这张专辑的理由"></textarea>
+        </label>
+        <div class="rec-form-row">
+          <label class="rec-form-field">
+            <span class="rec-form-label">推荐日期 <em>Date</em></span>
+            <input class="rec-form-input" id="recFormDate" type="date">
+          </label>
+          <label class="rec-form-field">
+            <span class="rec-form-label">自定义编号 <em>ECH-XXX</em></span>
+            <input class="rec-form-input" id="recFormCatalog" type="text" maxlength="48" placeholder="ECH-XXX">
+          </label>
+        </div>
+        <label class="rec-form-field">
+          <span class="rec-form-label">备注 <em>Note</em></span>
+          <input class="rec-form-input" id="recFormNote" type="text" maxlength="600" placeholder="可选，仅用于管理">
+        </label>
+        <p class="rec-form-error" id="recFormError" hidden></p>
+        <div class="rec-form-actions">
+          <button class="pill-btn pill-btn--solid" type="submit" id="recFormSubmit">确定添加推荐</button>
+          <button class="pill-btn" type="button" id="recFormCancel">取消</button>
+        </div>
+      </form>
     </div>
   </section>
 
