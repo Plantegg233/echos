@@ -1439,10 +1439,10 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .68; }
   font-size: 8px;
   letter-spacing: .16em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--ink) 58%, transparent);
+  color: color-mix(in srgb, var(--p-text, #241e1a) 58%, transparent);
 }
 .booklet-palette-label { opacity: .6; }
-.booklet-palette-name { font-family: var(--font-serif); font-style: italic; font-size: 12px; letter-spacing: .02em; text-transform: none; color: color-mix(in srgb, var(--ink) 80%, transparent); }
+.booklet-palette-name { font-family: var(--font-serif); font-style: italic; font-size: 12px; letter-spacing: .02em; text-transform: none; color: color-mix(in srgb, var(--p-text, #241e1a) 80%, transparent); }
 .booklet-dots { display: inline-flex; gap: 4px; margin-left: auto; }
 .booklet-dots i { width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.14); }
 .booklet-ornament {
@@ -1809,6 +1809,11 @@ html[data-theme="night"] .deck { filter: drop-shadow(0 40px 42px rgba(0, 0, 0, .
 @keyframes returnIn { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
 .panel-pack #packAllBtn { margin-left: auto; }
 .panel-pack #packAllBtn[hidden] { display: none; }
+.panel-pack #recLibraryBtn { margin-left: auto; color: var(--ink); }
+.panel-pack #recLibraryBtn[hidden] { display: none; }
+.panel-pack #recLibraryBtn:not([hidden]) ~ #packAllBtn { margin-left: 0; }
+.panel-pack #recLibraryBtn.is-added { color: var(--ink-soft); opacity: .62; }
+.panel-pack #recLibraryBtn svg { width: 13px; height: 13px; }
 
 /* panel entrance: staggered, calm */
 .info-panel.is-visible .panel-head,

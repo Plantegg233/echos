@@ -17,7 +17,7 @@ Open it in a browser to browse the shelf, search NetEase albums and play real au
 
 > The online build relies on public CORS relays and public audio resolvers, so a search may take a dozen seconds and playback availability depends on those third-party services. `Sign in` now supports NetEase QR login through a stateless Netlify backend; the session is stored as an encrypted token in this browser, with no local service required. For more reliable search and a fully local session, the local service is still recommended.
 >
-> Since v12, the star in the top bar opens the author's recommendations. The author's NetEase account (user ID `1339611742`) can manage them from the gear in the “Past picks” rail. Recommendations live in Netlify Blobs and need no extra database.
+> As of v12–v13, the star in the top bar opens the author's recommendations. The author's NetEase account (user ID `1339611742`) can manage them from the gear in the “Past picks” rail. The same album can be recommended more than once, each recommendation carries a time to the second and is published by Beijing date and time; recommendations live in Netlify Blobs and need no extra database.
 
 ## What is this
 
@@ -25,12 +25,12 @@ Echos is not another list-style music player. It turns “pick a record, open th
 
 - **Shelf view** — three display layouts (Front / Sides / Halo), wheel zoom, drag-to-pan, hover cards.
 - **Wall view** — a masonry wall that keeps every cover's original aspect ratio. Clicking a cover makes it fly to the centre while morphing into a front-facing jewel case.
-- **Inspect** — drag to rotate a CD case in 360°, open its lid from the centre hinge, zoom with the wheel; the CD and the turntable can be handled and aligned like physical objects.
-- **Playing** — the CD really flies from the tray into the turntable, lands, and only then starts playback. The case can still open and close while playing. Track list, seek bar, previous / next, volume and the full liner-notes reader live in the right panel. The player keeps the last five audio objects cached, so returning to the previous track usually avoids a fresh load; when signed in, the official source is only a fallback after the public resolvers fail, so it does not slow normal playback.
+- **Inspect** — drag to rotate a CD case in 360°, open its lid from the centre hinge, zoom with the wheel; releasing after more than a full turn leaves the angle where it is with no visible spin-back; the palette text inside the lid is fixed to the cover palette instead of following the day/night theme; the CD and the turntable can be handled and aligned like physical objects.
+- **Playing** — the CD really flies from the tray into the turntable, lands, and only then starts playback. The case can still open and close while playing. Track list, seek bar, previous / next, volume and the full liner-notes reader live in the right panel; when playback starts from the recommendation flow, the panel instead shows the selected occurrence's reason and a “Read the full reason” link. The player keeps the last five audio objects cached, so returning to the previous track usually avoids a fresh load; when signed in, the official source is only a fallback after the public resolvers fail, so it does not slow normal playback. On the recommendation playing page an `Add to library` / `In library` button appears left of `Put away all`; it is hidden during ordinary playback.
 - **Sound** — subtle, realistic sounds for dragging, landing, opening the case and pressing buttons (no sound on automatic track advance).
 - **Day / Night** — warm paper white or near-black copper; the transition is animated and remembered.
 - **Online / Offline** — the three bundled albums work completely offline; when online you can search NetEase albums, add them to your shelf, and play real audio. The online build also supports NetEase QR login.
-- **Author's picks (v12)** — a star in the top bar opens the author's latest recommendation; it can be inspected and played, with a reason, a past-picks rail and a custom `[ECH-XXX]` code.
+- **Author's picks (v12–v13)** — a star in the top bar opens the author's latest recommendation; the same album can be recommended multiple times with second-precision timestamps; it can be inspected and played, with a reason, a past-picks rail and a custom `[ECH-XXX]` code.
 
 | Open case | Now playing |
 | --- | --- |
@@ -82,8 +82,8 @@ You can also open `index.html` directly: the shelf, case inspection and the thre
 | Action | Effect |
 | --- | --- |
 | Click a case / a wall tile | Fly to the centre and enter inspection |
-| Click the top-bar star | Open the author's picks; shows “这里空空如也...” when nothing is published |
-| Drag the inspected case | 360° rotation (`Shift` + drag for a small Z rotation); works while playing too |
+| Click the top-bar star | Open the author's latest published recommendation; shows “这里空空如也...” when nothing is published |
+| Drag the inspected case | 360° rotation (`Shift` + drag for a small Z rotation); works while playing too, with no spin-back after releasing a multi-turn drag |
 | Click the lid / `Open case` | Open or close the lid, even while playing; it rotates around the centre hinge |
 | Drag the CD from the tray | The CD rises to the pointer in 3D; near the case or the deck it aligns parallel to that object; drop on the deck to play, or on a closed case to auto-open → insert → close |
 | Drag the CD from the deck back to the case | It glides back into the tray; it can also be dropped elsewhere |
@@ -99,19 +99,20 @@ You can also open `index.html` directly: the shelf, case inspection and the thre
 
 See the [development docs](./docs/DEVELOPMENT.md) for more shortcuts and accessibility details.
 
-## Author's picks (v12)
+## Author's picks (v12–v13)
 
-A star now sits between search and the day/night switch. Clicking it opens the author's most recent recommendation that has reached its date:
+A star now sits between search and the day/night switch. Clicking it opens the author's most recent published recommendation:
 
 - With no recommendations it shows “这里空空如也...” and only a `Home` action.
 - With a recommendation it shows “收到了新的专辑推荐！” and dock actions `Open case` / `Home` / `Add to library`; the case and CD can be inspected, opened and played as usual.
-- A recommendation album's `[ECH-XXX]` code can be customised; the panel summary becomes the recommendation reason and the reader link becomes “Read the full reason”.
-- The reader shows the reason above the album story plus a slightly tilted stamp, “茄 在 YY.MM.DD 推荐了这张专辑！”.
-- While playing a recommendation, a hideable “往期推荐” rail appears on the left with 1:1 covers sorted newest first; the current album is dimmed. Once opened, the rail stays open while switching picks.
+- A recommendation album's `[ECH-XXX]` code can be customised.
+- In the full reader, the upper-right corner carries an enlarged stamp, “茄 在 YY.MM.DD ...推荐了这张专辑！”, with the date shown only to the day. When an album has been recommended several times, stamps stack newest first: the 2nd uses “又”, the 3rd “双”, the 4th “叒”, the 5th “叕”, the 6th “叕又”, and later ones show “第 N 次”. The reason block is one box, newest first, each entry showing “第 N 次推荐”, a precise `YYYY-MM-DD HH:MM:SS` timestamp and the reason; the “推荐理由 / WHY THIS RECORD” label and rule are gone. The reader also shows an album's recommendation times and reasons (public records) for any album that has recommendations, even when it was not opened through the recommendation flow.
+- The right panel depends on where playback came from: for the recommendation flow (opened from the star, the current recommendation or the past-picks rail) it shows the selected occurrence's reason and the reader link “Read the full reason”; for ordinary shelf / wall / library playback it shows the album description and “Read the full story”.
+- On the recommendation playing page, an `Add to library` / `In library` button sits left of `Put away all` (`In library`, disabled, once the album is in your library); the button is hidden during ordinary playback. While playing a recommendation, a hideable “往期推荐” rail appears on the left with 1:1 covers sorted newest first; multiple recommendations of the same album each get their own entry and the current one is dimmed. Once opened, the rail stays open while switching picks; clicking another cover switches to that occurrence.
 - `Add to library` adds the recommended album to your own shelf, after which it behaves like any other album.
-- Dates use Beijing time: an item appears in the star, the rail and the public API only once its date has arrived. Future items are visible in the admin panel only, dimmed and marked “未推送”.
+- Recommendation times are precise to the second (Beijing time): the same album can be recommended multiple times, and publication is gated on the Beijing date and time — it appears in the star, the rail and the public API only once `now >= recommendedAt`; legacy date-only records default to `00:00:00` Beijing. Unpublished items are visible in the admin panel only, dimmed and marked “未推送”. Each album's ordinal counts all of its records, including unpublished ones; the public list is sorted newest first by `recommendedAt`.
 
-The admin entry is visible only to NetEase user ID `1339611742`: hover the “往期推荐” title to reveal a gear, then open the management panel. The first tile is a plus for choosing an album and filling in the reason, date, note and custom `[ECH-XXX]` code; existing picks are sorted newest first, show their date on hover, and can be edited or deleted. The server re-checks the admin identity for every management call.
+The admin entry is visible only to NetEase user ID `1339611742`: hover the “往期推荐” title to reveal a gear, then open the management panel. The first tile is a plus for choosing an album and filling in the reason, the recommendation date + time (to the second), a note and a custom `[ECH-XXX]` code; existing picks are sorted newest first, show the full date and time on hover, and can be edited or deleted. The server re-checks the admin identity for every management call.
 
 All recommendations live in one site-level Netlify Blobs store (`site:echos-recommendations`); local mode writes `.cache/recommendations.json`. No database, extra server or hosting account is needed. See the [development docs](./docs/DEVELOPMENT.md) for the API and deployment details.
 
@@ -162,7 +163,7 @@ All recommendations live in one site-level Netlify Blobs store (`site:echos-reco
 - The live site <https://plantegg233.github.io/echos/> is published from the `gh-pages` branch (with `Echos-standalone.html` as `index.html`); update that branch whenever you rebuild the single-file build.
 - The online-login backend lives in `serverless/` and is deployed at `https://echos-netease-api.netlify.app/api`. Deployment uses the Netlify Build API with a zip containing `serverless/`, `netlify/` and `netlify.toml`, plus an `ECHOS_SESSION_SECRET` (32+ chars, stored only in Netlify env). Do not add an `/api/*` redirect; the function already exposes its route through `config.path`.
 - Recommendations are stored in the site-level Netlify Blobs store `site:echos-recommendations` (the Functions runtime provides the Blobs context; no extra token is needed), or in `echos/.cache/recommendations.json` locally. Admin read/write calls accept only NetEase user ID `1339611742`.
-- Architecture, local API, online login flow, verification notes and the v4–v12 changelog are in [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md).
+- Architecture, local API, online login flow, verification notes and the v4–v13 changelog are in [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md).
 
 ## Author
 

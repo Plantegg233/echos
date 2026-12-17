@@ -1317,6 +1317,7 @@
     particlesW: 0,
     particlesH: 0
   };
+  let recFetchPromise = null;
 
   function inspectIsMobile() { return window.innerWidth <= 820; }
 
@@ -2522,9 +2523,9 @@
     document.body.classList.remove('is-rotating');
     if (inspectDrag.moved) {
       suppressClickUntil = performance.now() + 260;
-      /* same face, short angle — see wrapInspectAngle */
-      inspect.ry = wrapInspectAngle(inspect.ry);
-      applyInspectRotation();
+      /* Keep the visible rotation continuous. The short equivalent is only
+         derived when a return/pack animation needs it (shelfReturnOrigin), so
+         releasing the pointer never triggers a CSS transition unwind. */
     }
     inspectDrag = null;
   }
@@ -3315,6 +3316,7 @@
     updateTitleForStage();
     if (player.isPlaying && onDeck && !tickRaf) startTicker();
     renderDock();
+    syncRecLibraryButton();
   }
 
   /* ==========================================================================
@@ -4967,12 +4969,69 @@
       String(account.user.userId == null ? '' : account.user.userId) === REC_ADMIN_ID);
   }
 
+  function recTimeString(value, fallback) {
+    const s = String(value == null ? '' : value).trim();
+    if (/^\d{2}:\d{2}:\d{2}$/.test(s)) return s;
+    if (/^\d{2}:\d{2}$/.test(s)) return s + ':00';
+    return fallback == null ? '00:00:00' : fallback;
+  }
+
+  function recDateTimeMs(rec) {
+    if (!rec) return 0;
+    let t = Date.parse(String(rec.recommendedAt || ''));
+    if (!isFinite(t) && rec.date) {
+      t = Date.parse(String(rec.date) + 'T' + recTimeString(rec.time) + '+08:00');
+    }
+    return isFinite(t) ? t : 0;
+  }
+
+  /* The right-hand panel switches to the selected recommendation's reason only
+     while the listener is inside the recommendation flow. The same album opened
+     from the shelf or wall keeps its own album description. */
   function recommendationForAlbum(album) {
-    return album && album.recommendation ? album.recommendation : null;
+    if (!album || inspect.origin !== 'recommend' || !recState.currentId) return null;
+    const item = recItemById(recState.currentId);
+    if (!item || String(item.album.id) !== String(album.id)) return null;
+    return item.rec;
+  }
+
+  /* All published recommendations for an album, newest first. Used by the liner
+     reader, which can show the recommendation history from ordinary playback
+     as well as from inside the recommendation flow. */
+  function recommendationsForAlbum(album) {
+    if (!album) return [];
+    const nid = album.neteaseId == null ? '' : String(album.neteaseId);
+    const rid = album.id == null ? '' : String(album.id);
+    return recState.items.filter(function (item) {
+      const a = item && item.album;
+      if (!a) return false;
+      return (!!nid && String(a.neteaseId) === nid) || (!!rid && String(a.id) === rid);
+    }).map(function (item) { return item.rec; }).sort(function (a, b) {
+      return recDateTimeMs(b) - recDateTimeMs(a) ||
+        (Number(b && b.ordinal) || 0) - (Number(a && a.ordinal) || 0);
+    });
+  }
+
+  function recOrdinalWord(n) {
+    switch (Number(n) || 1) {
+      case 1: return '';
+      case 2: return '又';
+      case 3: return '双';
+      case 4: return '叒';
+      case 5: return '叕';
+      case 6: return '叕又';
+      default: return '第' + (Number(n) || 1) + '次';
+    }
   }
 
   function recAlbumFromRecord(rec) {
     if (!rec || !rec.album) return null;
+    const time = recTimeString(rec.time, '00:00:00');
+    let recommendedAt = String(rec.recommendedAt || '');
+    if (!recommendedAt && rec.date) {
+      const parsed = Date.parse(String(rec.date) + 'T' + time + '+08:00');
+      if (isFinite(parsed)) recommendedAt = new Date(parsed).toISOString();
+    }
     const album = normalizeAlbum(rec.album, {
       isSeed: false,
       id: 'rec-' + String(rec.id),
@@ -4985,6 +5044,9 @@
       id: String(rec.id),
       reason: String(rec.reason || ''),
       date: String(rec.date || ''),
+      time: time,
+      recommendedAt: recommendedAt,
+      ordinal: Number(rec.ordinal) || 0,
       note: String(rec.note || ''),
       catalogCode: String(rec.catalogCode || ''),
       published: rec.published !== false,
@@ -5020,7 +5082,22 @@
     try {
       await fetchPublicRecommendations();
       syncRecommendationChrome();
+      if (typeof window.CustomEvent === 'function') {
+        try { window.dispatchEvent(new CustomEvent('echos:recommendations')); } catch (err) { /* ignore */ }
+      }
     } catch (err) { /* keep the last known list; admin writes still succeeded */ }
+  }
+
+  function ensurePublicRecommendations() {
+    if (recState.loaded) return Promise.resolve(recState.items);
+    if (!recFetchPromise) {
+      recFetchPromise = refreshPublicRecommendations().then(function () {
+        return recState.items;
+      }, function () { return recState.items; }).finally(function () {
+        recFetchPromise = null;
+      });
+    }
+    return recFetchPromise;
   }
 
   async function onRecStarClick() {
@@ -5189,8 +5266,17 @@
       const album = item.album;
       const current = String(item.rec.id) === String(recState.currentId);
       const img = album.cover ? coverUrl(album, 360) : '';
-      return '<button class="rec-rail-item' + (current ? ' is-current' : '') + '" type="button" data-rec-id="' + esc(item.rec.id) + '" aria-label="' + esc(album.name + ' — ' + album.artist) + '" aria-pressed="' + String(current) + '">' +
+      const ord = Number(item.rec.ordinal) || 0;
+      const ordWord = ord > 1 ? recOrdinalWord(ord) : '';
+      const when = [item.rec.date, item.rec.time].filter(Boolean).join(' ');
+      const ordLong = ord > 1 ? ordWord + '推荐' : '';
+      const label = album.name + ' — ' + album.artist +
+        (ordLong ? ' · ' + ordLong : '') + (when ? ' · ' + when : '');
+      const title = album.name + (when ? ' · ' + when : '') +
+        (ordLong ? ' · ' + ordLong : '');
+      return '<button class="rec-rail-item' + (current ? ' is-current' : '') + '" type="button" data-rec-id="' + esc(item.rec.id) + '" aria-label="' + esc(label) + '" title="' + esc(title) + '" aria-pressed="' + String(current) + '">' +
         (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" draggable="false" onerror="this.style.opacity=0">' : '') +
+        (ordWord ? '<span class="rec-rail-ord" aria-hidden="true">' + esc(ordWord) + '</span>' : '') +
         '</button>';
     }).join('');
   }
@@ -5460,7 +5546,6 @@
         catalog: nextCatalogCode(), addedAt: Date.now()
       });
       if (!added || !added.tracks.length) throw new Error('The album could not be added.');
-      if (album.recommendation) added.recommendation = album.recommendation;
       customAlbums.push(added);
       refreshLibraryAfterChange();
       showToast('《' + added.name + '》已加入唱片架', {
@@ -5471,11 +5556,42 @@
       });
       announce('Added ' + added.name + ' by ' + added.artist);
       updateDockVisibility();
+      syncRecLibraryButton();
     } catch (err) {
       showToast(shortError(err), { icon: 'info', duration: 4800 });
     } finally {
       addBusy = false;
     }
+  }
+
+  function recLibraryAlbum() {
+    if (scene !== 'playing' || inspect.origin !== 'recommend') return null;
+    if (!recState.currentId || !player.albumId) return null;
+    const item = recItemByAlbumId(player.albumId);
+    if (!item || String(item.rec.id) !== String(recState.currentId)) return null;
+    return getAlbum(player.albumId);
+  }
+
+  function syncRecLibraryButton() {
+    const btn = dom.recLibraryBtn;
+    if (!btn) return;
+    const album = recLibraryAlbum();
+    if (!album) {
+      btn.hidden = true;
+      btn.disabled = true;
+      return;
+    }
+    const inLibrary = isResultInLibrary({ id: album.neteaseId });
+    btn.hidden = false;
+    btn.disabled = inLibrary || addBusy;
+    btn.classList.toggle('is-added', inLibrary);
+    btn.setAttribute('aria-label', inLibrary ? 'Already in library' : 'Add to library');
+    if (dom.recLibraryBtnLabel) dom.recLibraryBtnLabel.textContent = inLibrary ? 'In library' : 'Add to library';
+  }
+
+  function onRecLibraryClick() {
+    const album = recLibraryAlbum();
+    if (album) addRecommendationToLibrary(album.id);
   }
 
   /* ---------- admin: recommendation list + edit form ---------- */
@@ -5530,7 +5646,7 @@
           '</button>' +
           '<button class="rec-admin-action rec-admin-action--del" type="button" data-rec-del="' + esc(rec.id) + '" aria-label="删除推荐" title="删除">' + ICON.trash + '</button>' +
         '</div>' +
-        '<span class="rec-admin-date">' + esc(rec.date || '') + '</span>' +
+        '<span class="rec-admin-date">' + esc((rec.date || '') + (rec.time ? ' ' + rec.time : '')) + '</span>' +
       '</div>';
     });
     if (!items.length) html += '<p class="rec-admin-empty">还没有推荐。点左上角的加号添加第一张。</p>';
@@ -5620,6 +5736,12 @@
     }).join('');
   }
 
+  function beijingNowParts() {
+    const d = new Date(Date.now() + 8 * 3600 * 1000);
+    const iso = d.toISOString();
+    return { date: iso.slice(0, 10), time: iso.slice(11, 19) };
+  }
+
   function openRecForm(mode, recId) {
     if (!isRecommendationAdmin()) return;
     recState.formMode = mode === 'edit' ? 'edit' : 'add';
@@ -5633,7 +5755,9 @@
     renderRecFormPicked(null);
     if (dom.recFormTitle) dom.recFormTitle.textContent = recState.formMode === 'edit' ? '修改推荐' : '添加推荐';
     if (dom.recFormSubmit) dom.recFormSubmit.textContent = recState.formMode === 'edit' ? '保存修改' : '确定添加推荐';
-    if (dom.recFormDate) dom.recFormDate.value = recState.today || new Date().toISOString().slice(0, 10);
+    const nowBeijing = beijingNowParts();
+    if (dom.recFormDate) dom.recFormDate.value = recState.today || nowBeijing.date;
+    if (dom.recFormTime) dom.recFormTime.value = nowBeijing.time;
     if (dom.recAdminList) dom.recAdminList.hidden = true;
     if (dom.recForm) dom.recForm.hidden = false;
     if (recState.formMode === 'edit') {
@@ -5642,6 +5766,7 @@
         recState.formAlbum = rec.album || null;
         if (dom.recFormReason) dom.recFormReason.value = rec.reason || '';
         if (dom.recFormDate) dom.recFormDate.value = rec.date || '';
+        if (dom.recFormTime) dom.recFormTime.value = recTimeString(rec.time, '00:00:00');
         if (dom.recFormCatalog) dom.recFormCatalog.value = rec.catalogCode || '';
         if (dom.recFormNote) dom.recFormNote.value = rec.note || '';
         renderRecFormPicked(rec.album);
@@ -5706,17 +5831,19 @@
     const album = recState.formAlbum;
     const reason = dom.recFormReason ? dom.recFormReason.value.trim() : '';
     const date = dom.recFormDate ? dom.recFormDate.value : '';
+    const time = recTimeString(dom.recFormTime ? dom.recFormTime.value : '', '');
     const note = dom.recFormNote ? dom.recFormNote.value.trim() : '';
     const catalogCode = dom.recFormCatalog ? dom.recFormCatalog.value.trim() : '';
     if (!album || !Array.isArray(album.tracks) || !album.tracks.length) { recAdminError('请选择一张有效的专辑。'); return; }
     if (!reason) { recAdminError('请填写推荐理由。'); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { recAdminError('请选择推荐日期。'); return; }
+    if (!/^\d{2}:\d{2}:\d{2}$/.test(time)) { recAdminError('请选择推荐时间（北京时间，精确到秒）。'); return; }
     if (catalogCode && catalogCode.length > 60) { recAdminError('自定义编号太长了。'); return; }
     recState.formBusy = true;
     recAdminError('');
     if (dom.recFormSubmit) { dom.recFormSubmit.disabled = true; dom.recFormSubmit.textContent = '正在保存…'; }
     try {
-      const body = { album: recFormAlbumPayload(album), reason: reason, date: date, note: note, catalogCode: catalogCode };
+      const body = { album: recFormAlbumPayload(album), reason: reason, date: date, time: time, note: note, catalogCode: catalogCode };
       if (recState.formMode === 'edit') {
         await recommendApi('/recommendations/' + encodeURIComponent(recState.formId), { method: 'PUT', auth: true, body: body, timeout: 20000 });
       } else {
@@ -5753,6 +5880,10 @@
   }
 
   window.Echos.recommendationFor = recommendationForAlbum;
+  window.Echos.recommendationsFor = recommendationsForAlbum;
+  window.Echos.ensureRecommendations = ensurePublicRecommendations;
+  window.Echos.refreshRecommendations = refreshPublicRecommendations;
+  window.Echos.recOrdinalWord = recOrdinalWord;
 
   /* ---------- dock + panel + deck wiring helpers (bound in Part 4) ---------- */
   function onDockClick(e) {
@@ -6748,6 +6879,7 @@
     on(dom.muteBtn, 'click', toggleMute);
     on(dom.volume, 'input', function () { setVolume(dom.volume.value, { silent: true }); });
     on(dom.packAllBtn, 'click', function () { putAwayAll(); });
+    on(dom.recLibraryBtn, 'click', onRecLibraryClick);
     on(dom.returnPrompt, 'click', function () {
       if (busy || packing.active || !returnReadyNow()) return;
       returnCaseToLibraryView(inspect.origin === 'wall' ? 'wall' : 'shelf');
@@ -6859,6 +6991,7 @@
       bindEvents();
       setBootReady();
       refreshLoginStatus();
+      ensurePublicRecommendations();
     } catch (err) {
       showBootError(err);
     }

@@ -157,6 +157,7 @@
     prevBtn: byId('prevBtn'), playBtn: byId('playBtn'), playBtnIco: byId('playBtnIco'),
     nextBtn: byId('nextBtn'), muteBtn: byId('muteBtn'), muteIco: byId('muteIco'), volume: byId('volume'),
     returnBtn: byId('returnBtn'), packAllBtn: byId('packAllBtn'),
+    recLibraryBtn: byId('recLibraryBtn'), recLibraryBtnLabel: byId('recLibraryBtnLabel'),
 
     firstHint: byId('firstHint'), returnPrompt: byId('returnPrompt'),
     loginLayer: byId('loginLayer'), loginQr: byId('loginQr'), loginStatus: byId('loginStatus'),
@@ -179,6 +180,7 @@
     recForm: byId('recForm'), recFormTitle: byId('recFormTitle'), recFormSearch: byId('recFormSearch'),
     recFormSearchBtn: byId('recFormSearchBtn'), recFormResults: byId('recFormResults'),
     recFormPicked: byId('recFormPicked'), recFormReason: byId('recFormReason'), recFormDate: byId('recFormDate'),
+    recFormTime: byId('recFormTime'),
     recFormCatalog: byId('recFormCatalog'), recFormNote: byId('recFormNote'), recFormError: byId('recFormError'),
     recFormSubmit: byId('recFormSubmit'), recFormBack: byId('recFormBack'), recFormCancel: byId('recFormCancel'),
 

@@ -23,6 +23,7 @@ import qrcode from './vendor/qrcode.mjs';
 import {
   ADMIN_NETEASE_ID,
   RecommendationStoreError,
+  decorateRecommendations,
   normalizeRecommendationInput,
   publicRecommendations,
   readRecommendations,
@@ -577,18 +578,20 @@ async function requireAdmin(request, secret, env) {
 }
 
 async function listPublicRecommendations(env) {
-  const today = todayBeijing();
+  const now = new Date();
+  const today = todayBeijing(now);
   const all = await readRecommendations(env);
-  const recommendations = publicRecommendations(all, today);
+  const recommendations = publicRecommendations(all, now);
   return jsonResponse(200, { ok: true, recommendations, today }, env);
 }
 
 async function listAdminRecommendations(request, secret, env) {
   const auth = await requireAdmin(request, secret, env);
   if (auth.response) return auth.response;
-  const today = todayBeijing();
-  const all = sortRecommendations(await readRecommendations(env)).map((rec) => ({
-    ...rec, published: isPublished(rec, today),
+  const now = new Date();
+  const today = todayBeijing(now);
+  const all = sortRecommendations(decorateRecommendations(await readRecommendations(env))).map((rec) => ({
+    ...rec, published: isPublished(rec, now),
   }));
   return jsonResponse(200, { ok: true, recommendations: all, today }, env);
 }
@@ -601,7 +604,14 @@ async function createRecommendation(request, secret, env) {
   const list = await readRecommendations(env);
   list.push(rec);
   await writeRecommendations(env, list);
-  return jsonResponse(201, { ok: true, recommendation: rec, today: todayBeijing() }, env);
+  const now = new Date();
+  const decorated = decorateRecommendations(list);
+  const recommendation = decorated.find((r) => r && String(r.id) === String(rec.id)) || { ...rec, ordinal: 1 };
+  return jsonResponse(201, {
+    ok: true,
+    recommendation: { ...recommendation, published: isPublished(recommendation, now) },
+    today: todayBeijing(now),
+  }, env);
 }
 
 async function updateRecommendation(request, secret, env, id) {
@@ -614,7 +624,14 @@ async function updateRecommendation(request, secret, env, id) {
   const updated = normalizeRecommendationInput(body, list[index]);
   list[index] = updated;
   await writeRecommendations(env, list);
-  return jsonResponse(200, { ok: true, recommendation: updated, today: todayBeijing() }, env);
+  const now = new Date();
+  const decorated = decorateRecommendations(list);
+  const recommendation = decorated.find((r) => r && String(r.id) === String(updated.id)) || { ...updated, ordinal: 1 };
+  return jsonResponse(200, {
+    ok: true,
+    recommendation: { ...recommendation, published: isPublished(recommendation, now) },
+    today: todayBeijing(now),
+  }, env);
 }
 
 async function deleteRecommendation(request, secret, env, id) {
@@ -643,7 +660,7 @@ export async function handleRequest(request, env = process.env) {
   try {
     if (path === '/health') {
       return jsonResponse(200, {
-        ok: true, service: 'echos-online-auth', version: 2, configured: secret.length >= 32,
+        ok: true, service: 'echos-online-auth', version: 3, configured: secret.length >= 32,
         recommendations: storeKind(env),
       }, env);
     }

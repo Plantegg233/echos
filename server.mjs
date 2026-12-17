@@ -24,6 +24,7 @@ import qrcode from './tools/qrcode.mjs';
 import {
   ADMIN_NETEASE_ID,
   RecommendationStoreError,
+  decorateRecommendations,
   normalizeRecommendationInput,
   publicRecommendations,
   readRecommendations,
@@ -1240,17 +1241,18 @@ async function handleRecommendations(req, res, url, method) {
     } catch (err) {
       throw err;
     }
-    const today = todayBeijing();
+    const now = new Date();
+    const today = todayBeijing(now);
     if (isAdminList) {
       const auth = await requireLocalAdmin();
       if (auth.error) return sendJson(req, res, auth.error[0], auth.error[1]);
       return sendJson(req, res, 200, {
         ok: true,
         today,
-        recommendations: sortRecommendations(all).map((rec) => ({ ...rec, published: isPublished(rec, today) })),
+        recommendations: sortRecommendations(decorateRecommendations(all)).map((rec) => ({ ...rec, published: isPublished(rec, now) })),
       });
     }
-    return sendJson(req, res, 200, { ok: true, today, recommendations: publicRecommendations(all, today) });
+    return sendJson(req, res, 200, { ok: true, today, recommendations: publicRecommendations(all, now) });
   }
 
   if (pathname === '/api/recommendations' && method === 'POST') {
@@ -1261,7 +1263,13 @@ async function handleRecommendations(req, res, url, method) {
     const all = await readRecommendations(process.env);
     all.push(rec);
     await writeRecommendations(process.env, all);
-    return sendJson(req, res, 201, { ok: true, recommendation: rec, today: todayBeijing() });
+    const now = new Date();
+    const recommendation = decorateRecommendations(all).find((r) => r && String(r.id) === String(rec.id)) || { ...rec, ordinal: 1 };
+    return sendJson(req, res, 201, {
+      ok: true,
+      recommendation: { ...recommendation, published: isPublished(recommendation, now) },
+      today: todayBeijing(now),
+    });
   }
 
   if (idMatch && (method === 'PUT' || method === 'DELETE')) {
@@ -1280,7 +1288,13 @@ async function handleRecommendations(req, res, url, method) {
     const updated = normalizeRecommendationInput(body, all[index]);
     all[index] = updated;
     await writeRecommendations(process.env, all);
-    return sendJson(req, res, 200, { ok: true, recommendation: updated, today: todayBeijing() });
+    const now = new Date();
+    const recommendation = decorateRecommendations(all).find((r) => r && String(r.id) === String(updated.id)) || { ...updated, ordinal: 1 };
+    return sendJson(req, res, 200, {
+      ok: true,
+      recommendation: { ...recommendation, published: isPublished(recommendation, now) },
+      today: todayBeijing(now),
+    });
   }
 
   return sendJson(req, res, 405, { error: 'method_not_allowed', message: 'Method not allowed.' }, { Allow: 'GET, POST, PUT, DELETE, OPTIONS' });

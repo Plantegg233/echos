@@ -149,6 +149,7 @@
       '<button class="liner-close" id="linerClose" type="button" aria-label="关闭完整介绍" data-close-liner>',
         '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
       '</button>',
+      '<div class="liner-rec-stamps" id="linerRecStamps" aria-live="polite" hidden></div>',
       '<div class="liner-scroll" id="linerScroll" tabindex="0">',
         '<header class="liner-head">',
           '<div class="liner-sleeve" id="linerSleeve">',
@@ -234,6 +235,9 @@
         closeLiner();
       }
     });
+    window.addEventListener('echos:recommendations', function () {
+      if (linerOpen && linerAlbum && linerLayer) fillLinerRecs(linerAlbum);
+    });
   }
 
   function setLinerCover(album, initial) {
@@ -270,6 +274,101 @@
     img.src = url;
   }
 
+  function recMs(rec) {
+    if (!rec) return 0;
+    var t = Date.parse(String(rec.recommendedAt || ''));
+    if (!isFinite(t) && rec.date) {
+      var time = String(rec.time || '00:00:00');
+      if (/^\d{2}:\d{2}$/.test(time)) time += ':00';
+      t = Date.parse(String(rec.date) + 'T' + time + '+08:00');
+    }
+    return isFinite(t) ? t : 0;
+  }
+
+  function recBeijingDate(rec) {
+    var date = rec && rec.date ? String(rec.date) : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) && rec && rec.recommendedAt) {
+      var t = Date.parse(String(rec.recommendedAt));
+      if (isFinite(t)) date = new Date(t + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    }
+    return date;
+  }
+
+  function recShortDate(rec) {
+    var date = recBeijingDate(rec);
+    return date ? date.slice(2).replace(/-/g, '.') : '';
+  }
+
+  function recTimeLabel(rec) {
+    if (!rec) return '';
+    var s = rec.time ? String(rec.time) : '';
+    if (/^\d{2}:\d{2}$/.test(s)) s += ':00';
+    if (/^\d{2}:\d{2}:\d{2}$/.test(s)) return s;
+    var t = Date.parse(String(rec.recommendedAt || ''));
+    if (!isFinite(t)) return '';
+    return new Date(t + 8 * 3600 * 1000).toISOString().slice(11, 19);
+  }
+
+  function recOrdinalMark(n) {
+    if (window.Echos && typeof window.Echos.recOrdinalWord === 'function') {
+      try { return window.Echos.recOrdinalWord(n); } catch (err) { /* ignore */ }
+    }
+    return n === 2 ? '又' : n === 3 ? '双' : n === 4 ? '叒' : n === 5 ? '叕' : n === 6 ? '叕又' : '';
+  }
+
+  function fillLinerRecs(album) {
+    var recs = [];
+    try {
+      if (window.Echos && typeof window.Echos.recommendationsFor === 'function') recs = window.Echos.recommendationsFor(album) || [];
+    } catch (err) { recs = []; }
+    if ((!Array.isArray(recs) || !recs.length) && album && album.recommendation) recs = [album.recommendation];
+    recs = (Array.isArray(recs) ? recs : []).filter(function (r) { return r && r.reason; }).slice().sort(function (a, b) {
+      return recMs(b) - recMs(a) || (Number(b.ordinal) || 0) - (Number(a.ordinal) || 0);
+    });
+
+    var panel = byId('linerPanel');
+    var stamps = byId('linerRecStamps');
+    var storyEl = linerLayer ? linerLayer.querySelector('.liner-story') : null;
+    var recBox = byId('linerRec');
+    if (!recs.length) {
+      if (panel) panel.classList.remove('has-rec-stamps');
+      if (stamps) { stamps.hidden = true; stamps.innerHTML = ''; }
+      if (recBox) { recBox.hidden = true; recBox.innerHTML = ''; }
+      return;
+    }
+
+    if (panel) panel.classList.add('has-rec-stamps');
+    if (stamps) {
+      stamps.hidden = false;
+      stamps.innerHTML = recs.map(function (rec, i) {
+        var n = Number(rec.ordinal) || (recs.length - i);
+        var dateText = recShortDate(rec);
+        return '<p class="liner-rec-stamp">茄 在 ' + escHtml(dateText) + ' ' +
+          escHtml(recOrdinalMark(n)) + '推荐了这张专辑！</p>';
+      }).join('');
+    }
+    if (!recBox && storyEl) {
+      recBox = doc.createElement('section');
+      recBox.id = 'linerRec';
+      recBox.className = 'liner-rec';
+      storyEl.insertBefore(recBox, storyEl.firstChild);
+    }
+    if (recBox) {
+      recBox.hidden = false;
+      recBox.innerHTML = recs.map(function (rec, i) {
+        var n = Number(rec.ordinal) || (recs.length - i);
+        var date = recBeijingDate(rec);
+        var time = recTimeLabel(rec);
+        var when = [date, time].filter(Boolean).join(' ');
+        return '<article class="liner-rec-entry">' +
+          '<p class="liner-rec-meta"><span>第 ' + n + ' 次推荐</span>' +
+            (when ? '<time>' + escHtml(when) + '</time>' : '') + '</p>' +
+          '<p class="liner-rec-reason">' + escHtml(String(rec.reason)).replace(/\n/g, '<br>') + '</p>' +
+        '</article>';
+      }).join('');
+    }
+  }
+
   function fillLiner(album) {
     var title = album.name || 'Untitled';
     var initial = initialOf(title);
@@ -299,31 +398,10 @@
     var metaEl = byId('linerMeta');
     if (metaEl) metaEl.innerHTML = chips.map(function (c) { return '<span class="liner-chip">' + c + '</span>'; }).join('');
 
-    /* Author's reason sits directly above the album story. */
-    var rec = album.recommendation || null;
-    if (!rec && window.Echos && typeof window.Echos.recommendationFor === 'function') {
-      try { rec = window.Echos.recommendationFor(album); } catch (err) { rec = null; }
-    }
-    var storyEl = linerLayer ? linerLayer.querySelector('.liner-story') : null;
-    var recBox = byId('linerRec');
-    if (rec && rec.reason) {
-      if (!recBox && storyEl) {
-        recBox = doc.createElement('section');
-        recBox.id = 'linerRec';
-        recBox.className = 'liner-rec';
-        storyEl.insertBefore(recBox, storyEl.firstChild);
-      }
-      if (recBox) {
-        var dateText = rec.date ? String(rec.date).slice(2).replace(/-/g, '.') : '';
-        recBox.hidden = false;
-        recBox.innerHTML = '<p class="liner-rec-stamp">茄 在 ' + escHtml(dateText) + ' 推荐了这张专辑！</p>' +
-          '<p class="liner-label">Why this record<em>推荐理由</em></p>' +
-          '<p class="liner-rec-reason">' + escHtml(String(rec.reason)).replace(/\n/g, '<br>') + '</p>';
-      }
-    } else if (recBox) {
-      recBox.hidden = true;
-      recBox.innerHTML = '';
-    }
+    /* Author's recommendations belong with the liner notes. The modal shows
+       the full history; the right-hand panel only switches to a reason while
+       the listener is inside the recommendation flow. */
+    fillLinerRecs(album);
 
     var raw = album.description == null ? '' : String(album.description);
     var text = raw.replace(/\r\n?/g, '\n').trim();
@@ -379,6 +457,9 @@
     if (!linerLayer || !album) return;
     linerAlbum = album;
     fillLiner(album);
+    if (window.Echos && typeof window.Echos.ensureRecommendations === 'function') {
+      try { window.Echos.ensureRecommendations(); } catch (err) { /* ignore */ }
+    }
     var active = doc.activeElement;
     linerLastFocus = active && active !== doc.body ? active : null;
     window.clearTimeout(linerTimer);

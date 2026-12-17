@@ -1472,10 +1472,10 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .68; }
   font-size: 8px;
   letter-spacing: .16em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--ink) 58%, transparent);
+  color: color-mix(in srgb, var(--p-text, #241e1a) 58%, transparent);
 }
 .booklet-palette-label { opacity: .6; }
-.booklet-palette-name { font-family: var(--font-serif); font-style: italic; font-size: 12px; letter-spacing: .02em; text-transform: none; color: color-mix(in srgb, var(--ink) 80%, transparent); }
+.booklet-palette-name { font-family: var(--font-serif); font-style: italic; font-size: 12px; letter-spacing: .02em; text-transform: none; color: color-mix(in srgb, var(--p-text, #241e1a) 80%, transparent); }
 .booklet-dots { display: inline-flex; gap: 4px; margin-left: auto; }
 .booklet-dots i { width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.14); }
 .booklet-ornament {
@@ -1842,6 +1842,11 @@ html[data-theme="night"] .deck { filter: drop-shadow(0 40px 42px rgba(0, 0, 0, .
 @keyframes returnIn { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
 .panel-pack #packAllBtn { margin-left: auto; }
 .panel-pack #packAllBtn[hidden] { display: none; }
+.panel-pack #recLibraryBtn { margin-left: auto; color: var(--ink); }
+.panel-pack #recLibraryBtn[hidden] { display: none; }
+.panel-pack #recLibraryBtn:not([hidden]) ~ #packAllBtn { margin-left: 0; }
+.panel-pack #recLibraryBtn.is-added { color: var(--ink-soft); opacity: .62; }
+.panel-pack #recLibraryBtn svg { width: 13px; height: 13px; }
 
 /* panel entrance: staggered, calm */
 .info-panel.is-visible .panel-head,
@@ -4668,6 +4673,23 @@ html[data-theme="night"] .liner-wash {
     gap: 16px;
     padding-right: 30px;
   }
+  .liner-panel.has-rec-stamps .liner-head { padding-right: 30px; }
+  .liner-rec-stamps {
+    position: static;
+    width: auto;
+    max-width: none;
+    align-items: flex-start;
+    gap: 3px;
+    padding: 42px 20px 0;
+    text-align: left;
+  }
+  .liner-rec-stamp {
+    font-size: 17px;
+    transform: none;
+    white-space: normal;
+  }
+  .liner-rec { padding: 18px 18px 20px 20px; }
+  .liner-rec-reason { font-size: 16px; }
   .liner-sleeve { border-radius: 12px; }
   .liner-sleeve-fallback { font-size: 48px; }
   .liner-kicker { margin-bottom: 10px; font-size: 7.5px; letter-spacing: .16em; }
@@ -4992,6 +5014,7 @@ html[data-theme="night"] .ambient-cover img.is-preblurred {
 .rec-rail-item.is-current { opacity: .32; filter: saturate(.8); }
 .rec-rail-item.is-current:hover { opacity: .46; }
 .rec-rail-item.is-future { opacity: .24; filter: grayscale(1); cursor: default; }
+.rec-rail-ord { position: absolute; right: 7px; bottom: 7px; min-width: 22px; padding: 4px 7px; border-radius: 999px; background: color-mix(in srgb, var(--paper) 88%, transparent); color: var(--ink); font-family: var(--font-serif); font-size: 11px; line-height: 1; letter-spacing: .04em; text-align: center; box-shadow: 0 2px 10px rgba(0, 0, 0, .14); pointer-events: none; }
 
 .rec-admin-layer { position: fixed; inset: 0; z-index: 460; display: flex; align-items: center; justify-content: center; padding: 24px; }
 .rec-admin-layer[hidden] { display: none !important; }
@@ -5032,6 +5055,7 @@ html[data-theme="night"] .ambient-cover img.is-preblurred {
 .rec-form-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
 .rec-form-textarea { resize: vertical; min-height: 104px; }
 .rec-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.rec-form-row--datetime { grid-template-columns: 1fr 1fr 1.25fr; }
 .rec-form-search { display: flex; gap: 8px; align-items: center; }
 .rec-form-search .rec-form-input { flex: 1; }
 .rec-form-results { display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow-y: auto; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--paper) 88%, transparent); }
@@ -5076,38 +5100,87 @@ html[data-theme="night"] .ambient-cover img.is-preblurred {
 }
 
 /* --------------------------------------------------------------------------
-   Author's reason inside the liner notes + the switch-out easing
+   Author's recommendations inside the liner notes + the switch-out easing.
+   The date stamps live in the top-right corner of the sheet (newest first);
+   the reason box below holds every recommendation, also newest first.
    -------------------------------------------------------------------------- */
-.liner-rec {
-  position: relative;
-  margin: 0 0 30px;
-  padding: 20px 22px 22px;
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
-  border-radius: 14px;
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--accent) 9%, transparent), transparent 58%),
-    color-mix(in srgb, var(--paper) 44%, transparent);
+.liner-panel.has-rec-stamps .liner-head {
+  padding-right: clamp(190px, 36%, 330px);
+}
+.liner-rec-stamps {
+  position: absolute;
+  top: 72px;
+  right: 46px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  width: min(41%, 330px);
+  pointer-events: none;
+  text-align: right;
 }
 .liner-rec-stamp {
-  margin: 0 0 14px;
-  text-align: right;
+  margin: 0;
   font-family: var(--font-serif);
-  font-size: 12px;
-  line-height: 1.4;
-  letter-spacing: .08em;
-  color: color-mix(in srgb, var(--accent) 88%, var(--ink));
-  transform: rotate(4deg);
+  font-size: clamp(16px, 1.82vw, 21px);
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: .045em;
+  color: color-mix(in srgb, var(--accent) 90%, var(--ink));
+  transform: rotate(2.2deg);
   transform-origin: right center;
+  white-space: nowrap;
 }
-.liner-rec .liner-label { margin-top: 0; }
+.liner-rec {
+  position: relative;
+  margin: 0 0 34px;
+  padding: 22px 28px 24px 30px;
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line));
+  border-left: 3px solid color-mix(in srgb, var(--accent) 78%, var(--ink));
+  border-radius: 6px 18px 18px 6px;
+  background:
+    linear-gradient(112deg, color-mix(in srgb, var(--accent) 10%, transparent) 0%, transparent 55%),
+    color-mix(in srgb, var(--paper) 55%, transparent);
+  box-shadow:
+    0 18px 42px -32px var(--shadow),
+    inset 0 1px 0 color-mix(in srgb, #fff 30%, transparent);
+}
+.liner-rec-entry + .liner-rec-entry {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid color-mix(in srgb, var(--accent) 16%, var(--line));
+}
+.liner-rec-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px 18px;
+  margin: 0 0 8px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.liner-rec-meta > span {
+  color: color-mix(in srgb, var(--accent) 88%, var(--ink));
+  letter-spacing: .16em;
+}
+.liner-rec-meta time { white-space: nowrap; }
 .liner-rec-reason {
-  margin: 14px 0 0;
-  font-size: 14px;
-  line-height: 2;
-  letter-spacing: .025em;
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(16px, 1.75vw, 20px);
+  line-height: 1.95;
+  letter-spacing: .015em;
   color: var(--ink);
   white-space: normal;
 }
+.liner-rec .liner-label { display: none; }
 
 /* recommendation view out-transition (used by the rail switcher) */
 .inspect-layer.is-rec-leaving,
@@ -5500,6 +5573,10 @@ html[data-theme="night"] .ambient-cover img.is-preblurred {
         </div>
       </div>
       <div class="panel-pack">
+        <button class="text-btn panel-library-btn" id="recLibraryBtn" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+          <span id="recLibraryBtnLabel">Add to library</span>
+        </button>
         <button class="text-btn" id="packAllBtn" type="button">
           Put away all
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5L13 17.5"></path></svg>
@@ -5627,10 +5704,14 @@ html[data-theme="night"] .ambient-cover img.is-preblurred {
           <span class="rec-form-label">推荐理由 <em>Reason</em></span>
           <textarea class="rec-form-input rec-form-textarea" id="recFormReason" rows="4" maxlength="6000" placeholder="写下你推荐这张专辑的理由"></textarea>
         </label>
-        <div class="rec-form-row">
+        <div class="rec-form-row rec-form-row--datetime">
           <label class="rec-form-field">
             <span class="rec-form-label">推荐日期 <em>Date</em></span>
             <input class="rec-form-input" id="recFormDate" type="date">
+          </label>
+          <label class="rec-form-field">
+            <span class="rec-form-label">推荐时间 <em>Time · 北京时间</em></span>
+            <input class="rec-form-input" id="recFormTime" type="time" step="1" placeholder="HH:MM:SS">
           </label>
           <label class="rec-form-field">
             <span class="rec-form-label">自定义编号 <em>ECH-XXX</em></span>
@@ -6156,6 +6237,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     prevBtn: byId('prevBtn'), playBtn: byId('playBtn'), playBtnIco: byId('playBtnIco'),
     nextBtn: byId('nextBtn'), muteBtn: byId('muteBtn'), muteIco: byId('muteIco'), volume: byId('volume'),
     returnBtn: byId('returnBtn'), packAllBtn: byId('packAllBtn'),
+    recLibraryBtn: byId('recLibraryBtn'), recLibraryBtnLabel: byId('recLibraryBtnLabel'),
 
     firstHint: byId('firstHint'), returnPrompt: byId('returnPrompt'),
     loginLayer: byId('loginLayer'), loginQr: byId('loginQr'), loginStatus: byId('loginStatus'),
@@ -6178,6 +6260,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     recForm: byId('recForm'), recFormTitle: byId('recFormTitle'), recFormSearch: byId('recFormSearch'),
     recFormSearchBtn: byId('recFormSearchBtn'), recFormResults: byId('recFormResults'),
     recFormPicked: byId('recFormPicked'), recFormReason: byId('recFormReason'), recFormDate: byId('recFormDate'),
+    recFormTime: byId('recFormTime'),
     recFormCatalog: byId('recFormCatalog'), recFormNote: byId('recFormNote'), recFormError: byId('recFormError'),
     recFormSubmit: byId('recFormSubmit'), recFormBack: byId('recFormBack'), recFormCancel: byId('recFormCancel'),
 
@@ -8911,6 +8994,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     particlesW: 0,
     particlesH: 0
   };
+  let recFetchPromise = null;
 
   function inspectIsMobile() { return window.innerWidth <= 820; }
 
@@ -10116,9 +10200,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     document.body.classList.remove('is-rotating');
     if (inspectDrag.moved) {
       suppressClickUntil = performance.now() + 260;
-      /* same face, short angle — see wrapInspectAngle */
-      inspect.ry = wrapInspectAngle(inspect.ry);
-      applyInspectRotation();
+      /* Keep the visible rotation continuous. The short equivalent is only
+         derived when a return/pack animation needs it (shelfReturnOrigin), so
+         releasing the pointer never triggers a CSS transition unwind. */
     }
     inspectDrag = null;
   }
@@ -10909,6 +10993,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     updateTitleForStage();
     if (player.isPlaying && onDeck && !tickRaf) startTicker();
     renderDock();
+    syncRecLibraryButton();
   }
 
   /* ==========================================================================
@@ -12561,12 +12646,69 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       String(account.user.userId == null ? '' : account.user.userId) === REC_ADMIN_ID);
   }
 
+  function recTimeString(value, fallback) {
+    const s = String(value == null ? '' : value).trim();
+    if (/^\d{2}:\d{2}:\d{2}$/.test(s)) return s;
+    if (/^\d{2}:\d{2}$/.test(s)) return s + ':00';
+    return fallback == null ? '00:00:00' : fallback;
+  }
+
+  function recDateTimeMs(rec) {
+    if (!rec) return 0;
+    let t = Date.parse(String(rec.recommendedAt || ''));
+    if (!isFinite(t) && rec.date) {
+      t = Date.parse(String(rec.date) + 'T' + recTimeString(rec.time) + '+08:00');
+    }
+    return isFinite(t) ? t : 0;
+  }
+
+  /* The right-hand panel switches to the selected recommendation's reason only
+     while the listener is inside the recommendation flow. The same album opened
+     from the shelf or wall keeps its own album description. */
   function recommendationForAlbum(album) {
-    return album && album.recommendation ? album.recommendation : null;
+    if (!album || inspect.origin !== 'recommend' || !recState.currentId) return null;
+    const item = recItemById(recState.currentId);
+    if (!item || String(item.album.id) !== String(album.id)) return null;
+    return item.rec;
+  }
+
+  /* All published recommendations for an album, newest first. Used by the liner
+     reader, which can show the recommendation history from ordinary playback
+     as well as from inside the recommendation flow. */
+  function recommendationsForAlbum(album) {
+    if (!album) return [];
+    const nid = album.neteaseId == null ? '' : String(album.neteaseId);
+    const rid = album.id == null ? '' : String(album.id);
+    return recState.items.filter(function (item) {
+      const a = item && item.album;
+      if (!a) return false;
+      return (!!nid && String(a.neteaseId) === nid) || (!!rid && String(a.id) === rid);
+    }).map(function (item) { return item.rec; }).sort(function (a, b) {
+      return recDateTimeMs(b) - recDateTimeMs(a) ||
+        (Number(b && b.ordinal) || 0) - (Number(a && a.ordinal) || 0);
+    });
+  }
+
+  function recOrdinalWord(n) {
+    switch (Number(n) || 1) {
+      case 1: return '';
+      case 2: return '又';
+      case 3: return '双';
+      case 4: return '叒';
+      case 5: return '叕';
+      case 6: return '叕又';
+      default: return '第' + (Number(n) || 1) + '次';
+    }
   }
 
   function recAlbumFromRecord(rec) {
     if (!rec || !rec.album) return null;
+    const time = recTimeString(rec.time, '00:00:00');
+    let recommendedAt = String(rec.recommendedAt || '');
+    if (!recommendedAt && rec.date) {
+      const parsed = Date.parse(String(rec.date) + 'T' + time + '+08:00');
+      if (isFinite(parsed)) recommendedAt = new Date(parsed).toISOString();
+    }
     const album = normalizeAlbum(rec.album, {
       isSeed: false,
       id: 'rec-' + String(rec.id),
@@ -12579,6 +12721,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       id: String(rec.id),
       reason: String(rec.reason || ''),
       date: String(rec.date || ''),
+      time: time,
+      recommendedAt: recommendedAt,
+      ordinal: Number(rec.ordinal) || 0,
       note: String(rec.note || ''),
       catalogCode: String(rec.catalogCode || ''),
       published: rec.published !== false,
@@ -12614,7 +12759,22 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     try {
       await fetchPublicRecommendations();
       syncRecommendationChrome();
+      if (typeof window.CustomEvent === 'function') {
+        try { window.dispatchEvent(new CustomEvent('echos:recommendations')); } catch (err) { /* ignore */ }
+      }
     } catch (err) { /* keep the last known list; admin writes still succeeded */ }
+  }
+
+  function ensurePublicRecommendations() {
+    if (recState.loaded) return Promise.resolve(recState.items);
+    if (!recFetchPromise) {
+      recFetchPromise = refreshPublicRecommendations().then(function () {
+        return recState.items;
+      }, function () { return recState.items; }).finally(function () {
+        recFetchPromise = null;
+      });
+    }
+    return recFetchPromise;
   }
 
   async function onRecStarClick() {
@@ -12783,8 +12943,17 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       const album = item.album;
       const current = String(item.rec.id) === String(recState.currentId);
       const img = album.cover ? coverUrl(album, 360) : '';
-      return '<button class="rec-rail-item' + (current ? ' is-current' : '') + '" type="button" data-rec-id="' + esc(item.rec.id) + '" aria-label="' + esc(album.name + ' — ' + album.artist) + '" aria-pressed="' + String(current) + '">' +
+      const ord = Number(item.rec.ordinal) || 0;
+      const ordWord = ord > 1 ? recOrdinalWord(ord) : '';
+      const when = [item.rec.date, item.rec.time].filter(Boolean).join(' ');
+      const ordLong = ord > 1 ? ordWord + '推荐' : '';
+      const label = album.name + ' — ' + album.artist +
+        (ordLong ? ' · ' + ordLong : '') + (when ? ' · ' + when : '');
+      const title = album.name + (when ? ' · ' + when : '') +
+        (ordLong ? ' · ' + ordLong : '');
+      return '<button class="rec-rail-item' + (current ? ' is-current' : '') + '" type="button" data-rec-id="' + esc(item.rec.id) + '" aria-label="' + esc(label) + '" title="' + esc(title) + '" aria-pressed="' + String(current) + '">' +
         (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" draggable="false" onerror="this.style.opacity=0">' : '') +
+        (ordWord ? '<span class="rec-rail-ord" aria-hidden="true">' + esc(ordWord) + '</span>' : '') +
         '</button>';
     }).join('');
   }
@@ -13054,7 +13223,6 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         catalog: nextCatalogCode(), addedAt: Date.now()
       });
       if (!added || !added.tracks.length) throw new Error('The album could not be added.');
-      if (album.recommendation) added.recommendation = album.recommendation;
       customAlbums.push(added);
       refreshLibraryAfterChange();
       showToast('《' + added.name + '》已加入唱片架', {
@@ -13065,11 +13233,42 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       });
       announce('Added ' + added.name + ' by ' + added.artist);
       updateDockVisibility();
+      syncRecLibraryButton();
     } catch (err) {
       showToast(shortError(err), { icon: 'info', duration: 4800 });
     } finally {
       addBusy = false;
     }
+  }
+
+  function recLibraryAlbum() {
+    if (scene !== 'playing' || inspect.origin !== 'recommend') return null;
+    if (!recState.currentId || !player.albumId) return null;
+    const item = recItemByAlbumId(player.albumId);
+    if (!item || String(item.rec.id) !== String(recState.currentId)) return null;
+    return getAlbum(player.albumId);
+  }
+
+  function syncRecLibraryButton() {
+    const btn = dom.recLibraryBtn;
+    if (!btn) return;
+    const album = recLibraryAlbum();
+    if (!album) {
+      btn.hidden = true;
+      btn.disabled = true;
+      return;
+    }
+    const inLibrary = isResultInLibrary({ id: album.neteaseId });
+    btn.hidden = false;
+    btn.disabled = inLibrary || addBusy;
+    btn.classList.toggle('is-added', inLibrary);
+    btn.setAttribute('aria-label', inLibrary ? 'Already in library' : 'Add to library');
+    if (dom.recLibraryBtnLabel) dom.recLibraryBtnLabel.textContent = inLibrary ? 'In library' : 'Add to library';
+  }
+
+  function onRecLibraryClick() {
+    const album = recLibraryAlbum();
+    if (album) addRecommendationToLibrary(album.id);
   }
 
   /* ---------- admin: recommendation list + edit form ---------- */
@@ -13124,7 +13323,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
           '</button>' +
           '<button class="rec-admin-action rec-admin-action--del" type="button" data-rec-del="' + esc(rec.id) + '" aria-label="删除推荐" title="删除">' + ICON.trash + '</button>' +
         '</div>' +
-        '<span class="rec-admin-date">' + esc(rec.date || '') + '</span>' +
+        '<span class="rec-admin-date">' + esc((rec.date || '') + (rec.time ? ' ' + rec.time : '')) + '</span>' +
       '</div>';
     });
     if (!items.length) html += '<p class="rec-admin-empty">还没有推荐。点左上角的加号添加第一张。</p>';
@@ -13214,6 +13413,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }).join('');
   }
 
+  function beijingNowParts() {
+    const d = new Date(Date.now() + 8 * 3600 * 1000);
+    const iso = d.toISOString();
+    return { date: iso.slice(0, 10), time: iso.slice(11, 19) };
+  }
+
   function openRecForm(mode, recId) {
     if (!isRecommendationAdmin()) return;
     recState.formMode = mode === 'edit' ? 'edit' : 'add';
@@ -13227,7 +13432,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     renderRecFormPicked(null);
     if (dom.recFormTitle) dom.recFormTitle.textContent = recState.formMode === 'edit' ? '修改推荐' : '添加推荐';
     if (dom.recFormSubmit) dom.recFormSubmit.textContent = recState.formMode === 'edit' ? '保存修改' : '确定添加推荐';
-    if (dom.recFormDate) dom.recFormDate.value = recState.today || new Date().toISOString().slice(0, 10);
+    const nowBeijing = beijingNowParts();
+    if (dom.recFormDate) dom.recFormDate.value = recState.today || nowBeijing.date;
+    if (dom.recFormTime) dom.recFormTime.value = nowBeijing.time;
     if (dom.recAdminList) dom.recAdminList.hidden = true;
     if (dom.recForm) dom.recForm.hidden = false;
     if (recState.formMode === 'edit') {
@@ -13236,6 +13443,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         recState.formAlbum = rec.album || null;
         if (dom.recFormReason) dom.recFormReason.value = rec.reason || '';
         if (dom.recFormDate) dom.recFormDate.value = rec.date || '';
+        if (dom.recFormTime) dom.recFormTime.value = recTimeString(rec.time, '00:00:00');
         if (dom.recFormCatalog) dom.recFormCatalog.value = rec.catalogCode || '';
         if (dom.recFormNote) dom.recFormNote.value = rec.note || '';
         renderRecFormPicked(rec.album);
@@ -13300,17 +13508,19 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const album = recState.formAlbum;
     const reason = dom.recFormReason ? dom.recFormReason.value.trim() : '';
     const date = dom.recFormDate ? dom.recFormDate.value : '';
+    const time = recTimeString(dom.recFormTime ? dom.recFormTime.value : '', '');
     const note = dom.recFormNote ? dom.recFormNote.value.trim() : '';
     const catalogCode = dom.recFormCatalog ? dom.recFormCatalog.value.trim() : '';
     if (!album || !Array.isArray(album.tracks) || !album.tracks.length) { recAdminError('请选择一张有效的专辑。'); return; }
     if (!reason) { recAdminError('请填写推荐理由。'); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { recAdminError('请选择推荐日期。'); return; }
+    if (!/^\d{2}:\d{2}:\d{2}$/.test(time)) { recAdminError('请选择推荐时间（北京时间，精确到秒）。'); return; }
     if (catalogCode && catalogCode.length > 60) { recAdminError('自定义编号太长了。'); return; }
     recState.formBusy = true;
     recAdminError('');
     if (dom.recFormSubmit) { dom.recFormSubmit.disabled = true; dom.recFormSubmit.textContent = '正在保存…'; }
     try {
-      const body = { album: recFormAlbumPayload(album), reason: reason, date: date, note: note, catalogCode: catalogCode };
+      const body = { album: recFormAlbumPayload(album), reason: reason, date: date, time: time, note: note, catalogCode: catalogCode };
       if (recState.formMode === 'edit') {
         await recommendApi('/recommendations/' + encodeURIComponent(recState.formId), { method: 'PUT', auth: true, body: body, timeout: 20000 });
       } else {
@@ -13347,6 +13557,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   }
 
   window.Echos.recommendationFor = recommendationForAlbum;
+  window.Echos.recommendationsFor = recommendationsForAlbum;
+  window.Echos.ensureRecommendations = ensurePublicRecommendations;
+  window.Echos.refreshRecommendations = refreshPublicRecommendations;
+  window.Echos.recOrdinalWord = recOrdinalWord;
 
   /* ---------- dock + panel + deck wiring helpers (bound in Part 4) ---------- */
   function onDockClick(e) {
@@ -14342,6 +14556,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     on(dom.muteBtn, 'click', toggleMute);
     on(dom.volume, 'input', function () { setVolume(dom.volume.value, { silent: true }); });
     on(dom.packAllBtn, 'click', function () { putAwayAll(); });
+    on(dom.recLibraryBtn, 'click', onRecLibraryClick);
     on(dom.returnPrompt, 'click', function () {
       if (busy || packing.active || !returnReadyNow()) return;
       returnCaseToLibraryView(inspect.origin === 'wall' ? 'wall' : 'shelf');
@@ -14453,6 +14668,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       bindEvents();
       setBootReady();
       refreshLoginStatus();
+      ensurePublicRecommendations();
     } catch (err) {
       showBootError(err);
     }
@@ -14614,6 +14830,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       '<button class="liner-close" id="linerClose" type="button" aria-label="关闭完整介绍" data-close-liner>',
         '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
       '</button>',
+      '<div class="liner-rec-stamps" id="linerRecStamps" aria-live="polite" hidden></div>',
       '<div class="liner-scroll" id="linerScroll" tabindex="0">',
         '<header class="liner-head">',
           '<div class="liner-sleeve" id="linerSleeve">',
@@ -14699,6 +14916,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         closeLiner();
       }
     });
+    window.addEventListener('echos:recommendations', function () {
+      if (linerOpen && linerAlbum && linerLayer) fillLinerRecs(linerAlbum);
+    });
   }
 
   function setLinerCover(album, initial) {
@@ -14735,6 +14955,101 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     img.src = url;
   }
 
+  function recMs(rec) {
+    if (!rec) return 0;
+    var t = Date.parse(String(rec.recommendedAt || ''));
+    if (!isFinite(t) && rec.date) {
+      var time = String(rec.time || '00:00:00');
+      if (/^\d{2}:\d{2}$/.test(time)) time += ':00';
+      t = Date.parse(String(rec.date) + 'T' + time + '+08:00');
+    }
+    return isFinite(t) ? t : 0;
+  }
+
+  function recBeijingDate(rec) {
+    var date = rec && rec.date ? String(rec.date) : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) && rec && rec.recommendedAt) {
+      var t = Date.parse(String(rec.recommendedAt));
+      if (isFinite(t)) date = new Date(t + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    }
+    return date;
+  }
+
+  function recShortDate(rec) {
+    var date = recBeijingDate(rec);
+    return date ? date.slice(2).replace(/-/g, '.') : '';
+  }
+
+  function recTimeLabel(rec) {
+    if (!rec) return '';
+    var s = rec.time ? String(rec.time) : '';
+    if (/^\d{2}:\d{2}$/.test(s)) s += ':00';
+    if (/^\d{2}:\d{2}:\d{2}$/.test(s)) return s;
+    var t = Date.parse(String(rec.recommendedAt || ''));
+    if (!isFinite(t)) return '';
+    return new Date(t + 8 * 3600 * 1000).toISOString().slice(11, 19);
+  }
+
+  function recOrdinalMark(n) {
+    if (window.Echos && typeof window.Echos.recOrdinalWord === 'function') {
+      try { return window.Echos.recOrdinalWord(n); } catch (err) { /* ignore */ }
+    }
+    return n === 2 ? '又' : n === 3 ? '双' : n === 4 ? '叒' : n === 5 ? '叕' : n === 6 ? '叕又' : '';
+  }
+
+  function fillLinerRecs(album) {
+    var recs = [];
+    try {
+      if (window.Echos && typeof window.Echos.recommendationsFor === 'function') recs = window.Echos.recommendationsFor(album) || [];
+    } catch (err) { recs = []; }
+    if ((!Array.isArray(recs) || !recs.length) && album && album.recommendation) recs = [album.recommendation];
+    recs = (Array.isArray(recs) ? recs : []).filter(function (r) { return r && r.reason; }).slice().sort(function (a, b) {
+      return recMs(b) - recMs(a) || (Number(b.ordinal) || 0) - (Number(a.ordinal) || 0);
+    });
+
+    var panel = byId('linerPanel');
+    var stamps = byId('linerRecStamps');
+    var storyEl = linerLayer ? linerLayer.querySelector('.liner-story') : null;
+    var recBox = byId('linerRec');
+    if (!recs.length) {
+      if (panel) panel.classList.remove('has-rec-stamps');
+      if (stamps) { stamps.hidden = true; stamps.innerHTML = ''; }
+      if (recBox) { recBox.hidden = true; recBox.innerHTML = ''; }
+      return;
+    }
+
+    if (panel) panel.classList.add('has-rec-stamps');
+    if (stamps) {
+      stamps.hidden = false;
+      stamps.innerHTML = recs.map(function (rec, i) {
+        var n = Number(rec.ordinal) || (recs.length - i);
+        var dateText = recShortDate(rec);
+        return '<p class="liner-rec-stamp">茄 在 ' + escHtml(dateText) + ' ' +
+          escHtml(recOrdinalMark(n)) + '推荐了这张专辑！</p>';
+      }).join('');
+    }
+    if (!recBox && storyEl) {
+      recBox = doc.createElement('section');
+      recBox.id = 'linerRec';
+      recBox.className = 'liner-rec';
+      storyEl.insertBefore(recBox, storyEl.firstChild);
+    }
+    if (recBox) {
+      recBox.hidden = false;
+      recBox.innerHTML = recs.map(function (rec, i) {
+        var n = Number(rec.ordinal) || (recs.length - i);
+        var date = recBeijingDate(rec);
+        var time = recTimeLabel(rec);
+        var when = [date, time].filter(Boolean).join(' ');
+        return '<article class="liner-rec-entry">' +
+          '<p class="liner-rec-meta"><span>第 ' + n + ' 次推荐</span>' +
+            (when ? '<time>' + escHtml(when) + '</time>' : '') + '</p>' +
+          '<p class="liner-rec-reason">' + escHtml(String(rec.reason)).replace(/\n/g, '<br>') + '</p>' +
+        '</article>';
+      }).join('');
+    }
+  }
+
   function fillLiner(album) {
     var title = album.name || 'Untitled';
     var initial = initialOf(title);
@@ -14764,31 +15079,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     var metaEl = byId('linerMeta');
     if (metaEl) metaEl.innerHTML = chips.map(function (c) { return '<span class="liner-chip">' + c + '</span>'; }).join('');
 
-    /* Author's reason sits directly above the album story. */
-    var rec = album.recommendation || null;
-    if (!rec && window.Echos && typeof window.Echos.recommendationFor === 'function') {
-      try { rec = window.Echos.recommendationFor(album); } catch (err) { rec = null; }
-    }
-    var storyEl = linerLayer ? linerLayer.querySelector('.liner-story') : null;
-    var recBox = byId('linerRec');
-    if (rec && rec.reason) {
-      if (!recBox && storyEl) {
-        recBox = doc.createElement('section');
-        recBox.id = 'linerRec';
-        recBox.className = 'liner-rec';
-        storyEl.insertBefore(recBox, storyEl.firstChild);
-      }
-      if (recBox) {
-        var dateText = rec.date ? String(rec.date).slice(2).replace(/-/g, '.') : '';
-        recBox.hidden = false;
-        recBox.innerHTML = '<p class="liner-rec-stamp">茄 在 ' + escHtml(dateText) + ' 推荐了这张专辑！</p>' +
-          '<p class="liner-label">Why this record<em>推荐理由</em></p>' +
-          '<p class="liner-rec-reason">' + escHtml(String(rec.reason)).replace(/\n/g, '<br>') + '</p>';
-      }
-    } else if (recBox) {
-      recBox.hidden = true;
-      recBox.innerHTML = '';
-    }
+    /* Author's recommendations belong with the liner notes. The modal shows
+       the full history; the right-hand panel only switches to a reason while
+       the listener is inside the recommendation flow. */
+    fillLinerRecs(album);
 
     var raw = album.description == null ? '' : String(album.description);
     var text = raw.replace(/\r\n?/g, '\n').trim();
@@ -14844,6 +15138,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (!linerLayer || !album) return;
     linerAlbum = album;
     fillLiner(album);
+    if (window.Echos && typeof window.Echos.ensureRecommendations === 'function') {
+      try { window.Echos.ensureRecommendations(); } catch (err) { /* ignore */ }
+    }
     var active = doc.activeElement;
     linerLastFocus = active && active !== doc.body ? active : null;
     window.clearTimeout(linerTimer);

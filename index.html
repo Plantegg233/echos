@@ -347,6 +347,10 @@
         </div>
       </div>
       <div class="panel-pack">
+        <button class="text-btn panel-library-btn" id="recLibraryBtn" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+          <span id="recLibraryBtnLabel">Add to library</span>
+        </button>
         <button class="text-btn" id="packAllBtn" type="button">
           Put away all
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5L13 17.5"></path></svg>
@@ -474,10 +478,14 @@
           <span class="rec-form-label">推荐理由 <em>Reason</em></span>
           <textarea class="rec-form-input rec-form-textarea" id="recFormReason" rows="4" maxlength="6000" placeholder="写下你推荐这张专辑的理由"></textarea>
         </label>
-        <div class="rec-form-row">
+        <div class="rec-form-row rec-form-row--datetime">
           <label class="rec-form-field">
             <span class="rec-form-label">推荐日期 <em>Date</em></span>
             <input class="rec-form-input" id="recFormDate" type="date">
+          </label>
+          <label class="rec-form-field">
+            <span class="rec-form-label">推荐时间 <em>Time · 北京时间</em></span>
+            <input class="rec-form-input" id="recFormTime" type="time" step="1" placeholder="HH:MM:SS">
           </label>
           <label class="rec-form-field">
             <span class="rec-form-label">自定义编号 <em>ECH-XXX</em></span>

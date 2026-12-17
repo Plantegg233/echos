@@ -7,8 +7,10 @@
        No extra account, repo or package is required.
      - Local development: a JSON file (ECHOS_RECS_FILE), default .cache/recommendations.json.
 
-   Schedule: a recommendation becomes public when the Beijing calendar date
-   reaches its `date` (YYYY-MM-DD). Future items stay visible only to admins.
+   Schedule: a recommendation becomes public when the server's current UTC
+   instant reaches its `recommendedAt` (Beijing `date` + `time`). Legacy
+   date-only records fall back to 00:00:00 Beijing time, which matches the old
+   "date reached" behaviour. Future items stay visible only to admins.
    ========================================================================== */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -28,12 +30,17 @@ export class RecommendationStoreError extends Error {
 }
 
 /* --------------------------------------------------------------------------
-   Beijing date helpers
+   Beijing date/time helpers
    -------------------------------------------------------------------------- */
+const BEIJING_TZ = 'Asia/Shanghai';
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/;
+/* Sorts last in ascending recommendedAt order (valid ISO strings start with a digit). */
+const MISSING_AT = '~';
+
 export function todayBeijing(now) {
   const d = now instanceof Date ? now : new Date();
   const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+    timeZone: BEIJING_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
   }).formatToParts(d);
   const get = (t) => (parts.find((p) => p.type === t) || {}).value || '';
   return `${get('year')}-${get('month')}-${get('day')}`;
@@ -48,20 +55,146 @@ export function isValidDate(value) {
   return probe.getUTCFullYear() === y && probe.getUTCMonth() === m - 1 && probe.getUTCDate() === d;
 }
 
-export function isPublished(rec, today = todayBeijing()) {
-  return !!rec && typeof rec.date === 'string' && rec.date <= today;
+/** Strict 24-hour HH:MM:SS (Beijing wall-clock time). */
+export function isValidTime(value) {
+  return typeof value === 'string' && TIME_RE.test(value.trim());
 }
 
+/** Beijing wall-clock date + time (default 00:00:00) -> UTC ISO string, or '' when invalid. */
+export function beijingDateTimeToIso(date, time = '00:00:00') {
+  if (!isValidDate(date)) return '';
+  const t = isValidTime(time) ? time.trim() : '00:00:00';
+  const ms = Date.parse(`${date}T${t}+08:00`);
+  return Number.isNaN(ms) ? '' : new Date(ms).toISOString();
+}
+
+function beijingPartsOf(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: BEIJING_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(d);
+  const get = (t) => (parts.find((p) => p.type === t) || {}).value || '';
+  return {
+    date: `${get('year')}-${get('month')}-${get('day')}`,
+    time: `${get('hour')}:${get('minute')}:${get('second')}`,
+  };
+}
+
+/**
+ * Effective UTC instant of a record. Prefers a valid stored `recommendedAt`;
+ * legacy records without it fall back to `date` + `time` (or 00:00:00) +08:00.
+ * Returns '' when neither can be resolved. Never mutates the record.
+ */
+export function resolveRecommendedAt(rec) {
+  if (!rec || typeof rec !== 'object') return '';
+  const raw = rec.recommendedAt;
+  if (typeof raw === 'string' && raw.trim()) {
+    const ms = Date.parse(raw.trim());
+    if (!Number.isNaN(ms)) return new Date(ms).toISOString();
+  }
+  const date = typeof rec.date === 'string' ? rec.date.trim() : '';
+  if (!isValidDate(date)) return '';
+  return beijingDateTimeToIso(date, isValidTime(rec.time) ? rec.time.trim() : '00:00:00');
+}
+
+/**
+ * Visibility: server's current instant >= recommendedAt.
+ * `now` accepts a Date or a string. A YYYY-MM-DD string keeps the legacy
+ * date-only comparison (`rec.date <= now`); any other string is parsed as an
+ * instant. Defaults to the current time.
+ */
+export function isPublished(rec, now = new Date()) {
+  if (!rec || typeof rec !== 'object') return false;
+  if (typeof now === 'string') {
+    const s = now.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      return typeof rec.date === 'string' && rec.date <= s;
+    }
+    const ms = Date.parse(s);
+    if (Number.isNaN(ms)) return false;
+    now = new Date(ms);
+  } else if (!(now instanceof Date)) {
+    const ms = now == null ? Date.now() : Number(now);
+    now = new Date(Number.isNaN(ms) ? Date.now() : ms);
+  }
+  if (Number.isNaN(now.getTime())) return false;
+  const at = resolveRecommendedAt(rec);
+  if (!at) return false;
+  return now.getTime() >= Date.parse(at);
+}
+
+function cmpStr(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Newest recommendedAt first, then createdAt, then id (all descending). */
 export function sortRecommendations(list) {
   return (Array.isArray(list) ? list : []).slice().sort((a, b) => {
-    const byDate = String(b.date || '').localeCompare(String(a.date || ''));
-    if (byDate) return byDate;
-    return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    const byAt = cmpStr(String(resolveRecommendedAt(b) || ''), String(resolveRecommendedAt(a) || ''));
+    if (byAt) return byAt;
+    const byCreated = cmpStr(String((b && b.createdAt) || ''), String((a && a.createdAt) || ''));
+    if (byCreated) return byCreated;
+    return cmpStr(String((b && b.id) || ''), String((a && a.id) || ''));
   });
 }
 
-export function publicRecommendations(list, today = todayBeijing()) {
-  return sortRecommendations(list).filter((rec) => isPublished(rec, today));
+function albumGroupKey(rec) {
+  const id = rec && rec.album && rec.album.id;
+  return id == null ? '' : String(id);
+}
+
+/**
+ * Return decorated copies of every record (input order preserved):
+ *   - `time` (HH:MM:SS Beijing) and `recommendedAt` (ISO UTC) are filled with
+ *     the legacy fallbacks when missing/invalid;
+ *   - `ordinal` is the 1-based chronological position of this record among all
+ *     recommendations of the same `album.id` (unpublished ones included),
+ *     ordered by recommendedAt, then createdAt, then id ascending.
+ * Never mutates the input records and never rewrites storage data.
+ */
+export function decorateRecommendations(list) {
+  const source = Array.isArray(list) ? list : [];
+  const decorated = source.map((raw) => {
+    const rec = raw && typeof raw === 'object' ? raw : {};
+    const recommendedAt = resolveRecommendedAt(rec);
+    const derived = recommendedAt ? beijingPartsOf(recommendedAt) : null;
+    let time = isValidTime(rec.time) ? rec.time.trim() : '';
+    if (!time && derived) time = derived.time;
+    if (!time) time = '00:00:00';
+    let date = typeof rec.date === 'string' && isValidDate(rec.date.trim()) ? rec.date.trim() : '';
+    if (!date && derived) date = derived.date;
+    const next = { ...rec, time, recommendedAt };
+    if (date) next.date = date;
+    return next;
+  });
+  const groups = new Map();
+  for (const rec of decorated) {
+    const key = albumGroupKey(rec);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(rec);
+  }
+  for (const group of groups.values()) {
+    group.slice().sort((a, b) => {
+      const byAt = cmpStr(a.recommendedAt || MISSING_AT, b.recommendedAt || MISSING_AT);
+      if (byAt) return byAt;
+      const byCreated = cmpStr(String(a.createdAt || ''), String(b.createdAt || ''));
+      if (byCreated) return byCreated;
+      return cmpStr(String(a.id || ''), String(b.id || ''));
+    }).forEach((rec, i) => { rec.ordinal = i + 1; });
+  }
+  return decorated;
+}
+
+/**
+ * Published records for the public API, decorated with `time`, `recommendedAt`
+ * and per-album `ordinal` (computed over ALL records, then filtered and sorted
+ * newest-recommendedAt first). `now` accepts a Date (default: current time) or
+ * a YYYY-MM-DD string for legacy date-only comparison.
+ */
+export function publicRecommendations(list, now = new Date()) {
+  return sortRecommendations(decorateRecommendations(list).filter((rec) => isPublished(rec, now)));
 }
 
 /* --------------------------------------------------------------------------
@@ -126,6 +259,19 @@ export function normalizeRecommendationInput(input, existing) {
   if (!reason) throw new RecommendationStoreError('请填写推荐理由。');
   const date = cleanText(input.date, 10);
   if (!isValidDate(date)) throw new RecommendationStoreError('推荐日期格式应为 YYYY-MM-DD。');
+  /* `time` is optional for older clients and carried over when editing a legacy record. */
+  const rawTime = input.time == null ? '' : String(input.time).replace(/\u0000/g, '').trim();
+  let time;
+  if (rawTime) {
+    if (!isValidTime(rawTime)) throw new RecommendationStoreError('推荐时间格式应为 HH:MM:SS（24 小时制）。');
+    time = rawTime;
+  } else if (existing && isValidTime(existing.time)) {
+    time = existing.time.trim();
+  } else {
+    time = '00:00:00';
+  }
+  const recommendedAt = beijingDateTimeToIso(date, time);
+  if (!recommendedAt) throw new RecommendationStoreError('推荐日期或时间无效。');
   const note = cleanText(input.note, 600);
   const catalogCode = cleanText(input.catalogCode, 60);
   const now = new Date().toISOString();
@@ -134,6 +280,8 @@ export function normalizeRecommendationInput(input, existing) {
     album,
     reason,
     date,
+    time,
+    recommendedAt,
     note,
     catalogCode,
     createdAt: existing ? existing.createdAt : now,
