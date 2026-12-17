@@ -1060,11 +1060,11 @@ html[data-theme="night"] .ambient-cover img.is-preblurred {
 }
 .rec-rail-tab svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform .35s var(--ease); }
 .rec-rail-tab:hover { opacity: 1; color: var(--ink); background: var(--edge-bg, var(--glass)); }
-.rec-rail.is-open .rec-rail-tab { opacity: 0; pointer-events: none; }
+.rec-rail.is-open .rec-rail-tab { opacity: 0; }
 .rec-rail.is-open .rec-rail-tab svg { transform: rotate(180deg); }
 .rec-rail.is-open .rec-rail-panel { pointer-events: auto; }
 .rec-rail-panel {
-  position: absolute; inset: 0 auto 0 0; width: 228px; padding: 100px 16px 26px 22px;
+  position: absolute; inset: 0 auto 0 0; z-index: 3; width: 228px; padding: 100px 16px 26px 22px;
   display: flex; flex-direction: column;
   background: linear-gradient(180deg, color-mix(in srgb, var(--paper) 94%, transparent), color-mix(in srgb, var(--paper) 82%, transparent));
   border-right: 1px solid var(--line);

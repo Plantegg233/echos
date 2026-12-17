@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Echos - local record archive
+title Echos - 回声 本地服务
 cd /d "%~dp0"
 
 rem --- Locate Node.js: PATH first, then common install locations, then the

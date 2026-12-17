@@ -19,7 +19,7 @@
     dom.app.dataset.boot = 'error';
     dom.loader.classList.add('is-error');
     dom.loaderError.hidden = false;
-    dom.loaderErrorText.textContent = (err && err.message) || 'Something went wrong while opening the archive.';
+    dom.loaderErrorText.textContent = (err && err.message) || 'Something went wrong while opening the record shelf.';
   }
 
   function setBootReady() {
@@ -212,13 +212,19 @@
     if (topbarKeyFocus) return true;
     try { return active.matches(':focus-visible'); } catch (err) { return false; }
   }
+  function recRailIsOpen() {
+    return !!(dom.recRail && !dom.recRail.hidden && dom.recRail.classList.contains('is-open'));
+  }
   function updateEdgePeek() {
     edgeScheduled = false;
     if (searchOpen) { dom.app.classList.remove('is-peek-top', 'is-peek-dock'); return; }
     const sortOpen = dom.sortMenu && !dom.sortMenu.hidden;
     const layoutOpen = dom.layoutMenu && !dom.layoutMenu.hidden;
     const topActive = dom.topbar.matches(':hover') || topbarHoldsFocus() || sortOpen || layoutOpen;
-    const nearTop = topActive || (pointer.y != null && pointer.y <= (sortOpen || layoutOpen ? 200 : 84));
+    /* A full-height recommendation rail and the top bar must never be visible
+       together: the rail owns the left edge while the pointer is inside it. */
+    const railOpen = recRailIsOpen();
+    const nearTop = !railOpen && (topActive || (pointer.y != null && pointer.y <= (sortOpen || layoutOpen ? 200 : 84)));
     dom.app.classList.toggle('is-peek-top', !!nearTop);
     /* edge-peek only while the dock actually has actions to offer: not during a
        Play flight (busy / peek stage) or while the case is locked */
@@ -334,7 +340,7 @@
       '<span class="back-wash"></span>' +
       '<span class="back-rule"></span>' +
       '<div class="back-layout">' +
-        '<p class="back-eyebrow"><span>Echos Archive</span><em>' + esc(album.catalog) + '</em></p>' +
+        '<p class="back-eyebrow"><span>Echos</span><em>' + esc(album.catalog) + '</em></p>' +
         '<p class="back-title">' + esc(album.name) + '</p>' +
         '<p class="back-artist">' + esc(album.artist) + (album.releaseYear ? ' <i>·</i> ' + esc(String(album.releaseYear)) : '') + '</p>' +
         '<div class="back-foot"><span class="back-line"></span><span class="back-note">Stereo · 44.1 kHz · Compact Disc</span><span class="back-swatches">' + sw.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('') + '</span></div>' +
@@ -1393,7 +1399,7 @@
               '<div class="booklet-palette"><span class="booklet-palette-label">Palette</span><span class="booklet-palette-name">' + esc(p.name) + ' <em>' + esc(p.nameEn || '') + '</em></span><span class="booklet-dots">' +
                 sw.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('') +
               '</span></div>' +
-              '<div class="booklet-foot"><span>Echos Archive</span><span>' + esc(album.catalog) + '</span></div>' +
+              '<div class="booklet-foot"><span>Echos</span><span>' + esc(album.catalog) + '</span></div>' +
             '</div>' +
           '</div>' +
         '</div>' +
@@ -1920,6 +1926,24 @@
     return a - 180;
   }
 
+  /* Normalize the stored angle to its short equivalent without letting the CSS
+     transition replay the difference. The visible pose is unchanged: 370° and
+     10° are the same orientation. */
+  function normalizeInspectAngleSilently(els) {
+    const wrapped = wrapInspectAngle(inspect.ry);
+    if (Math.abs(wrapped - inspect.ry) < 0.01) return;
+    const data = els || getInspectEls();
+    if (!data || !data.caseEl || dom.inspectLayer.hidden) {
+      inspect.ry = wrapped;
+      return;
+    }
+    dom.inspectLayer.classList.add('is-angle-normalizing');
+    inspect.ry = wrapped;
+    applyInspectRotation();
+    void data.caseEl.offsetWidth;
+    dom.inspectLayer.classList.remove('is-angle-normalizing');
+  }
+
   /* The returning inspect rig at the moment it is captured: its rest position /
      scale (including any hand drag) and the orientation it currently shows. */
   function shelfReturnOrigin(caseEl) {
@@ -2205,11 +2229,12 @@
     dom.playerLayer.hidden = true;
 
     dom.inspectLayer.hidden = false;
+    dom.inspectLayer.classList.toggle('is-rec-enter', origin === 'recommend');
     dom.inspectRig.classList.add('is-arriving');
     setAppScene('inspect');
     applySceneLayout(true);
     clearStageAmbient();
-    document.title = album.name + ' — Echos';
+    document.title = album.name + ' — 回声 Echos';
     dom.deck.style.removeProperty('--deck-x');
     dom.deck.style.removeProperty('--deck-y');
     applyInspectRotation();
@@ -2218,6 +2243,7 @@
     const finishOpen = function () {
       if (inspect.albumId !== album.id) return;
       dom.inspectRig.classList.remove('is-arriving');
+      dom.inspectLayer.classList.remove('is-rec-enter');
       busy = false;
       inspect.locked = false;
       updateDockVisibility();
@@ -3242,13 +3268,13 @@
     if (scene === 'playing' && active && info) {
       if (player.discOnDeck) {
         const prefix = player.state === 'playing' ? '▶ ' : player.state === 'paused' ? '❚❚ ' : '';
-        document.title = prefix + info.track.name + ' — ' + info.album.artist + ' · Echos';
+        document.title = prefix + info.track.name + ' — ' + info.album.artist + ' · 回声 Echos';
       } else {
-        document.title = info.album.name + ' — Echos';
+        document.title = info.album.name + ' — 回声 Echos';
       }
     } else if (scene === 'inspect') {
       const a = getAlbum(inspect.albumId);
-      document.title = a ? a.name + ' — Echos' : DEFAULT_TITLE;
+      document.title = a ? a.name + ' — 回声 Echos' : DEFAULT_TITLE;
     } else if (scene === 'shelf' || scene === 'wall') {
       document.title = DEFAULT_TITLE;
     }
@@ -4673,6 +4699,7 @@
     }
 
     const els = getInspectEls();
+    normalizeInspectAngleSilently(els);
     if (inspect.discOut) {
       inspect.discOut = false;
       dom.discOut.classList.remove('is-visible');
@@ -5013,15 +5040,16 @@
   }
 
   function recOrdinalWord(n) {
-    switch (Number(n) || 1) {
-      case 1: return '';
-      case 2: return '又';
-      case 3: return '双';
-      case 4: return '叒';
-      case 5: return '叕';
-      case 6: return '叕又';
-      default: return '第' + (Number(n) || 1) + '次';
+    const num = Math.max(1, Math.floor(Number(n) || 1));
+    let total = num - 1;
+    if (!total) return '';
+    const digits = ['', '又', '双', '叒'];
+    let out = '';
+    while (total >= 4) {
+      out += '叕';
+      total -= 4;
     }
+    return out + digits[total % 4];
   }
 
   function recAlbumFromRecord(rec) {
@@ -5305,6 +5333,7 @@
     if (dom.recRail) {
       if (!showRail) {
         dom.recRail.classList.remove('is-open');
+        dom.app.classList.remove('is-rec-rail-open');
         dom.recRail.hidden = true;
         recState.railPinnedUntil = 0;
         window.clearTimeout(recState.railHideTimer);
@@ -5346,29 +5375,16 @@
     }
   }
 
-  function setRecRailOpen(open, pinMs) {
+  function setRecRailOpen(open) {
     if (!dom.recRail) return;
     window.clearTimeout(recState.railHideTimer);
     recState.railHideTimer = 0;
-    if (open) {
-      dom.recRail.classList.add('is-open');
-      if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'true');
-      if (pinMs) {
-        recState.railPinnedUntil = performance.now() + pinMs;
-        recState.railHideTimer = window.setTimeout(function () {
-          recState.railHideTimer = 0;
-          recState.railPinnedUntil = 0;
-          if (scene === 'playing' && recState.currentId && dom.recRail && !dom.recRail.matches(':hover')) {
-            dom.recRail.classList.remove('is-open');
-            if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'false');
-          }
-        }, pinMs);
-      }
-    } else {
-      dom.recRail.classList.remove('is-open');
-      recState.railPinnedUntil = 0;
-      if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'false');
-    }
+    recState.railPinnedUntil = 0;
+    dom.recRail.classList.toggle('is-open', !!open);
+    dom.app.classList.toggle('is-rec-rail-open', !!open);
+    if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', String(!!open));
+    /* Opening/closing the rail changes whether the top bar may peek in. */
+    scheduleEdge();
   }
 
   async function switchRecommendation(recId) {
@@ -5378,7 +5394,7 @@
     if (!item || !item.album) return;
     recState.switching = true;
     busy = true;
-    setRecRailOpen(true, 6000);
+    setRecRailOpen(true);
     try {
       if (player.isPlaying || player.state === 'loading') {
         player.gen++;
@@ -5389,10 +5405,6 @@
       const els = getInspectEls();
       if (els && els.caseEl) els.caseEl.classList.remove('is-open');
       inspect.open = false;
-      dom.inspectLayer.classList.add('is-rec-leaving');
-      dom.playerLayer.classList.add('is-rec-leaving');
-      dom.infoPanel.classList.remove('is-visible');
-      await wait(reduceMotion.matches ? 20 : 420);
 
       stopPlaybackCore();
       dom.inspectLayer.classList.remove('is-rec-leaving', 'is-dismissing', 'is-instant', 'is-disc-dragging', 'is-wall-return', 'is-returning');
@@ -6777,32 +6789,19 @@
     on(dom.recEmptyAdmin, 'click', function () { openRecAdmin(); });
     on(dom.recRailTab, 'click', function () {
       if (!recState.currentId || scene !== 'playing') return;
-      if (dom.recRail.classList.contains('is-open')) setRecRailOpen(false, 0);
-      else setRecRailOpen(true, 6000);
+      setRecRailOpen(true);
     });
     on(dom.recRail, 'pointerenter', function () {
       if (!recState.currentId || scene !== 'playing') return;
-      window.clearTimeout(recState.railHideTimer);
-      recState.railHideTimer = 0;
-      dom.recRail.classList.add('is-open');
-      if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'true');
+      setRecRailOpen(true);
     });
     on(dom.recRail, 'pointerleave', function () {
       if (!recState.currentId || scene !== 'playing') return;
-      if (recState.railPinnedUntil > performance.now()) return;
-      window.clearTimeout(recState.railHideTimer);
-      recState.railHideTimer = window.setTimeout(function () {
-        recState.railHideTimer = 0;
-        if (recState.railPinnedUntil <= performance.now() && scene === 'playing' && recState.currentId && dom.recRail && !dom.recRail.matches(':hover')) {
-          dom.recRail.classList.remove('is-open');
-          if (dom.recRailTab) dom.recRailTab.setAttribute('aria-expanded', 'false');
-        }
-      }, 480);
+      setRecRailOpen(false);
     });
     on(dom.recRailList, 'click', function (e) {
       const item = e.target.closest ? e.target.closest('.rec-rail-item[data-rec-id]') : null;
       if (!item || !recState.currentId || scene !== 'playing') return;
-      setRecRailOpen(true, 3000);
       switchRecommendation(item.dataset.recId);
     });
     on(dom.recAdminGear, 'click', function (e) { e.stopPropagation(); openRecAdmin(); });

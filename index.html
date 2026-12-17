@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Echos — 一间安静的唱片收藏室。从网易云音乐搜索专辑，抽出一张 CD 盒旋转检阅，把唱片放进唱机聆听。">
+  <meta name="description" content="回声 Echos — 一间安静的唱片收藏室。从网易云音乐搜索专辑，抽出一张 CD 盒旋转检阅，把唱片放进唱机聆听。">
   <meta name="theme-color" content="#f2ede3">
   <!-- Public serverless login backend (empty = online login unavailable). Update before publishing. -->
   <meta name="echos-online-api" content="https://echos-netease-api.netlify.app/api">
-  <title>Echos</title>
+  <title>回声 Echos</title>
   <script>
     /* Paint the persisted / preferred theme before first paint. */
     (function () {
@@ -70,7 +70,7 @@
       <div class="loader-word" aria-hidden="true"><span>E</span><span>c</span><span>h</span><span>o</span><span>s</span></div>
     </div>
     <div class="loader-error" id="loaderError" hidden>
-      <p class="loader-error-title">The archive could not be opened.</p>
+      <p class="loader-error-title">The record shelf could not be opened.</p>
       <p class="loader-error-text" id="loaderErrorText"></p>
       <button class="pill-btn" id="loaderRetry" type="button">Try again</button>
     </div>
@@ -305,7 +305,7 @@
 
   <!-- right info panel (playing) -->
   <aside class="info-panel" id="infoPanel" aria-hidden="true" aria-label="Album information">
-    <span class="panel-vertical" aria-hidden="true">Echos · Archive · 留声</span>
+    <span class="panel-vertical" aria-hidden="true">Echos · 回声 · 留声</span>
     <div class="panel-inner" id="panelInner">
       <header class="panel-head">
         <div class="panel-meta">
@@ -348,8 +348,8 @@
       </div>
       <div class="panel-pack">
         <button class="text-btn panel-library-btn" id="recLibraryBtn" type="button" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
           <span id="recLibraryBtnLabel">Add to library</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
         </button>
         <button class="text-btn" id="packAllBtn" type="button">
           Put away all

@@ -26,7 +26,7 @@
     return meta ? String(meta.getAttribute('content') || '').trim().replace(/\/+$/, '') : '';
   })();
   const ONLINE_NETEASE_AUTH_KEY = STORAGE_KEY + '.netease.auth';
-  const DEFAULT_TITLE = 'Echos';
+  const DEFAULT_TITLE = '回声 Echos';
   const SORTS = ['curated', 'recent', 'year', 'title', 'artist'];
   const SORT_LABELS = { curated: 'Curated', recent: 'Recent', year: 'Year', title: 'Title', artist: 'Artist' };
   const LAYOUTS = ['front', 'side', 'ring'];
@@ -1573,7 +1573,7 @@
   /* expose the shared surface (app.js is loaded in the same global scope and
      simply references these identifiers; window.Echos is a small debug hook) */
   window.Echos = {
-    version: '2.0',
+    version: '1.0.0',
     keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
     get networkMode() { return NET.mode; },
     resolveNetworkMode: resolveNetworkMode,

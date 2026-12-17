@@ -149,8 +149,8 @@
       '<button class="liner-close" id="linerClose" type="button" aria-label="关闭完整介绍" data-close-liner>',
         '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
       '</button>',
-      '<div class="liner-rec-stamps" id="linerRecStamps" aria-live="polite" hidden></div>',
       '<div class="liner-scroll" id="linerScroll" tabindex="0">',
+        '<div class="liner-rec-stamps" id="linerRecStamps" aria-live="polite" hidden></div>',
         '<header class="liner-head">',
           '<div class="liner-sleeve" id="linerSleeve">',
             '<img id="linerCover" alt="" decoding="async">',
@@ -313,7 +313,16 @@
     if (window.Echos && typeof window.Echos.recOrdinalWord === 'function') {
       try { return window.Echos.recOrdinalWord(n); } catch (err) { /* ignore */ }
     }
-    return n === 2 ? '又' : n === 3 ? '双' : n === 4 ? '叒' : n === 5 ? '叕' : n === 6 ? '叕又' : '';
+    var num = Math.max(1, Math.floor(Number(n) || 1));
+    var total = num - 1;
+    if (!total) return '';
+    var digits = ['', '又', '双', '叒'];
+    var out = '';
+    while (total >= 4) {
+      out += '叕';
+      total -= 4;
+    }
+    return out + digits[total % 4];
   }
 
   function fillLinerRecs(album) {

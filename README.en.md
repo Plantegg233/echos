@@ -1,173 +1,106 @@
-# Echos.
+# Echos · 回声
 
-**A record shelf you can actually pick up.**  
-A private listening archive made of jewel cases, a 3D turntable, a shelf and a cover wall — with albums and real playback sources discovered through NetEase Cloud Music.
+**A record shelf you can pick up and play.**
 
-[中文](./README.md) · English · [Live site](https://plantegg233.github.io/echos/) · [Development docs](./docs/DEVELOPMENT.md) · [GitHub](https://github.com/Plantegg233/echos)
+Echos is an online record collection that you can pick up, open, and spin. Albums from NetEase Cloud Music become physical-feeling CD cases with weight, sleeves, and liner notes: browse the shelf or the cover wall, pull out an album, open the case, and put the disc on a turntable for a full listen.
 
-![Echos shelf](docs/images/shelf.jpg)
+[Live demo](https://plantegg233.github.io/echos/) · [中文](./README.md) · [Development docs](./docs/DEVELOPMENT.md) · [v1.0.0 release](https://github.com/Plantegg233/echos/releases/tag/v1.0.0)
 
-> The screenshot shows a library after adding more albums. The default collection ships with three albums: David Tao — *I'm OK* (1999), Michael Jackson — *Bad* (1987), and Justin Bieber — *SWAG II* (2025). Search online to add more.
+![Echos record shelf](docs/images/shelf.jpg)
 
-## Try it online
+> Current version: **v1.0.0**. Earlier releases were alpha previews.
 
-**<https://plantegg233.github.io/echos/>**
+## Open Echos
 
-Open it in a browser to browse the shelf, search NetEase albums and play real audio — no Node.js or local service required. The root address <https://plantegg233.github.io/> redirects here automatically.
+Open **<https://plantegg233.github.io/echos/>**. Nothing to install, and no account is needed just to look around. The root address <https://plantegg233.github.io/> redirects here automatically.
 
-> The online build relies on public CORS relays and public audio resolvers, so a search may take a dozen seconds and playback availability depends on those third-party services. `Sign in` now supports NetEase QR login through a stateless Netlify backend; the session is stored as an encrypted token in this browser, with no local service required. For more reliable search and a fully local session, the local service is still recommended.
->
-> As of v12–v13, the star in the top bar opens the author's recommendations. The author's NetEase account (user ID `1339611742`) can manage them from the gear in the “Past picks” rail. The same album can be recommended more than once, each recommendation carries a time to the second and is published by Beijing date and time; recommendations live in Netlify Blobs and need no extra database.
+- The first screen is the record shelf. Three demo albums are ready to browse, inspect, and play.
+- For the fuller catalogue and higher audio quality, click `Sign in` in the top-right corner and scan the QR code with the NetEase Cloud Music app.
+- To keep a copy offline or on your own site, download [`Echos-standalone.html`](./Echos-standalone.html) and double-click it. The interface, fonts, demo albums, and online capabilities are all inside that single HTML file.
+- To run it locally, see “Run locally” in the [development docs](./docs/DEVELOPMENT.md). The local service offers more reliable search and keeps your session on your own machine.
 
-## What is this
+> A desktop Chrome / Edge browser is recommended. Covers and fonts load on first launch; online search and audio come from third-party services, so a few tracks may be unavailable because of licensing, region, or upstream availability.
 
-Echos is not another list-style music player. It turns “pick a record, open the case, take out the CD, put it on the turntable” into a real, tactile 3D scene:
+## What you can do
 
-- **Shelf view** — three display layouts (Front / Sides / Halo), wheel zoom, drag-to-pan, hover cards.
-- **Wall view** — a masonry wall that keeps every cover's original aspect ratio. Clicking a cover makes it fly to the centre while morphing into a front-facing jewel case.
-- **Inspect** — drag to rotate a CD case in 360°, open its lid from the centre hinge, zoom with the wheel; releasing after more than a full turn leaves the angle where it is with no visible spin-back; the palette text inside the lid is fixed to the cover palette instead of following the day/night theme; the CD and the turntable can be handled and aligned like physical objects.
-- **Playing** — the CD really flies from the tray into the turntable, lands, and only then starts playback. The case can still open and close while playing. Track list, seek bar, previous / next, volume and the full liner-notes reader live in the right panel; when playback starts from the recommendation flow, the panel instead shows the selected occurrence's reason and a “Read the full reason” link. The player keeps the last five audio objects cached, so returning to the previous track usually avoids a fresh load; when signed in, the official source is only a fallback after the public resolvers fail, so it does not slow normal playback. On the recommendation playing page an `Add to library` / `In library` button appears left of `Put away all`; it is hidden during ordinary playback.
-- **Sound** — subtle, realistic sounds for dragging, landing, opening the case and pressing buttons (no sound on automatic track advance).
-- **Day / Night** — warm paper white or near-black copper; the transition is animated and remembered.
-- **Online / Offline** — the three bundled albums work completely offline; when online you can search NetEase albums, add them to your shelf, and play real audio. The online build also supports NetEase QR login.
-- **Author's picks (v12–v13)** — a star in the top bar opens the author's latest recommendation; the same album can be recommended multiple times with second-precision timestamps; it can be inspected and played, with a reason, a past-picks rail and a custom `[ECH-XXX]` code.
+### A shelf you can actually browse
 
-| Open case | Now playing |
+The shelf offers **Front**, **Sides**, and **Halo** arrangements: a row facing you, a row of spines, or a circular flower of albums. Scroll to zoom, drag empty space to pan, and bring the navigation back by moving the pointer toward the top edge.
+
+Switch to **Wall** and albums lay out as a waterfall that preserves each cover’s original aspect ratio. Click a cover and it flies toward the centre of the screen, turning into a front-facing CD case along the way.
+
+Use `Search` in the top bar to look up albums on NetEase Cloud Music and add them to your shelf. Sort by curated order, recently added, release year, title, or artist. The stage light shifts with the palette of the album you are looking at.
+
+### A CD case you can really open
+
+Click an album and its case flies from its place on the shelf to the centre of the screen. Drag the case to turn it a full 360° (hold `Shift` while dragging for a slight Z-axis tilt). Click the lid, or `Open case`, to lift it: inside is a liner page coloured from the cover, and on the back a record jacket with real depth.
+
+Turn the case several times and let go — it stays where you left it instead of snapping back. The palette text on the liner stays fixed to the cover’s palette in both day and night themes.
+
+### Put the disc on the turntable
+
+Once the lid is open, press `Play` or `Space`: the CD flies from its tray to the turntable spindle and starts playing after it settles. While playing, the turntable, case, and disc can still be dragged, turned, opened, and closed.
+
+Drag the CD back into its case, close the lid, or press `Put away all` to let Echos open the lid, return the disc, close the case, and put it away in one motion. The right-hand panel holds the track list, progress bar, previous / next controls, and volume. When you are listening to an author’s pick, the panel shows the reason for that pick, and an `Add to library` / `In library` control appears to the left of `Put away all`.
+
+### Read the whole record
+
+Click `Read the full story` for the album story, track list, year, runtime, and every moment the album has been picked by the author.
+
+If the album has been picked, the top-right corner carries a large pick stamp. An album can be picked more than once: stamps and reasons stack newest first, and the reason box shows timestamps down to the second. The pick count uses a playful base-four counter: the second pick is marked 「又」, the fifth 「叕」, and the tenth 「叕叕又」.
+
+When you enter from the star in the top bar or from the past-picks rail on the left, the right panel shows the reason for the particular pick you selected. Playing the same album from the ordinary shelf or cover wall shows the album description instead, while the full story still keeps every pick.
+
+### Past picks
+
+While listening to an author’s pick, a “Past picks” rail peeks out from the left edge. Each pick has its own cover item, so multiple picks of the same album appear separately. Move the pointer into it to open it; move away and it closes at once. It and the top navigation never cover the screen at the same time, and the rail stays out of the way while a new case is opening. Click any item and the case, turntable, and panel switch to that pick together.
+
+### Day, night, and small details
+
+Warm paper-white and near-black copper-orange themes follow your system preference on first launch and remember your choice after that. Picking up a disc, opening a lid, lowering the arm, and pressing a button each have a small, synthesized sound effect; you can mute them. The experience works on wide screens, narrow screens, and touch devices.
+
+## Screens
+
+| Halo arrangement | Full story |
 | --- | --- |
-| ![CD case inspection](docs/images/inspect.jpg) | ![Playing view](docs/images/playing.jpg) |
+| ![Halo arrangement](docs/images/halo.jpg) | ![Full story](docs/images/liner.jpg) |
 
-| Wall | Night mode |
-| --- | --- |
-| ![Wall view](docs/images/wall.jpg) | ![Night mode](docs/images/night.jpg) |
-
-## Four ways to run it
-
-### 1. Online (best for sharing)
-
-Open **<https://plantegg233.github.io/echos/>** directly. It hosts the single-file build described below: the interface, font subsets, three covers, online network layer and hosted-login configuration all live in one HTML file, with no Node.js and no sibling files required. `Sign in` at the top right performs NetEase QR login through `https://echos-netease-api.netlify.app/api`; the author's picks and past-picks rail are served by the same backend and Netlify Blobs.
-
-### 2. Single-file build (offline / self-hosting)
-
-Download [`Echos-standalone.html`](./Echos-standalone.html) and double-click it. The interface, font subsets, three covers and the online network layer are all inside this one file — **no Node.js and no other files required**.
-
-- Whether opened from `file://`, an HTTP preview in a chat/cloud app, or static hosting, it first probes for a local Echos service (`127.0.0.1:4173`); if none is found, it switches to online mode automatically.
-- With internet access you can search and add NetEase albums and play real audio. Offline, you can still browse, inspect and drag CDs.
-- Online mode supports NetEase QR login: the single file finds the hosted backend via `meta[name="echos-online-api"]` (`https://echos-netease-api.netlify.app/api`). The backend returns only an encrypted session token, which the browser stores in `localStorage["echos.v2.netease.auth"]`; plain cookies never reach the page. When signed in, the official audio source is only a fallback after the public resolvers fail, so normal playback keeps the fast public path. Whether VIP/lossless is available depends on the account and upstream; search still relies on public relays, and the local service remains the best choice for reliable search and a fully local session.
-
-### 3. Local service (full feature set)
-
-Requires [Node.js 20+](https://nodejs.org/). In the project folder:
-
-```bash
-git clone https://github.com/Plantegg233/echos.git
-cd echos
-# On Windows you can also double-click start.bat
-node server.mjs
-```
-
-Then open <http://127.0.0.1:4173>. The server has zero dependencies and only listens on localhost. Use the `PORT` environment variable to change the port:
-
-```bash
-PORT=4180 node server.mjs
-```
-
-The local service adds stable search/album APIs, a local cover proxy and cache, NetEase QR login (top-right account button), and member-quality playback. Login is stored only on this machine at `.cache/netease/session.json`; it is never uploaded anywhere.
-
-### 4. Open the source version directly
-
-You can also open `index.html` directly: the shelf, case inspection and the three bundled albums work without Node. When online and no local service is available, search, playback and NetEase QR login fall back to online mode (login uses the hosted backend). More reliable search, member sources and a fully local session are still best with the local service.
-
-## Quick reference
+## Controls
 
 | Action | Effect |
 | --- | --- |
-| Click a case / a wall tile | Fly to the centre and enter inspection |
-| Click the top-bar star | Open the author's latest published recommendation; shows “这里空空如也...” when nothing is published |
-| Drag the inspected case | 360° rotation (`Shift` + drag for a small Z rotation); works while playing too, with no spin-back after releasing a multi-turn drag |
-| Click the lid / `Open case` | Open or close the lid, even while playing; it rotates around the centre hinge |
-| Drag the CD from the tray | The CD rises to the pointer in 3D; near the case or the deck it aligns parallel to that object; drop on the deck to play, or on a closed case to auto-open → insert → close |
-| Drag the CD from the deck back to the case | It glides back into the tray; it can also be dropped elsewhere |
-| Drag the turntable body / click the platter | Rotate the deck / play or pause |
-| `Space` | With the case open: send the CD to the deck and play; while playing: play / pause |
-| `N` / `P` | Next / previous track (when the CD is on the deck) |
-| `M` / `T` | Mute / toggle Day–Night |
-| `L` (shelf) | Cycle layouts: Front → Sides → Halo |
-| `Put away all` | Open the case if needed → return the CD → close the lid → put the case away |
-| `Esc` / `Back` | Close a dialog, close the lid, or return the case to the view it came from |
-| `/` or `Ctrl/⌘ + K` | Open NetEase search |
-| `←` / `→` | Seek when the progress bar is focused |
+| Click a case / wall tile | Fly to the centre for inspection |
+| Drag the inspected case | Turn 360°; hold `Shift` while dragging to tilt; works during playback |
+| Click the lid / `Open case` | Open or close the lid, including during playback |
+| Drag the CD from its tray | Keeps a 3D spin; drop on the turntable to play, or on a closed case to open, load, and close it |
+| Drag the CD from the turntable back | Slides back into the tray; the turntable fades as the CD covers the case |
+| Drag the turntable body / click the platter | Turn the turntable / play or pause |
+| `Play` / `Space` | Send the disc to the turntable when the lid is open; play/pause during playback |
+| `N` / `P` | Next / previous track while the CD is on the turntable |
+| `M` / `T` | Mute / switch between day and night |
+| `L` (shelf) | Cycle the arrangement: Front → Sides → Halo |
+| `Put away all` | Open the lid if needed → return the CD → close the lid → put the case away |
+| `Esc` / `Back` | Close a dialog, close the lid, or return the case to its previous view |
+| `/` or `Ctrl/⌘ + K` | Open NetEase Cloud Music search |
+| `←` / `→` | Seek when the progress bar has focus |
 
-See the [development docs](./docs/DEVELOPMENT.md) for more shortcuts and accessibility details.
+For keyboard and accessibility details, see the [development docs](./docs/DEVELOPMENT.md).
 
-## Author's picks (v12–v13)
+## Music and copyright
 
-A star now sits between search and the day/night switch. Clicking it opens the author's most recent published recommendation:
+- This project contains no audio files. Metadata and covers for the demo albums come from NetEase Cloud Music’s public data and belong to their respective rights holders.
+- Audio is resolved from third-party public sources, with NetEase Cloud Music’s official source as a fallback; not every track is guaranteed to stay playable.
+- Sign-in uses a QR code only. No password is collected; signing out clears the current session.
+- Echos is intended for personal listening, learning, and interface experiments. Please respect NetEase Cloud Music’s terms and copyright rules, and do not use resolved URLs, sessions, or this application for commercial redistribution.
 
-- With no recommendations it shows “这里空空如也...” and only a `Home` action.
-- With a recommendation it shows “收到了新的专辑推荐！” and dock actions `Open case` / `Home` / `Add to library`; the case and CD can be inspected, opened and played as usual.
-- A recommendation album's `[ECH-XXX]` code can be customised.
-- In the full reader, the upper-right corner carries an enlarged stamp, “茄 在 YY.MM.DD ...推荐了这张专辑！”, with the date shown only to the day. When an album has been recommended several times, stamps stack newest first: the 2nd uses “又”, the 3rd “双”, the 4th “叒”, the 5th “叕”, the 6th “叕又”, and later ones show “第 N 次”. The reason block is one box, newest first, each entry showing “第 N 次推荐”, a precise `YYYY-MM-DD HH:MM:SS` timestamp and the reason; the “推荐理由 / WHY THIS RECORD” label and rule are gone. The reader also shows an album's recommendation times and reasons (public records) for any album that has recommendations, even when it was not opened through the recommendation flow.
-- The right panel depends on where playback came from: for the recommendation flow (opened from the star, the current recommendation or the past-picks rail) it shows the selected occurrence's reason and the reader link “Read the full reason”; for ordinary shelf / wall / library playback it shows the album description and “Read the full story”.
-- On the recommendation playing page, an `Add to library` / `In library` button sits left of `Put away all` (`In library`, disabled, once the album is in your library); the button is hidden during ordinary playback. While playing a recommendation, a hideable “往期推荐” rail appears on the left with 1:1 covers sorted newest first; multiple recommendations of the same album each get their own entry and the current one is dimmed. Once opened, the rail stays open while switching picks; clicking another cover switches to that occurrence.
-- `Add to library` adds the recommended album to your own shelf, after which it behaves like any other album.
-- Recommendation times are precise to the second (Beijing time): the same album can be recommended multiple times, and publication is gated on the Beijing date and time — it appears in the star, the rail and the public API only once `now >= recommendedAt`; legacy date-only records default to `00:00:00` Beijing. Unpublished items are visible in the admin panel only, dimmed and marked “未推送”. Each album's ordinal counts all of its records, including unpublished ones; the public list is sorted newest first by `recommendedAt`.
+## Version
 
-The admin entry is visible only to NetEase user ID `1339611742`: hover the “往期推荐” title to reveal a gear, then open the management panel. The first tile is a plus for choosing an album and filling in the reason, the recommendation date + time (to the second), a note and a custom `[ECH-XXX]` code; existing picks are sorted newest first, show the full date and time on hover, and can be edited or deleted. The server re-checks the admin identity for every management call.
+**v1.0.0** is the first stable release of Echos. The earlier v4–v13 releases were alpha previews and no longer have separate change notes. This release brings the shelf, inspection, turntable, full story, author’s picks, online sign-in, and responsive interface together as one stable product.
 
-All recommendations live in one site-level Netlify Blobs store (`site:echos-recommendations`); local mode writes `.cache/recommendations.json`. No database, extra server or hosting account is needed. See the [development docs](./docs/DEVELOPMENT.md) for the API and deployment details.
-
-## Music & copyright
-
-- This project **contains no audio files**; all bundled preview audio was removed in v9.
-- Metadata and covers of the default albums come from NetEase Cloud Music public data; all rights belong to their respective owners.
-- Audio URLs prefer third-party public resolvers (GD Studio / Meting); the official NetEase API (when signed in) is only a fallback after public resolvers fail. They are not guaranteed to stay available. Online mode relies on public CORS relays and may be rate-limited.
-- Online login uses a stateless backend: plain cookies are encrypted into a token that stays in the current browser; the backend keeps no disk state and no account database. Never share or commit your browser token, `.cache/netease/session.json`, or `ECHOS_SESSION_SECRET`.
-- This project is for personal listening, learning and interface experiments. Do not redistribute resolved URLs or account sessions, and do not use the app commercially. Respect NetEase Cloud Music's terms and copyright rules.
-
-## Tech stack
-
-- Vanilla HTML / CSS / JavaScript. No frontend framework, no build step, no runtime dependencies.
-- All 3D is done with CSS `preserve-3d`, perspective and hand-written pose math; flights and morphs use FLIP and the Web Animations API.
-- The server is a single zero-dependency Node.js file (`server.mjs`, built-in `http` / `https` / `fs`): static hosting, NetEase API proxy, QR login session, audio URL resolution and cache.
-- The online-login backend is `serverless/netease-api.mjs`, a zero-dependency Web Fetch handler deployed to Netlify Functions through `netlify/functions/api.mjs`; it is stateless, wraps the session with AES-GCM, and the browser only holds an opaque token.
-- Author recommendations and past picks are managed by `serverless/recommendations.mjs`; production writes to the site-level Netlify Blobs store (`site:echos-recommendations`), while local mode uses a JSON file. Neither adds a database. Admin identity is checked server-side from the NetEase session `userId`.
-- `node tools/build-standalone.mjs` inlines scripts, styles, covers, font subsets, the online network layer and hosted-login configuration into one HTML file.
-
-## Repository layout
-
-```text
-.
-├─ Echos-standalone.html     # single-file build (share / open directly)
-├─ index.html                # source entry
-├─ app.js / core.js / extras.js / sound.js / palette.js
-├─ styles.css / extras.css
-├─ server.mjs                # local service (Node 20+, zero dependencies)
-├─ serverless/               # stateless backend (netease-api.mjs / recommendations.mjs / vendor)
-├─ netlify.toml              # Netlify Functions + static landing page config
-├─ netlify/
-│  ├─ functions/api.mjs      # Netlify Functions entry
-│  └─ site/index.html        # backend landing page
-├─ start.bat                 # one-click launcher for Windows
-├─ assets/                   # covers, fonts, textures
-├─ data/                     # default albums (3)
-├─ docs/
-│  ├─ DEVELOPMENT.md         # detailed development docs & changelog
-│  └─ images/                # README screenshots
-└─ tools/                    # standalone build, font subsetting, test scripts
-```
-
-## Development
-
-- Rebuild the single file after editing sources: `node tools/build-standalone.mjs`
-- The build verifies no external resources, checks inline counts and script closure, and writes `<meta name="echos-standalone">` into the file.
-- The live site <https://plantegg233.github.io/echos/> is published from the `gh-pages` branch (with `Echos-standalone.html` as `index.html`); update that branch whenever you rebuild the single-file build.
-- The online-login backend lives in `serverless/` and is deployed at `https://echos-netease-api.netlify.app/api`. Deployment uses the Netlify Build API with a zip containing `serverless/`, `netlify/` and `netlify.toml`, plus an `ECHOS_SESSION_SECRET` (32+ chars, stored only in Netlify env). Do not add an `/api/*` redirect; the function already exposes its route through `config.path`.
-- Recommendations are stored in the site-level Netlify Blobs store `site:echos-recommendations` (the Functions runtime provides the Blobs context; no extra token is needed), or in `echos/.cache/recommendations.json` locally. Admin read/write calls accept only NetEase user ID `1339611742`.
-- Architecture, local API, online login flow, verification notes and the v4–v13 changelog are in [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md).
+See the [v1.0.0 release](https://github.com/Plantegg233/echos/releases/tag/v1.0.0) for the full notes.
 
 ## Author
 
-Design & code: **Plantegg_**  
-Open the account / login dialog from the top-right corner and you will find the `Plantegg_` signature.
+Design and development: **Plantegg_**
 
-Fonts: DM Mono, Instrument Serif, Manrope, Noto Sans SC and Noto Serif SC — all under the SIL Open Font License, copyright their respective authors.
+Fonts: DM Mono, Instrument Serif, Manrope, Noto Sans SC / Noto Serif SC (all under the SIL Open Font License; rights remain with their authors).
