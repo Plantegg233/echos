@@ -388,9 +388,12 @@ export async function searchAlbums(env, params = {}, options = {}) {
   const hit = cacheGet(cacheKey, now);
   if (hit) return hit;
 
+  /* NetEase's /api/search/get/web now returns an opaque encrypted string from some
+     datacenter IPs (observed on Netlify). /api/cloudsearch/pc returns the same plain
+     album objects from both local and hosted networks, so it is the primary path. */
   const payload = await fetchCatalogJson(
     env,
-    `/api/search/get/web?s=${encodeURIComponent(query)}&type=10&offset=0&limit=${limit}`,
+    `/api/cloudsearch/pc?s=${encodeURIComponent(query)}&type=10&offset=0&limit=${limit}`,
     {
       parse: (json) => normalizeSearchResult(json, query, limit),
       fetchImpl: options.fetchImpl,

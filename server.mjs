@@ -878,7 +878,7 @@ async function handleSearch(req, res, url) {
   try {
     const result = await cacheThrough(searchCache, cacheKey, () =>
       fetchNeteaseJson(
-        `/api/search/get/web?s=${encodeURIComponent(query)}&type=10&offset=0&limit=${limit}`,
+        `/api/cloudsearch/pc?s=${encodeURIComponent(query)}&type=10&offset=0&limit=${limit}`,
         { what, parse: (json) => normalizeSearchResult(json, query, limit) }
       )
     );
