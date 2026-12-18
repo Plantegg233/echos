@@ -87,16 +87,22 @@ function replaceExact(text, needle, replacement, label) {
 const htmlSource = read('index.html');
 const cssSource = read('styles.css');
 const extrasCss = read('extras.css');
+const protectionCss = read('protection.css');
+const librariesCss = read('libraries.css');
+const communityCss = read('community.css');
 const paletteJs = read('palette.js');
 const coreJs = read('core.js');
+const protectionJs = read('protection.js');
+const librariesJs = read('libraries.js');
+const communityJs = read('community.js');
 const appJs = read('app.js');
 const extrasJs = read('extras.js');
 const soundJs = read('sound.js');
 const seedSource = read('data/seed-data.js');
 
-if (/<\/script/i.test(paletteJs + coreJs + appJs + extrasJs + soundJs)) fail('a JS source contains "</script"');
-if (/<\/style/i.test(cssSource + extrasCss)) fail('a CSS source contains "</style"');
-if (/assets\//.test(extrasCss)) fail('extras.css references assets/, which this build does not inline');
+if (/<\/script/i.test(paletteJs + coreJs + protectionJs + librariesJs + communityJs + appJs + extrasJs + soundJs)) fail('a JS source contains "</script"');
+if (/<\/style/i.test(cssSource + extrasCss + protectionCss + librariesCss + communityCss)) fail('a CSS source contains "</style"');
+if (/assets\//.test(extrasCss + protectionCss + librariesCss + communityCss)) fail('an extra CSS source references assets/, which this build does not inline');
 
 /* ------------------------------------------------------------ css + fonts */
 let css = cssSource;
@@ -170,12 +176,33 @@ html = replaceExact(
   '<style>\n/* Echos extras.css — inlined for the standalone build. */\n' + extrasCss + '\n</style>',
   'the extras.css link'
 );
+html = replaceExact(
+  html,
+  '<link rel="stylesheet" href="protection.css">',
+  '<style>\n/* Echos protection.css — inlined for the standalone build. */\n' + protectionCss + '\n</style>',
+  'the protection.css link'
+);
+html = replaceExact(
+  html,
+  '<link rel="stylesheet" href="libraries.css">',
+  '<style>\n/* Echos libraries.css — inlined for the standalone build. */\n' + librariesCss + '\n</style>',
+  'the libraries.css link'
+);
+html = replaceExact(
+  html,
+  '<link rel="stylesheet" href="community.css">',
+  '<style>\n/* Echos community.css — inlined for the standalone build. */\n' + communityCss + '\n</style>',
+  'the community.css link'
+);
 
 // classic scripts, in their original order
 const inlineScripts = new Map([
   ['palette.js', paletteJs],
   ['data/seed-data.js', seedJs],
   ['core.js', coreJs],
+  ['protection.js', protectionJs],
+  ['libraries.js', librariesJs],
+  ['community.js', communityJs],
   ['app.js', appJs],
   ['extras.js', extrasJs],
   ['sound.js', soundJs],
@@ -201,7 +228,7 @@ const expected = [
   ['font data URIs', 'data:font/woff2;base64,', 7],
   ['grain data URIs', 'data:image/png;base64,', 3],
   ['favicon data URIs', 'data:image/svg+xml;base64,', 1],
-  ['inline </script> closers', '</script>', 7],
+  ['inline </script> closers', '</script>', 10],
 ];
 if (embeddedCovers !== seed.albums.length) fail('only ' + embeddedCovers + ' of ' + seed.albums.length + ' covers were embedded');
 for (const [label, needle, want] of expected) {
@@ -211,7 +238,7 @@ for (const [label, needle, want] of expected) {
 if (fs.existsSync(path.join(subsetDir, 'charset.txt'))) {
   const charset = fs.readFileSync(path.join(subsetDir, 'charset.txt'), 'utf8');
   const used = new Set();
-  for (const text of [htmlSource, cssSource, extrasCss, paletteJs, coreJs, appJs, extrasJs, soundJs, seedJs]) {
+  for (const text of [htmlSource, cssSource, extrasCss, protectionCss, librariesCss, communityCss, paletteJs, coreJs, protectionJs, librariesJs, communityJs, appJs, extrasJs, soundJs, seedJs]) {
     for (const ch of text) if (ch.codePointAt(0) > 0x7f) used.add(ch);
   }
   const missing = [...used].filter((ch) => !charset.includes(ch));

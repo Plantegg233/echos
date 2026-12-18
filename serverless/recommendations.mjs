@@ -316,12 +316,10 @@ export function getBlobContext(env) {
   return ctx;
 }
 
-async function blobRequest(env, method, body) {
+async function blobRequest(env, store, key, method, body, options = {}) {
   const ctx = getBlobContext(env);
-  if (!ctx) throw new RecommendationStoreError('推荐服务尚未配置存储。', null, 503);
+  if (!ctx) throw new RecommendationStoreError(options.missingMessage || '推荐服务尚未配置存储。', null, 503);
   const siteID = String(ctx.siteID);
-  const store = RECS_BLOB_STORE;
-  const key = RECS_BLOB_KEY;
   const auth = `Bearer ${ctx.token}`;
   const headers = { authorization: auth, accept: 'application/json' };
   if (body !== undefined) {
@@ -384,7 +382,7 @@ export async function readRecommendations(env = process.env) {
     }
   }
   if (!getBlobContext(env)) return [];
-  const data = await blobRequest(env, 'GET');
+  const data = await blobRequest(env, RECS_BLOB_STORE, RECS_BLOB_KEY, 'GET');
   return Array.isArray(data) ? data : (data && Array.isArray(data.recommendations) ? data.recommendations : []);
 }
 
@@ -400,7 +398,19 @@ export async function writeRecommendations(env, list) {
     return;
   }
   if (!getBlobContext(env)) throw new RecommendationStoreError('推荐服务尚未配置存储。');
-  await blobRequest(env, 'PUT', JSON.stringify(clean));
+  await blobRequest(env, RECS_BLOB_STORE, RECS_BLOB_KEY, 'PUT', JSON.stringify(clean));
+}
+
+/* --------------------------------------------------------------------------
+   Generic JSON helpers for other stores (community stats, changelog).
+   They share the same Netlify Blobs transport but use a different store/key.
+   -------------------------------------------------------------------------- */
+export async function readBlobJson(env, store, key, missingMessage) {
+  return blobRequest(env, store, key, 'GET', undefined, { missingMessage });
+}
+
+export async function writeBlobJson(env, store, key, value, missingMessage) {
+  return blobRequest(env, store, key, 'PUT', JSON.stringify(value), { missingMessage });
 }
 
 export function storeKind(env = process.env) {

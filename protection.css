@@ -1,0 +1,122 @@
+/* ============================================================
+   ECHOS — protection.css (polish teammate)
+   Load AFTER styles.css / extras.css (and community.css when loaded).
+   Two jobs only:
+     1. no native drag / drag-search / callout on artwork, 3D CD parts,
+        icons, drag proxies and the brand wordmark;
+     2. long-title safety for the hover card title and player panel
+        title (app.js clamps the text with ` [...]`; these rules stop
+        URL-like runs from overflowing the card / panel column).
+   Text selection and selection dragging inside inputs / textareas /
+   contenteditable stay native — nothing here touches those elements.
+   Context menus are not blocked.
+   ============================================================ */
+
+/* --- 1. native asset drag / drag-search guards --------------------------- */
+
+img,
+picture,
+svg,
+image,
+canvas,
+video,
+object,
+embed {
+  -webkit-user-drag: none;
+  user-drag: none;
+}
+
+/* Artwork, 3D CD parts (inspect layer, case, deck, disc, label art),
+   shelf/wall covers, drag proxies and the wordmark must not start a
+   native drag or a mobile callout / long-press image search. */
+#brandHome,
+.brand,
+.brand-dot,
+.deck-brand,
+.loader-word,
+.ambient-cover,
+.slot,
+.slot-stage,
+.wall-tile,
+.wall-img,
+.inspect-layer,
+.inspect-rig,
+.inspect-case,
+.inspect-fly-case,
+.case-fallback,
+.deck,
+.disc,
+.disc-out,
+.disc-face,
+.disc-label-art,
+.cover-img,
+.back-art,
+.booklet-art,
+.fly-layer,
+.fly-shelf,
+.fly-wall,
+.fly-clone,
+.fly-case-clone {
+  -webkit-user-drag: none;
+  user-drag: none;
+  -webkit-touch-callout: none;
+}
+
+/* Artwork surfaces / brand marks carry no selectable text. Scope is
+   limited to cover and logo elements; hover card, panel, descriptions,
+   links and inputs are NOT included. */
+#brandHome,
+.brand,
+.brand-dot,
+.deck-brand,
+.loader-word,
+.ambient-cover,
+.slot,
+.slot-stage,
+.wall-tile,
+.inspect-case,
+.inspect-rig,
+.case-fallback,
+.deck,
+.disc,
+.disc-face,
+.fly-clone,
+.inspect-fly-case {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* --- 2. long-title safety ------------------------------------------------ */
+
+/* JS clamps over-long titles to ` [...]`; these rules make sure any remaining
+   long Chinese / English / URL-like run wraps inside the card instead of
+   widening it or spilling past its edge. They never hide or ellipsize text
+   on their own (no line-clamp / no overflow:hidden), so the JS clamp stays
+   the single source of truth for the ` [...]` marker. */
+.hover-card {
+  min-width: 0;
+}
+
+.hover-title,
+.panel-title,
+.booklet-title {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  hyphens: none;
+}
+
+.panel-title-wrap {
+  min-width: 0;
+}
+
+/* --- 3. inputs keep native text selection and text dragging --------------- */
+
+input,
+textarea,
+select,
+[contenteditable]:not([contenteditable="false"]) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}

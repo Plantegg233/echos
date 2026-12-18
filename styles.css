@@ -218,6 +218,9 @@ button { outline: none; }
   font-family: var(--font-serif); font-size: 27px; line-height: 1; letter-spacing: .01em;
   color: var(--ink); display: inline-flex; align-items: baseline; padding: 4px 2px;
   transition: opacity .25s;
+  /* a real button, not a link: no URL in the browser status bar, no drag-search */
+  border: 0; background: none; cursor: pointer; appearance: none;
+  -webkit-user-drag: none; user-select: none; -webkit-user-select: none;
 }
 .brand:hover { opacity: .72; }
 .brand-dot { color: var(--accent); margin-left: 1px; }
@@ -3206,6 +3209,39 @@ html[data-theme="night"] .deck {
   background: linear-gradient(180deg, var(--side-4) 0%, var(--side-5) 56%, color-mix(in srgb, var(--side-5) 72%, #000) 100%);
 }
 .deck .deck-under { border-radius: 12%; }
+/* Edge-on silhouette. Near ±90° the stacked 3D slabs collapse onto the same
+   pixels and the compositor's depth order can flip frame to frame (visible as
+   the chassis flickering). Swap the whole 3D slab for one stable side wall
+   inside the same rotation context while the front is within ~1° of edge-on. */
+.deck-edge-proxy {
+  position: absolute;
+  left: 50%; top: 0;
+  width: 32px; height: 100%;
+  margin-left: -16px;
+  border-radius: 3px / 7px;
+  transform: rotateY(90deg);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg,
+      color-mix(in srgb, var(--side-1) 70%, #fff 8%) 0%,
+      var(--side-1) 16%,
+      var(--side-2) 38%,
+      var(--side-seam) 50%,
+      var(--side-3) 60%,
+      var(--side-4) 82%,
+      color-mix(in srgb, var(--side-5) 82%, #000) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, .07),
+    inset 0 1px 0 rgba(255, 255, 255, .32),
+    inset 0 -1px 0 rgba(0, 0, 0, .5);
+  transition: opacity .12s linear;
+  backface-visibility: visible;
+  -webkit-backface-visibility: visible;
+}
+.deck.is-edge-on .deck-slab { display: none; }
+.deck.is-edge-on .deck-edge-proxy { visibility: visible; opacity: 1; }
 .deck .deck-console .cwall--b::after {
   content: '';
   position: absolute;
@@ -3662,6 +3698,30 @@ html[data-theme="night"] .deck .deck-console {
   transform-origin: 100% 50%; transform: rotateY(-90deg);
   border-radius: 2px 0 0 2px;
   background: linear-gradient(90deg, color-mix(in srgb, var(--deck-b) 40%, #000 60%) 0%, color-mix(in srgb, var(--deck-b) 58%, #000 42%) 100%);
+}
+/* the three console keys are real controls: clickable, with a generous hit area */
+.deck .deck-keys .deck-key {
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.deck .deck-keys .deck-key::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: inherit;
+}
+.deck .deck-keys .deck-key:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .85),
+    inset 0 -1px 1px rgba(0, 0, 0, .3),
+    0 0 0 1px color-mix(in srgb, var(--ink) 38%, transparent),
+    0 2px 3px rgba(0, 0, 0, .32),
+    0 0 12px -2px color-mix(in srgb, var(--p-accent, var(--accent)) 58%, transparent);
+}
+.deck .deck-keys .deck-key:active {
+  transform: translateZ(calc(var(--key-z) - 1.5px));
+  filter: brightness(.92);
 }
 .deck .deck-keys .deck-key svg {
   width: 46%; height: 46%;

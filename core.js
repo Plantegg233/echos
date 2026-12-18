@@ -208,6 +208,8 @@
   let customRaw = [];
   let customAlbums = [];
   let catalog = [];
+  /* every shelf record regardless of the active library (libraries.js filters it) */
+  let allCatalog = [];
   /* Recommendation snapshots are not part of the user's library. They are kept
      in a separate lookup so a recommended album can be inspected/played without
      being added to the shelf or persisted in customAlbums. */
@@ -489,8 +491,12 @@
 
   function buildCatalog() {
     const active = seedAlbums.filter(function (s) { return !removedSeeds.has(s.id); });
-    catalog = sortCatalog(active.concat(customAlbums));
+    allCatalog = sortCatalog(active.concat(customAlbums));
+    const libs = window.EchosLibraries;
+    catalog = (libs && typeof libs.applyFilter === 'function') ? libs.applyFilter(allCatalog) : allCatalog.slice();
   }
+
+  function allAlbums() { return allCatalog; }
 
   function getAlbum(id) {
     const key = String(id);
@@ -528,8 +534,10 @@
 
   function isResultInLibrary(item) {
     if (!item) return false;
+    const libs = window.EchosLibraries;
+    if (libs && typeof libs.isInAnyLibrary === 'function') return !!libs.isInAnyLibrary(item);
     const key = String(item.id);
-    return catalog.some(function (a) { return a.id === key || a.neteaseId === key; });
+    return allCatalog.some(function (a) { return a.id === key || a.neteaseId === key; });
   }
 
   /* --------------------------------------------------------------------------
@@ -1311,51 +1319,106 @@
       if (!query) return Promise.reject(netRemoteError('请输入要搜索的专辑或歌手。', { status: 400 }));
       if (query.length > 100) return Promise.reject(netRemoteError('搜索内容太长了，请缩短后再试。', { status: 400 }));
       const limit = Math.min(30, Math.max(1, parseInt(url.searchParams.get('limit') || '12', 10) || 12));
-      const target = 'https://music.163.com/api/cloudsearch/pc?s=' + encodeURIComponent(query) + '&type=10&offset=0&limit=' + limit;
-      return remoteFetchJson(target, {
-        signal: opts.signal,
-        timeout: opts.timeout,
-        validate: function (payload) { return !!(payload && payload.result && Array.isArray(payload.result.albums)); }
-      }).then(function (payload) { return netSearchResult(payload, query, limit); });
+      /* Prefer our own serverless proxy: it talks to NetEase directly, caches results
+         and normalizes them. The public CORS relays below are only a fallback for
+         deployments whose backend is missing or unreachable. */
+      const fromOwnBackend = ONLINE_API_BASE
+        ? onlineApiJson('/netease/search?q=' + encodeURIComponent(query) + '&limit=' + limit, {
+            signal: opts.signal,
+            timeout: Math.min(opts.timeout || 9000, 9000)
+          }).then(function (data) {
+            if (!data || !Array.isArray(data.albums)) {
+              const bad = new Error('在线搜索服务返回了无效内容。');
+              bad.badReply = true;
+              throw bad;
+            }
+            const seen = {};
+            const albums = [];
+            data.albums.forEach(function (item) {
+              if (!item || typeof item !== 'object') return;
+              const id = netToId(item.id);
+              if (!id || seen[id] || albums.length >= limit) return;
+              seen[id] = true;
+              albums.push(item);
+            });
+            return { source: 'netease', query: query, albums: albums, remote: true };
+          })
+        : Promise.reject(new Error('online backend not configured'));
+      return fromOwnBackend.catch(function (ownErr) {
+        if (ownErr && (ownErr.cancelled || ownErr.name === 'AbortError')) throw ownErr;
+        const target = 'https://music.163.com/api/cloudsearch/pc?s=' + encodeURIComponent(query) + '&type=10&offset=0&limit=' + limit;
+        return remoteFetchJson(target, {
+          signal: opts.signal,
+          timeout: opts.timeout,
+          validate: function (payload) { return !!(payload && payload.result && Array.isArray(payload.result.albums)); }
+        }).then(function (payload) { return netSearchResult(payload, query, limit); });
+      });
     }
     if (p.indexOf('/api/netease/album/') === 0) {
       let id = '';
       try { id = decodeURIComponent(p.slice('/api/netease/album/'.length)); } catch (err) { id = ''; }
       id = id.trim();
       if (!/^\d{1,15}$/.test(id)) return Promise.reject(netRemoteError('专辑链接或 ID 不正确。', { status: 400 }));
-      const target = 'https://music.163.com/api/v1/album/' + id;
-      return remoteFetchJson(target, {
-        signal: opts.signal,
-        timeout: opts.timeout,
-        validate: function (payload) {
-          return !!(payload && payload.album && (Array.isArray(payload.songs) || Array.isArray(payload.album.songs)));
-        }
-      }).then(function (payload) {
-        return { source: 'netease', album: netAlbumDetail(payload, id), remote: true };
+      const fromOwnBackend = ONLINE_API_BASE
+        ? onlineApiJson('/netease/album/' + encodeURIComponent(id), {
+            signal: opts.signal,
+            timeout: Math.min(opts.timeout || 9000, 9000)
+          }).then(function (data) {
+            if (!data || !data.album || typeof data.album !== 'object' || !Array.isArray(data.album.tracks)) {
+              const bad = new Error('在线专辑服务返回了无效内容。');
+              bad.badReply = true;
+              throw bad;
+            }
+            return { source: 'netease', album: data.album, remote: true };
+          })
+        : Promise.reject(new Error('online backend not configured'));
+      return fromOwnBackend.catch(function (ownErr) {
+        if (ownErr && (ownErr.cancelled || ownErr.name === 'AbortError')) throw ownErr;
+        const target = 'https://music.163.com/api/v1/album/' + id;
+        return remoteFetchJson(target, {
+          signal: opts.signal,
+          timeout: opts.timeout,
+          validate: function (payload) {
+            return !!(payload && payload.album && (Array.isArray(payload.songs) || Array.isArray(payload.album.songs)));
+          }
+        }).then(function (payload) {
+          return { source: 'netease', album: netAlbumDetail(payload, id), remote: true };
+        });
       });
     }
     if (p === '/api/netease/audio-url') {
-      const id = url.searchParams.get('id') || '';
+      const id = (url.searchParams.get('id') || '').trim();
       const skip = (url.searchParams.get('skip') || '').split(',').filter(Boolean);
       const saved = onlineReadAuth();
-      /* The public resolvers are tried first whether or not the listener has
-         signed in: they are fast and already serve full VIP/copyright tracks.
-         A signed-in official URL is only the last resort when all three public
-         sources have failed (skip then contains gdstudio/qijieya/injahow). */
+      /* A signed-in listener gets the official authenticated source FIRST: its
+         response carries the account's real entitlement (full track vs 30s trial).
+         Public resolvers are still the fallback for tracks the account cannot
+         unlock, and the only path for anonymous listeners (hosted official audio
+         requires a session token). */
       const canUseOfficial = !!(ONLINE_API_BASE && saved && skip.indexOf('official') < 0);
-      return netRemoteAudio(id, skip, opts).catch(function (publicErr) {
-        if (publicErr && publicErr.cancelled) throw publicErr;
-        if (!canUseOfficial) throw publicErr;
-        return onlineApiJson('/netease/audio-url?id=' + encodeURIComponent(id), {
-          auth: true,
-          signal: opts.signal,
-          timeout: Math.min(opts.timeout || 12000, 12000)
-        }).then(function (data) {
-          if (data && data.url) return data;
-          throw netRemoteError('官方音源没有返回可播放地址。', { badReply: true });
-        }).catch(function (officialErr) {
-          if (officialErr && officialErr.status === 401) onlineClearAuth();
-          if (officialErr && officialErr.cancelled) throw officialErr;
+      const tryPublic = function () { return netRemoteAudio(id, skip, opts); };
+      if (!canUseOfficial) return tryPublic();
+      return onlineApiJson('/netease/audio-url?id=' + encodeURIComponent(id), {
+        auth: true,
+        signal: opts.signal,
+        timeout: Math.min(opts.timeout || 12000, 12000)
+      }).then(function (data) {
+        if (data && data.url && !data.trial) return data;
+        if (data && data.url && data.trial) {
+          /* The account only offers a preview here (expired login or no VIP
+             entitlement for this track): prefer a full public source when one
+             exists, otherwise fall back to the official preview. */
+          return tryPublic().catch(function (publicErr) {
+            if (publicErr && publicErr.cancelled) throw publicErr;
+            return data;
+          });
+        }
+        throw netRemoteError('官方音源没有返回可播放地址。', { badReply: true });
+      }).catch(function (officialErr) {
+        if (officialErr && officialErr.cancelled) throw officialErr;
+        if (officialErr && officialErr.status === 401) onlineClearAuth();
+        return tryPublic().catch(function (publicErr) {
+          if (publicErr && publicErr.cancelled) throw publicErr;
           throw (publicErr && !publicErr.noSource) ? publicErr : officialErr;
         });
       });
@@ -1581,6 +1644,7 @@
     get inspect() { return inspect; }, get packing() { return packing; },
     get scene() { return scene; }, get booted() { return booted; },
     getAlbum: getAlbum,
+    allAlbums: allAlbums,
     registerRecommendationAlbum: registerRecommendationAlbum,
     recommendApi: recommendApi,
     fmtTime: fmtTime, shortError: shortError

@@ -1,0 +1,2087 @@
+/* ==========================================================================
+   echos/libraries.css — local-first "唱片库" (libraries) UI
+   --------------------------------------------------------------------------
+   Owned by libraries.js. Everything is scoped under .lib-* / #libDock,
+   #libManager, #libPicker. Colours come from the theme tokens declared in
+   styles.css (--paper, --paper-2, --ink, --ink-soft, --ink-faint, --line,
+   --line-strong, --accent, --accent-ink, --gold, --shadow, --edge-bg…) so the
+   dock and dialogs follow both the day and the night theme, and the app's
+   scene typography (--font-serif / --font-sans / --font-mono).
+
+   Layer map (see styles.css / extras.css):
+     dock 240  ·  toast-stack 260 (float above the management modal on purpose)
+     manager 255  ·  login 280  ·  search 300  ·  picker 330 (must sit above
+     the search layer when the add flow asks where to put a record)
+     fly-layer 400 / liner-layer 450 / loader 500 stay above.
+   ========================================================================== */
+
+/* ------------------------------------------------------------------ base */
+
+.lib-ui {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.lib-ui button {
+  font-family: inherit;
+  margin: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.lib-svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lib-ui .lib-svg {
+  display: block;
+  width: 1em;
+  height: 1em;
+  flex: none;
+  pointer-events: none;
+}
+
+.lib-ui .lib-kicker {
+  margin: 0 0 5px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1.2;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.lib-ui :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------ shared cover */
+
+.lib-cover {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--paper-2);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .22), 0 6px 14px -8px var(--shadow);
+}
+
+.lib-cover img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lib-cover--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-serif);
+  font-size: 20px;
+  line-height: 1;
+  color: var(--ink-faint);
+  background:
+    radial-gradient(120% 120% at 18% 12%, color-mix(in srgb, var(--accent) 26%, transparent) 0%, transparent 58%),
+    linear-gradient(150deg, var(--paper-2), color-mix(in srgb, var(--paper-2) 70%, var(--ink) 12%));
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* ==========================================================================
+   1 · bottom switcher (dock) + gear bubble
+   ========================================================================== */
+
+.lib-dock {
+  position: fixed;
+  left: 50%;
+  bottom: clamp(14px, 2.4vh, 26px);
+  z-index: 240;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding-bottom: env(safe-area-inset-bottom, 0);
+  transform: translateX(-50%) translateY(10px) scale(.98);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .38s var(--ease), transform .48s var(--ease);
+  color: var(--ink);
+}
+
+.lib-dock.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+/* The generous hover halo: a wide, soft pool of accent light behind the pill.
+   libraries.js writes --lib-halo (0…1, smooth-stepped by pointer distance)
+   onto #libDock; every visual property is a pure function of that value so
+   the halo can be driven at pointer speed without touching layout. */
+.lib-dock-halo {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 0;
+  width: 440px;
+  height: 190px;
+  max-width: 120vw;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(calc(.78 + var(--lib-halo, 0) * .5));
+  background:
+    radial-gradient(closest-side,
+      color-mix(in srgb, var(--accent) 46%, transparent) 0%,
+      color-mix(in srgb, var(--accent) 24%, transparent) 42%,
+      color-mix(in srgb, var(--accent) 8%, transparent) 68%,
+      transparent 82%);
+  opacity: calc(.18 + var(--lib-halo, 0) * .82);
+  filter: blur(22px);
+  pointer-events: none;
+  transition: opacity .36s var(--ease), transform .36s var(--ease);
+  will-change: opacity, transform;
+}
+
+html[data-theme="night"] .lib-dock-halo {
+  background:
+    radial-gradient(closest-side,
+      color-mix(in srgb, var(--accent) 40%, transparent) 0%,
+      color-mix(in srgb, var(--gold) 20%, transparent) 45%,
+      color-mix(in srgb, var(--accent) 7%, transparent) 70%,
+      transparent 84%);
+  opacity: calc(.14 + var(--lib-halo, 0) * .78);
+}
+
+.lib-dock-pill {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 7px 6px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--paper) 34%, transparent) 0%, transparent 46%),
+    var(--edge-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(1.25);
+  backdrop-filter: blur(20px) saturate(1.25);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .14) inset,
+    0 2px 6px rgba(0, 0, 0, .10),
+    0 18px 40px -18px var(--shadow);
+  transition:
+    border-color .3s var(--ease),
+    box-shadow .4s var(--ease),
+    background-color .3s var(--ease);
+}
+
+.lib-dock.is-near .lib-dock-pill {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .16) inset,
+    0 2px 6px rgba(0, 0, 0, .10),
+    0 18px 44px -16px color-mix(in srgb, var(--accent) 34%, var(--shadow)),
+    0 0 0 4px color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+.lib-dock-arrow,
+.lib-dock-gear {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 15px;
+  cursor: pointer;
+  transition: background-color .22s var(--ease), color .22s var(--ease), transform .22s var(--ease), opacity .22s var(--ease);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The three controls (prev / next / manage) stay out of sight until the
+   pointer comes within the dock's hover halo; the library name itself stays
+   visible so the current library is always readable. */
+.lib-dock.is-near .lib-dock-arrow,
+.lib-dock.is-near .lib-dock-gear,
+.lib-dock:focus-within .lib-dock-arrow,
+.lib-dock:focus-within .lib-dock-gear {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.lib-dock-arrow:hover,
+.lib-dock-gear:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+}
+
+.lib-dock-arrow:active,
+.lib-dock-gear:active {
+  transform: scale(.92);
+}
+
+.lib-dock.is-near .lib-dock-arrow:disabled,
+.lib-dock:focus-within .lib-dock-arrow:disabled {
+  opacity: .3;
+  cursor: default;
+  background: transparent;
+}
+
+.lib-dock-arrow .lib-svg {
+  width: 15px;
+  height: 15px;
+}
+
+.lib-dock-gear {
+  color: var(--ink-soft);
+  font-size: 15px;
+  margin-left: 1px;
+}
+
+.lib-dock-gear .lib-svg {
+  width: 15px;
+  height: 15px;
+  transition: transform .6s var(--ease);
+}
+
+.lib-dock-gear:hover .lib-svg,
+.lib-dock-gear[aria-expanded="true"] .lib-svg {
+  transform: rotate(60deg);
+}
+
+.lib-dock-gear[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+.lib-dock-sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--line);
+  opacity: 0;
+  transition: opacity .22s var(--ease);
+}
+
+.lib-dock.is-near .lib-dock-sep,
+.lib-dock:focus-within .lib-dock-sep {
+  opacity: 1;
+}
+
+.lib-dock-current {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  max-width: 210px;
+  padding: 2px 6px;
+  line-height: 1;
+  user-select: none;
+}
+
+.lib-dock-kicker {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  line-height: 1.25;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.lib-dock-name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-serif);
+  font-size: 21px;
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: -.005em;
+  color: var(--ink);
+}
+
+/* --- gear bubble: a compact list of every library, hover- and focus-open --- */
+
+.lib-bubble {
+  position: absolute;
+  right: -6px;
+  bottom: 100%;
+  z-index: 3;
+  display: flex;
+  justify-content: flex-end;
+  max-width: calc(50vw + 128px);
+  padding-bottom: 14px; /* pointer bridge between the pill and the card */
+  transform: translateY(8px) scale(.985);
+  transform-origin: calc(100% - 26px) 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .22s var(--ease), transform .3s var(--ease);
+}
+
+.lib-bubble.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.lib-bubble-card {
+  width: auto;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  padding: 8px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .10) inset,
+    0 30px 60px -24px var(--shadow),
+    0 6px 16px -8px rgba(0, 0, 0, .24);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.lib-bubble-head {
+  margin: 0 0 4px;
+  padding: 5px 9px 3px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
+/* One cover per library, laid out in a single horizontal strip. The cover
+   stays dimmed so the overlaid library name reads clearly. */
+.lib-bubble-list {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+}
+
+.lib-bubble-item {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 92px;
+  height: 92px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--paper-2);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition: transform .18s var(--ease), border-color .18s var(--ease), box-shadow .18s var(--ease);
+}
+
+.lib-bubble-item:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+
+.lib-bubble-item.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.lib-bubble-item .lib-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.lib-bubble-item .lib-cover img {
+  filter: brightness(.5) saturate(.86);
+  transition: filter .2s var(--ease);
+}
+
+.lib-bubble-item:hover .lib-cover img {
+  filter: brightness(.68) saturate(.98);
+}
+
+.lib-bubble-item .lib-cover--empty {
+  font-size: 34px;
+  color: rgba(255, 255, 255, .52);
+}
+
+.lib-bubble-meta {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 1;
+  display: block;
+  padding: 26px 7px 7px;
+  background: linear-gradient(to top, rgba(8, 6, 4, .82), rgba(8, 6, 4, .32) 62%, transparent);
+  pointer-events: none;
+}
+
+.lib-bubble-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: .005em;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .65);
+}
+
+.lib-bubble-sub {
+  display: none;
+}
+
+.lib-bubble-mark {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(8, 6, 4, .62);
+  color: #fff;
+  font-size: 14px;
+  pointer-events: none;
+}
+
+.lib-bubble-mark .lib-svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* ==========================================================================
+   2 · management modal
+   ========================================================================== */
+
+.lib-manager {
+  position: fixed;
+  inset: 0;
+  z-index: 255;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(10px, 3vh, 32px) clamp(10px, 3vw, 36px);
+  color: var(--ink);
+}
+
+.lib-manager-backdrop {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, #0e0b08 46%, transparent);
+  -webkit-backdrop-filter: blur(7px) saturate(.95);
+  backdrop-filter: blur(7px) saturate(.95);
+  opacity: 0;
+  transition: opacity .32s var(--ease);
+}
+
+html[data-theme="night"] .lib-manager-backdrop {
+  background: color-mix(in srgb, #050403 68%, transparent);
+}
+
+.lib-manager.is-open .lib-manager-backdrop {
+  opacity: 1;
+}
+
+.lib-manager-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(1060px, 100%);
+  height: min(740px, 100%);
+  max-height: 100%;
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .12) inset,
+    0 50px 110px -40px rgba(0, 0, 0, .62),
+    0 10px 30px -12px rgba(0, 0, 0, .28);
+  transform: translateY(16px) scale(.982);
+  opacity: 0;
+  outline: none;
+  transition: transform .46s var(--ease), opacity .32s var(--ease);
+}
+
+.lib-manager.is-open .lib-manager-panel {
+  transform: none;
+  opacity: 1;
+}
+
+.lib-manager-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  flex: none;
+  padding: 20px 26px 15px;
+  border-bottom: 1px solid var(--line);
+}
+
+.lib-manager-heading {
+  min-width: 0;
+}
+
+.lib-manager-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: clamp(26px, 3.1vw, 34px);
+  line-height: 1.04;
+  letter-spacing: -.01em;
+  color: var(--ink);
+}
+
+.lib-manager-sub {
+  margin: 7px 0 0;
+  max-width: 62ch;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+.lib-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 14px;
+  cursor: pointer;
+  transition: background-color .2s var(--ease), border-color .2s var(--ease), color .2s var(--ease), transform .2s var(--ease);
+}
+
+.lib-icon-btn:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.lib-icon-btn:active {
+  transform: scale(.93);
+}
+
+.lib-icon-btn .lib-svg {
+  width: 14px;
+  height: 14px;
+}
+
+.lib-manager-close {
+  margin-top: 2px;
+}
+
+.lib-manager-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* --- left rail: add tile + library cards -------------------------------- */
+
+.lib-manager-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: none;
+  width: 264px;
+  min-height: 0;
+  padding: 16px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper-2) 60%, transparent);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.lib-add-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 14px;
+  border: 1px dashed var(--line-strong);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .22s var(--ease), background-color .22s var(--ease), transform .22s var(--ease);
+}
+
+.lib-add-tile:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+.lib-add-tile.is-active,
+.lib-add-tile[aria-pressed="true"] {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+}
+
+.lib-add-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 15px;
+}
+
+.lib-add-ico .lib-svg {
+  width: 13px;
+  height: 13px;
+}
+
+.lib-add-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.lib-add-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: .01em;
+}
+
+.lib-add-sub {
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--ink-faint);
+}
+
+.lib-side-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.lib-side-card {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  grid-template-areas:
+    "cover name"
+    "cover author";
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 1px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color .2s var(--ease), border-color .2s var(--ease), box-shadow .25s var(--ease);
+}
+
+.lib-side-card:hover {
+  background: color-mix(in srgb, var(--ink) 5.5%, transparent);
+}
+
+.lib-side-card.is-selected {
+  background: var(--paper);
+  border-color: var(--line);
+  box-shadow: 0 12px 26px -20px var(--shadow), 0 1px 0 rgba(255, 255, 255, .10) inset;
+}
+
+.lib-side-card.is-selected.is-active {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+}
+
+.lib-side-cover {
+  grid-area: cover;
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--paper-2);
+}
+
+.lib-side-cover .lib-cover {
+  width: 100%;
+  height: 100%;
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+.lib-side-cover .lib-cover--empty {
+  font-size: 19px;
+}
+
+.lib-side-count {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(14, 11, 8, .74);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  line-height: 1.4;
+  letter-spacing: .02em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.lib-side-current {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: .04em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.lib-side-name {
+  grid-area: name;
+  align-self: end;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: .005em;
+}
+
+.lib-side-author {
+  grid-area: author;
+  align-self: start;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--ink-faint);
+}
+
+/* --- right pane ----------------------------------------------------------- */
+
+.lib-manager-main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.lib-main-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px 26px 24px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.lib-edit-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin-bottom: 14px;
+}
+
+.lib-edit-heading {
+  min-width: 0;
+}
+
+.lib-edit-title {
+  margin: 2px 0 0;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: clamp(24px, 2.6vw, 30px);
+  line-height: 1.08;
+  letter-spacing: -.01em;
+  overflow-wrap: anywhere;
+}
+
+.lib-edit-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 3px;
+}
+
+.lib-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper-2) 62%, transparent);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: .08em;
+  white-space: nowrap;
+}
+
+.lib-badge.is-accent {
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+.lib-note {
+  margin: 0 0 12px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--gold) 32%, transparent);
+  background: color-mix(in srgb, var(--gold) 11%, transparent);
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.lib-section-desc {
+  margin: 7px 0 0;
+  max-width: 56ch;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+/* --- form ----------------------------------------------------------------- */
+
+.lib-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+}
+
+.lib-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+}
+
+.lib-field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.lib-field-label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1.3;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.lib-field-label em {
+  font-family: var(--font-sans);
+  font-style: normal;
+  font-size: 9.5px;
+  letter-spacing: .02em;
+  text-transform: none;
+  color: color-mix(in srgb, var(--ink-faint) 78%, transparent);
+}
+
+.lib-input {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper-2) 52%, transparent);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  outline: none;
+  transition: border-color .2s var(--ease), box-shadow .2s var(--ease), background-color .2s var(--ease);
+}
+
+.lib-input::placeholder {
+  color: var(--ink-faint);
+  opacity: .9;
+}
+
+.lib-input:hover {
+  border-color: var(--line-strong);
+}
+
+.lib-input:focus {
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--line));
+  background: var(--paper);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.lib-textarea {
+  min-height: 62px;
+  resize: vertical;
+  line-height: 1.55;
+}
+
+.lib-code-input {
+  min-height: 92px;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.6;
+  letter-spacing: .01em;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+.lib-form-error {
+  margin: 10px 0 0;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, #d0503f 34%, transparent);
+  background: color-mix(in srgb, #d0503f 10%, transparent);
+  color: color-mix(in srgb, #d0503f 82%, var(--ink) 18%);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+html[data-theme="night"] .lib-form-error {
+  color: color-mix(in srgb, #ff8a72 74%, var(--ink) 26%);
+}
+
+.lib-picker .lib-form-error {
+  margin: 0 0 8px;
+}
+
+/* --- album list inside the manager --------------------------------------- */
+
+.lib-albums {
+  margin-top: 20px;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+}
+
+.lib-albums-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-bottom: 8px;
+}
+
+.lib-albums-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: .02em;
+  color: var(--ink);
+}
+
+.lib-albums-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: .02em;
+}
+
+.lib-albums-hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--ink-faint);
+}
+
+.lib-album-search {
+  margin-bottom: 10px;
+}
+
+.lib-album-query {
+  padding-right: 12px;
+}
+
+.lib-album-results {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 6px;
+  padding: 5px;
+  max-height: 228px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  box-shadow: 0 18px 36px -24px var(--shadow);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.lib-result {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: none;
+  width: 100%;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color .18s var(--ease);
+}
+
+.lib-result:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.lib-result .lib-cover {
+  width: 30px;
+  height: 30px;
+  border-radius: 5px;
+}
+
+.lib-result .lib-cover--empty {
+  font-size: 14px;
+}
+
+.lib-result-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.lib-result-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.lib-result-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--ink-faint);
+}
+
+.lib-result-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  transition: background-color .18s var(--ease), color .18s var(--ease);
+}
+
+.lib-result-add .lib-svg {
+  width: 11px;
+  height: 11px;
+}
+
+.lib-result:hover .lib-result-add {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.lib-results-empty {
+  margin: 0;
+  padding: 10px 9px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ink-faint);
+}
+
+.lib-album-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lib-album-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  transition: background-color .18s var(--ease), border-color .18s var(--ease);
+}
+
+.lib-album-row:hover,
+.lib-album-row:focus-within {
+  background: color-mix(in srgb, var(--ink) 4.5%, transparent);
+}
+
+.lib-album-row.is-missing {
+  opacity: .68;
+}
+
+.lib-album-idx {
+  flex: none;
+  width: 20px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: .04em;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.lib-album-row .lib-cover {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+}
+
+.lib-album-row .lib-cover--empty {
+  font-size: 15px;
+}
+
+.lib-album-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.lib-album-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.lib-album-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--ink-faint);
+}
+
+.lib-album-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex: none;
+  opacity: .55;
+  transition: opacity .18s var(--ease);
+}
+
+.lib-album-row:hover .lib-album-actions,
+.lib-album-row:focus-within .lib-album-actions {
+  opacity: 1;
+}
+
+.lib-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color .18s var(--ease), color .18s var(--ease), opacity .18s var(--ease);
+}
+
+.lib-mini-btn:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+}
+
+.lib-mini-btn:disabled {
+  opacity: .28;
+  cursor: default;
+  background: transparent;
+}
+
+.lib-mini-btn .lib-svg {
+  width: 11px;
+  height: 11px;
+}
+
+.lib-mini-btn--remove:hover {
+  background: color-mix(in srgb, #d0503f 13%, transparent);
+  color: #c54532;
+}
+
+html[data-theme="night"] .lib-mini-btn--remove:hover {
+  color: #ff8a72;
+}
+
+.lib-album-empty {
+  margin: 0;
+  padding: 18px 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 13px;
+  text-align: center;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--ink-faint);
+}
+
+.lib-album-empty p {
+  margin: 0;
+}
+
+.lib-album-empty p + p {
+  margin-top: 3px;
+  color: color-mix(in srgb, var(--ink-faint) 82%, transparent);
+}
+
+/* --- footer with actions -------------------------------------------------- */
+
+.lib-main-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  flex: none;
+  padding: 12px 26px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper-2) 42%, transparent);
+}
+
+.lib-foot-left,
+.lib-foot-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lib-delete-confirm {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lib-delete-hint {
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.lib-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: .015em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .2s var(--ease), border-color .2s var(--ease), color .2s var(--ease), transform .16s var(--ease), opacity .2s var(--ease), box-shadow .2s var(--ease);
+}
+
+.lib-btn:active {
+  transform: scale(.97);
+}
+
+.lib-btn:disabled {
+  opacity: .45;
+  cursor: default;
+  transform: none;
+}
+
+.lib-btn .lib-svg {
+  width: 13px;
+  height: 13px;
+}
+
+.lib-btn--primary {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+  box-shadow: 0 10px 22px -14px color-mix(in srgb, var(--ink) 60%, transparent);
+}
+
+.lib-btn--primary:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--accent));
+  border-color: color-mix(in srgb, var(--ink) 88%, var(--accent));
+}
+
+.lib-btn--ghost {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.lib-btn--ghost:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  border-color: var(--ink-faint);
+}
+
+.lib-btn--danger {
+  background: #c9473a;
+  border-color: #c9473a;
+  color: #fff;
+}
+
+.lib-btn--danger:hover {
+  background: #b23a2e;
+  border-color: #b23a2e;
+}
+
+.lib-btn--danger-ghost {
+  border-color: color-mix(in srgb, #d0503f 36%, transparent);
+  color: color-mix(in srgb, #d0503f 80%, var(--ink) 20%);
+}
+
+.lib-btn--danger-ghost:hover {
+  background: color-mix(in srgb, #d0503f 9%, transparent);
+  border-color: color-mix(in srgb, #d0503f 56%, transparent);
+}
+
+html[data-theme="night"] .lib-btn--danger-ghost {
+  color: #ff8a72;
+}
+
+/* --- add-a-library chooser / create / import ------------------------------ */
+
+.lib-chooser {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+  max-width: 560px;
+}
+
+.lib-choice {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  padding: 14px 15px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .22s var(--ease), background-color .22s var(--ease), transform .22s var(--ease), box-shadow .25s var(--ease);
+}
+
+.lib-choice:hover {
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  transform: translateY(-1px);
+  box-shadow: 0 18px 34px -24px var(--shadow);
+}
+
+.lib-choice-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: 18px;
+}
+
+.lib-choice-ico .lib-svg {
+  width: 18px;
+  height: 18px;
+}
+
+.lib-choice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.lib-choice-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: .01em;
+}
+
+.lib-choice-desc {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.lib-choice-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--ink-faint);
+  font-size: 13px;
+  transition: color .2s var(--ease), transform .25s var(--ease), background-color .2s var(--ease);
+}
+
+.lib-choice:hover .lib-choice-arrow {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  transform: translateX(2px);
+}
+
+.lib-choice-arrow .lib-svg {
+  width: 13px;
+  height: 13px;
+}
+
+.lib-main-scroll > .lib-field {
+  max-width: 560px;
+}
+
+.lib-import-status {
+  min-height: 18px;
+  margin: 10px 0 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+/* --- share-code sheet (covers the manager main, keeps the rail visible) --- */
+
+.lib-share {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 22px;
+  background: color-mix(in srgb, var(--paper) 80%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.lib-share-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(560px, 100%);
+  max-height: 100%;
+  padding: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .10) inset,
+    0 34px 70px -30px var(--shadow),
+    0 8px 20px -10px rgba(0, 0, 0, .22);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.lib-share-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lib-share-title {
+  margin: 2px 0 0;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: clamp(21px, 2.4vw, 26px);
+  line-height: 1.1;
+  letter-spacing: -.005em;
+  overflow-wrap: anywhere;
+}
+
+.lib-share-sub {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+.lib-share-busy {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 18px 4px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.lib-share-spinner {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  animation: lib-spin .8s linear infinite;
+}
+
+@keyframes lib-spin {
+  to { transform: rotate(360deg); }
+}
+
+.lib-share-meta {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--ink-faint);
+  overflow-wrap: anywhere;
+}
+
+.lib-share-code {
+  min-height: 112px;
+  max-height: 200px;
+  font-size: 10.5px;
+  resize: none;
+  background: color-mix(in srgb, var(--paper-2) 62%, transparent);
+}
+
+.lib-share-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+/* ==========================================================================
+   3 · add-to-libraries picker (opens on top of the search layer)
+   ========================================================================== */
+
+.lib-picker {
+  position: fixed;
+  inset: 0;
+  z-index: 330;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  color: var(--ink);
+}
+
+.lib-picker-backdrop {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, #0e0b08 42%, transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition: opacity .28s var(--ease);
+}
+
+html[data-theme="night"] .lib-picker-backdrop {
+  background: color-mix(in srgb, #050403 64%, transparent);
+}
+
+.lib-picker.is-open .lib-picker-backdrop {
+  opacity: 1;
+}
+
+.lib-picker-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(520px, 100%);
+  max-height: min(660px, 100%);
+  padding: 20px 20px 16px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .12) inset,
+    0 44px 90px -34px rgba(0, 0, 0, .6),
+    0 10px 24px -12px rgba(0, 0, 0, .26);
+  transform: translateY(14px) scale(.985);
+  opacity: 0;
+  outline: none;
+  transition: transform .38s var(--ease), opacity .28s var(--ease);
+}
+
+.lib-picker.is-open .lib-picker-panel {
+  transform: none;
+  opacity: 1;
+}
+
+.lib-picker-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  margin-bottom: 12px;
+}
+
+.lib-picker-heading {
+  min-width: 0;
+}
+
+.lib-picker-title {
+  margin: 2px 0 5px;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: clamp(22px, 3vw, 28px);
+  line-height: 1.08;
+  letter-spacing: -.005em;
+}
+
+.lib-picker-sub {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.lib-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+  min-height: 0;
+  margin: 0 -3px 8px;
+  padding: 2px 3px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.lib-pick-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color .18s var(--ease), border-color .18s var(--ease), opacity .18s var(--ease);
+}
+
+.lib-pick-item:hover {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+.lib-pick-item:has(.lib-pick-check:checked) {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+.lib-pick-item.is-in,
+.lib-pick-item.is-disabled {
+  cursor: default;
+  opacity: .58;
+}
+
+.lib-pick-item.is-in:hover,
+.lib-pick-item.is-disabled:hover {
+  background: transparent;
+  border-color: var(--line);
+}
+
+.lib-pick-item.is-in:has(.lib-pick-check:checked) {
+  border-color: var(--line);
+  background: transparent;
+}
+
+.lib-pick-check {
+  position: relative;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border-radius: 6px;
+  border: 1.5px solid var(--line-strong);
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+  transition: background-color .16s var(--ease), border-color .16s var(--ease);
+}
+
+.lib-pick-check:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.lib-pick-check:checked::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 1.5px;
+  width: 4.5px;
+  height: 8.5px;
+  border: solid var(--accent-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(40deg);
+}
+
+.lib-pick-check:disabled {
+  cursor: default;
+  opacity: .7;
+}
+
+.lib-pick-item .lib-cover {
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+}
+
+.lib-pick-item .lib-cover--empty {
+  font-size: 16px;
+}
+
+.lib-pick-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.lib-pick-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.lib-pick-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--ink-faint);
+}
+
+.lib-pick-state {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  line-height: 1.35;
+  letter-spacing: .06em;
+  white-space: nowrap;
+  color: var(--ink-faint);
+}
+
+.lib-pick-item:has(.lib-pick-check:checked) .lib-pick-state {
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--accent);
+}
+
+.lib-picker-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: none;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.lib-picker-hint {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--ink-faint);
+}
+
+.lib-picker-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ==========================================================================
+   4 · responsive + motion preferences
+   ========================================================================== */
+
+@media (max-width: 820px) {
+  .lib-manager {
+    padding: 8px;
+  }
+
+  .lib-manager-panel {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border-radius: 18px;
+  }
+
+  .lib-manager-head {
+    padding: 15px 16px 12px;
+    gap: 10px;
+  }
+
+  .lib-manager-sub {
+    font-size: 11px;
+  }
+
+  .lib-manager-body {
+    flex-direction: column;
+  }
+
+  .lib-manager-side {
+    flex-direction: row;
+    align-items: stretch;
+    width: auto;
+    max-height: 122px;
+    padding: 10px 12px;
+    gap: 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .lib-add-tile {
+    width: auto;
+    flex: none;
+    padding: 8px 10px;
+  }
+
+  .lib-add-sub {
+    display: none;
+  }
+
+  .lib-side-list {
+    flex-direction: row;
+    flex: none;
+    gap: 6px;
+  }
+
+  .lib-side-card {
+    flex: none;
+    width: 196px;
+  }
+
+  .lib-main-scroll {
+    padding: 15px 16px 18px;
+  }
+
+  .lib-main-foot {
+    padding: 10px 16px;
+  }
+
+  .lib-field-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .lib-share {
+    padding: 10px;
+  }
+
+  .lib-share-inner {
+    padding: 16px;
+  }
+
+  .lib-picker {
+    padding: 10px;
+    align-items: flex-end;
+  }
+
+  .lib-picker-panel {
+    width: 100%;
+    max-height: min(78vh, 660px);
+    border-radius: 20px 20px 16px 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .lib-dock-current {
+    max-width: 128px;
+    padding: 2px 4px;
+  }
+
+  .lib-dock-name {
+    font-size: 18px;
+  }
+
+  .lib-dock-arrow,
+  .lib-dock-gear {
+    width: 30px;
+    height: 30px;
+  }
+
+  .lib-edit-head {
+    align-items: flex-start;
+  }
+
+  .lib-album-idx {
+    display: none;
+  }
+
+  .lib-bubble-card {
+    width: min(286px, calc(100vw - 20px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lib-dock,
+  .lib-dock-halo,
+  .lib-dock-pill,
+  .lib-bubble,
+  .lib-manager-backdrop,
+  .lib-manager-panel,
+  .lib-picker-backdrop,
+  .lib-picker-panel,
+  .lib-add-tile,
+  .lib-choice,
+  .lib-dock-gear .lib-svg {
+    transition-duration: .01ms !important;
+  }
+
+  .lib-share-spinner {
+    animation-duration: 2.4s;
+  }
+}

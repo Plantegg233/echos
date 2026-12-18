@@ -11,7 +11,13 @@
            `key` is an opaque, encrypted pending-login token.
      GET  /netease/login/qr/check?key=... -> { code, message, loggedIn, profile?, session?, pending? }
      GET  /netease/logout
+     GET  /netease/search?q=&limit=      -> { source, query, albums }   (cached, timeout-bounded)
+     GET  /netease/album/:id             -> { source, album }           (cached, timeout-bounded)
      GET  /netease/audio-url?id=...&skip=...
+     GET/POST /community/stats           -> { ok, visits, albums, counted? }
+     GET  /community/admin               -> { ok, admin, profile }      (Bearer, server-verified)
+     GET/POST /changelog                 -> { ok, entries } / { ok, entry }
+     PATCH|PUT|DELETE /changelog/:id     -> { ok, entry } / { ok, deleted }
      GET  /health
 
    Environment:
@@ -33,6 +39,17 @@ import {
   writeRecommendations,
   isPublished,
 } from './recommendations.mjs';
+import {
+  communityStoreKind,
+  createChangelogEntry,
+  deleteChangelogEntry,
+  getCommunityStats,
+  listChangelog,
+  recordCommunityEvent,
+  updateChangelogEntry,
+} from './community.mjs';
+import { CatalogUpstreamError, getAlbum, searchAlbums } from './netease-catalog.mjs';
+import { PUBLIC_RESOLVER_NAMES, normalizeSkipSet, resolvePublicAudio } from './netease-resolvers.mjs';
 
 const LOGIN_BASE = 'https://interface.music.163.com';
 const API_BASE = 'https://music.163.com';
@@ -106,7 +123,7 @@ function allowOrigin(env) {
 function corsHeaders(env) {
   const headers = {
     'Access-Control-Allow-Origin': allowOrigin(env),
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
     'Access-Control-Max-Age': '86400',
   };
@@ -526,19 +543,76 @@ async function loginStatus(request, secret, env) {
   }
 }
 
+function describeResolverQuality(br) {
+  const n = Number(br);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return `${n >= 10000 ? Math.round(n / 1000) : Math.round(n)}k`;
+}
+
+/* skip= is a comma-separated list of source names. `all` skips official and
+   every public resolver; `official` skips only the authenticated source.
+   Public names accept both "qijieya"/"injahow" and the local server's
+   "meting-qijieya"/"meting-injahow" spellings. */
+function parseSkip(url) {
+  const raw = String(url.searchParams.get('skip') || '')
+    .split(',')
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  const all = raw.includes('all');
+  return {
+    official: all || raw.includes('official'),
+    publicSkip: all ? new Set(PUBLIC_RESOLVER_NAMES) : normalizeSkipSet(raw),
+  };
+}
+
+/* Authenticated (signed-in) playback: the official source with the session's
+   cookies is tried FIRST and a full-length URL is returned immediately. If the
+   account/track only yields a 30-second trial (or nothing), fall back to the
+   public resolver chain for a full URL before settling for the trial. VIP
+   status is never taken from the client — only from the verified session. */
 async function audioUrl(request, url, secret, env) {
   const id = cleanText(url.searchParams.get('id') || '');
   if (!/^\d{1,15}$/.test(id)) return jsonResponse(400, { error: 'invalid_request', message: '歌曲 ID 不正确。' }, env);
   const token = authToken(request);
   const session = token ? await openToken(secret, 'session', token) : null;
   if (!session) return jsonResponse(401, { error: 'login_required', message: '请先登录网易云音乐。' }, env);
-  try {
-    const entry = await officialAudioUrl(id, sanitizeJar(session.cookies), env);
-    if (!entry) return jsonResponse(404, { error: 'audio_unavailable', message: '当前账号没有可播放的官方音源。', id }, env);
-    return jsonResponse(200, { id, ...entry }, env);
-  } catch (err) {
-    return jsonResponse(502, { error: 'upstream_failed', message: '官方音源暂时不可用，请稍后再试。' }, env);
+
+  const jar = sanitizeJar(session.cookies);
+  const skip = parseSkip(url);
+  const tried = [];
+  let trialEntry = null;
+
+  if (!skip.official) {
+    try {
+      const entry = await officialAudioUrl(id, jar, env);
+      if (entry && entry.url && !entry.trial) return jsonResponse(200, { id, ...entry }, env);
+      if (entry && entry.url) {
+        trialEntry = entry;
+        tried.push({ source: 'official', error: 'only a 30-second preview is available for this account' });
+      } else {
+        tried.push({ source: 'official', error: 'no official URL for this track/account' });
+      }
+    } catch (err) {
+      if (!(err instanceof UpstreamError)) throw err;
+      tried.push({ source: 'official', error: String(err.message || 'upstream failed').slice(0, 160) });
+    }
   }
+
+  const { result, tried: publicTried } = await resolvePublicAudio(id, { skip: skip.publicSkip, env });
+  for (const item of publicTried) tried.push(item);
+  if (result && result.url) {
+    const quality = describeResolverQuality(result.br);
+    return jsonResponse(200, {
+      id,
+      ...result,
+      official: false,
+      trial: false,
+      ...(quality ? { quality } : {}),
+    }, env);
+  }
+
+  if (trialEntry) return jsonResponse(200, { id, ...trialEntry }, env);
+  return jsonResponse(404, { error: 'audio_unavailable', message: '当前账号没有可播放的官方音源。', id, tried }, env);
 }
 
 /* --------------------------------------------------------------------------
@@ -557,7 +631,13 @@ async function readJsonBody(request, maxBytes = 160 * 1024) {
   }
 }
 
-async function requireAdmin(request, secret, env) {
+/* Server-side admin verification: decrypt the Bearer session token, recover
+   the NetEase profile (from the sealed session or the account endpoint) and
+   compare profile.userId with ADMIN_NETEASE_ID. A client-supplied `admin` flag
+   or userId is never consulted. `options.forbiddenMessage` customises the 403
+   text for the different admin surfaces (recommendations / changelog / stats). */
+async function requireAdmin(request, secret, env, options = {}) {
+  const forbiddenMessage = options.forbiddenMessage || '只有站点作者可以管理专辑推荐。';
   const token = authToken(request);
   if (!token) return { response: jsonResponse(401, { error: 'login_required', message: '请先登录网易云音乐。' }, env) };
   const session = await openToken(secret, 'session', token);
@@ -572,9 +652,114 @@ async function requireAdmin(request, secret, env) {
   }
   if (!profile) return { response: jsonResponse(401, { error: 'login_required', message: '登录已失效，请重新登录。' }, env) };
   if (String(profile.userId) !== ADMIN_NETEASE_ID) {
-    return { response: jsonResponse(403, { error: 'forbidden', message: '只有站点作者可以管理专辑推荐。' }, env) };
+    return { response: jsonResponse(403, { error: 'forbidden', message: forbiddenMessage }, env) };
   }
   return { session, profile };
+}
+
+/* --------------------------------------------------------------------------
+   Album search / album detail (hosted mode, cached + timeout-bounded)
+   -------------------------------------------------------------------------- */
+async function handleSearchRoute(url, env) {
+  try {
+    const result = await searchAlbums(env, {
+      q: url.searchParams.get('q'),
+      limit: url.searchParams.get('limit'),
+    });
+    return jsonResponse(200, result, env);
+  } catch (err) {
+    if (err instanceof RecommendationStoreError) {
+      return jsonResponse(400, { error: 'invalid_request', message: err.message }, env);
+    }
+    if (err instanceof CatalogUpstreamError) {
+      return jsonResponse(502, {
+        error: 'upstream_failed',
+        message: `Could not search NetEase right now: ${String(err.message || 'upstream failure').slice(0, 220)}`,
+      }, env);
+    }
+    throw err;
+  }
+}
+
+async function handleAlbumRoute(rawId, env) {
+  let id;
+  try {
+    id = decodeURIComponent(rawId).trim();
+  } catch (err) {
+    return jsonResponse(400, { error: 'invalid_request', message: 'Malformed album id.' }, env);
+  }
+  if (!/^\d{1,15}$/.test(id)) {
+    return jsonResponse(400, { error: 'invalid_request', message: 'Album id must be a number.' }, env);
+  }
+  try {
+    const album = await getAlbum(env, id);
+    if (!album) {
+      return jsonResponse(404, { error: 'album_not_found', message: `Album ${id} was not found on NetEase.`, source: 'netease' }, env);
+    }
+    return jsonResponse(200, { source: 'netease', album }, env);
+  } catch (err) {
+    if (err instanceof RecommendationStoreError) {
+      return jsonResponse(400, { error: 'invalid_request', message: err.message }, env);
+    }
+    if (err instanceof CatalogUpstreamError) {
+      return jsonResponse(502, {
+        error: 'upstream_failed',
+        message: `Could not load album ${id} from NetEase right now: ${String(err.message || 'upstream failure').slice(0, 220)}`,
+      }, env);
+    }
+    throw err;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Community stats + changelog
+   -------------------------------------------------------------------------- */
+async function handleCommunityStats(request, env, method) {
+  if (method === 'GET') {
+    const stats = await getCommunityStats(env);
+    return jsonResponse(200, { ok: true, visits: stats.visits, albums: stats.albums }, env);
+  }
+  const body = await readJsonBody(request, 8 * 1024);
+  const result = await recordCommunityEvent(env, body);
+  return jsonResponse(200, { ok: true, visits: result.visits, albums: result.albums, counted: result.counted }, env);
+}
+
+async function handleCommunityAdmin(request, secret, env) {
+  const auth = await requireAdmin(request, secret, env, { forbiddenMessage: '当前账号不是站点管理员。' });
+  if (auth.response) return auth.response;
+  return jsonResponse(200, { ok: true, admin: true, profile: auth.profile }, env);
+}
+
+const CHANGELOG_ADMIN = { forbiddenMessage: '只有站点作者可以管理更新日志。' };
+
+async function handleChangelog(request, secret, env, method) {
+  if (method === 'GET') {
+    const entries = await listChangelog(env);
+    return jsonResponse(200, { ok: true, entries }, env);
+  }
+  const auth = await requireAdmin(request, secret, env, CHANGELOG_ADMIN);
+  if (auth.response) return auth.response;
+  const body = await readJsonBody(request);
+  const entry = await createChangelogEntry(env, body);
+  return jsonResponse(201, { ok: true, entry }, env);
+}
+
+async function handleChangelogItem(request, secret, env, method, entryId) {
+  if (!entryId) {
+    return jsonResponse(400, { error: 'invalid_request', message: '更新日志 ID 不正确。' }, env);
+  }
+  if (method !== 'PATCH' && method !== 'PUT' && method !== 'DELETE') {
+    return jsonResponse(405, { error: 'method_not_allowed', message: 'Method not allowed.' }, env, { Allow: 'PATCH, PUT, DELETE, OPTIONS' });
+  }
+  const auth = await requireAdmin(request, secret, env, CHANGELOG_ADMIN);
+  if (auth.response) return auth.response;
+  if (method === 'DELETE') {
+    const result = await deleteChangelogEntry(env, entryId);
+    return jsonResponse(200, { ok: true, deleted: result.id }, env);
+  }
+  const body = await readJsonBody(request);
+  const entry = await updateChangelogEntry(env, entryId, body);
+  return jsonResponse(200, { ok: true, entry }, env);
 }
 
 async function listPublicRecommendations(env) {
@@ -650,8 +835,8 @@ async function deleteRecommendation(request, secret, env, id) {
 export async function handleRequest(request, env = process.env) {
   const method = String(request.method || 'GET').toUpperCase();
   if (method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(env) });
-  if (method !== 'GET' && method !== 'POST' && method !== 'PUT' && method !== 'DELETE') {
-    return jsonResponse(405, { error: 'method_not_allowed', message: 'Method not allowed.' }, env, { Allow: 'GET, POST, PUT, DELETE, OPTIONS' });
+  if (method !== 'GET' && method !== 'POST' && method !== 'PUT' && method !== 'PATCH' && method !== 'DELETE') {
+    return jsonResponse(405, { error: 'method_not_allowed', message: 'Method not allowed.' }, env, { Allow: 'GET, POST, PUT, PATCH, DELETE, OPTIONS' });
   }
   const url = new URL(request.url);
   const path = normalizePath(url.pathname);
@@ -660,12 +845,37 @@ export async function handleRequest(request, env = process.env) {
   try {
     if (path === '/health') {
       return jsonResponse(200, {
-        ok: true, service: 'echos-online-auth', version: 3, configured: secret.length >= 32,
-        recommendations: storeKind(env),
+        ok: true, service: 'echos-online-auth', version: 4, configured: secret.length >= 32,
+        recommendations: storeKind(env), community: communityStoreKind(env),
       }, env);
     }
+    /* Album search / album detail (hosted mode). Public catalog reads do not depend on the
+       login secret, so they stay available even before ECHOS_SESSION_SECRET is configured. */
+    if (path === '/netease/search' && method === 'GET') return await handleSearchRoute(url, env);
+    const albumMatch = /^\/netease\/album\/([^/]+)$/.exec(path);
+    if (albumMatch && method === 'GET') return await handleAlbumRoute(albumMatch[1], env);
+
     if (secret.length < 32) {
       return jsonResponse(503, { error: 'not_configured', message: '在线登录服务尚未配置，请稍后再试。' }, env);
+    }
+
+    /* Community stats + changelog */
+    if (path === '/community/stats' && (method === 'GET' || method === 'POST')) {
+      return await handleCommunityStats(request, env, method);
+    }
+    if (path === '/community/admin' && method === 'GET') return await handleCommunityAdmin(request, secret, env);
+    if (path === '/changelog' && (method === 'GET' || method === 'POST')) {
+      return await handleChangelog(request, secret, env, method);
+    }
+    const changelogMatch = /^\/changelog\/([^/]+)$/.exec(path);
+    if (changelogMatch) {
+      let entryId = '';
+      try {
+        entryId = decodeURIComponent(changelogMatch[1]).trim();
+      } catch (err) {
+        entryId = '';
+      }
+      return await handleChangelogItem(request, secret, env, method, entryId);
     }
 
     if (path === '/recommendations' && method === 'GET') return await listPublicRecommendations(env);
@@ -686,7 +896,12 @@ export async function handleRequest(request, env = process.env) {
     console.error(`[echos-online-auth] ${path} failed: ${(err && err.message) || 'error'}`);
     if (err instanceof RecommendationStoreError) {
       const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 400;
-      return jsonResponse(status, { error: status === 400 ? 'invalid_request' : 'store_unavailable', message: err.message || '推荐服务暂时不可用。' }, env);
+      const code = status === 400 ? 'invalid_request'
+        : status === 404 ? 'not_found'
+          : status === 401 ? 'login_required'
+            : status === 403 ? 'forbidden'
+              : 'store_unavailable';
+      return jsonResponse(status, { error: code, message: err.message || '服务暂时不可用，请稍后再试。' }, env);
     }
     if (err instanceof UpstreamError) {
       return jsonResponse(502, { error: 'upstream_failed', message: '网易云音乐暂时没有响应，请稍后再试。' }, env);

@@ -33,6 +33,9 @@
   <link rel="preload" href="assets/fonts/Manrope-normal-400_800.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="extras.css">
+  <link rel="stylesheet" href="protection.css">
+  <link rel="stylesheet" href="libraries.css">
+  <link rel="stylesheet" href="community.css">
 </head>
 <body>
 <div class="app" id="app" data-boot="loading" data-scene="shelf" data-view="shelf">
@@ -78,7 +81,7 @@
 
   <!-- edge top bar -->
   <header class="topbar" id="topbar" aria-label="Library controls">
-    <a class="brand" href="#" id="brandHome" aria-label="Echos — 回到唱片架">Echos<span class="brand-dot">.</span></a>
+    <button class="brand" type="button" id="brandHome" aria-label="Echos — 回到唱片架" draggable="false">Echos<span class="brand-dot">.</span></button>
     <nav class="topnav" aria-label="Browse">
       <div class="seg library-only" role="group" aria-label="View">
         <button class="seg-btn is-active" type="button" data-view="shelf" aria-pressed="true">Shelf</button>
@@ -267,6 +270,8 @@
               </div>
             </div>
           </div>
+          <!-- stable 2D side wall shown only when the chassis is edge-on -->
+          <span class="deck-edge-proxy" aria-hidden="true"></span>
         </div>
       </div>
     </section>
@@ -514,6 +519,9 @@
 <script src="palette.js" defer></script>
 <script src="data/seed-data.js" defer></script>
 <script src="core.js" defer></script>
+<script src="protection.js" defer></script>
+<script src="libraries.js" defer></script>
+<script src="community.js" defer></script>
 <script src="app.js" defer></script>
 <script src="extras.js" defer></script>
 <script src="sound.js" defer></script>

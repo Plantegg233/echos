@@ -34,6 +34,15 @@ import {
   isPublished,
   storeKind,
 } from './serverless/recommendations.mjs';
+import {
+  communityStoreKind,
+  createChangelogEntry,
+  deleteChangelogEntry,
+  getCommunityStats,
+  listChangelog,
+  recordCommunityEvent,
+  updateChangelogEntry,
+} from './serverless/community.mjs';
 
 // ---------------------------------------------------------------------------
 // Environment: this machine exports dead proxy vars (127.0.0.1:11888) and
@@ -51,6 +60,8 @@ const PORT = clampInt(process.env.PORT, 4173, 1, 65535);
 const CACHE_ROOT = path.resolve(ROOT, process.env.ECHOS_CACHE_DIR || path.join('.cache', 'netease')); // override keeps tests isolated
 const RECS_FILE = path.resolve(ROOT, process.env.ECHOS_RECS_FILE || path.join('.cache', 'recommendations.json'));
 process.env.ECHOS_RECS_FILE = RECS_FILE;
+const COMMUNITY_FILE = path.resolve(ROOT, process.env.ECHOS_COMMUNITY_FILE || path.join('.cache', 'community.json'));
+process.env.ECHOS_COMMUNITY_FILE = COMMUNITY_FILE;
 
 // ---- Tunables -------------------------------------------------------------
 const MIN_GAP_MS = clampInt(process.env.ECHOS_MIN_GAP_MS, 1500, 250, 10000); // spacing between music.163.com calls
@@ -168,7 +179,7 @@ async function atomicWriteFile(file, data) {
 // ---------------------------------------------------------------------------
 const API_CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, DELETE, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Accept, Cache-Control, If-None-Match, If-Modified-Since, Range, Authorization',
   'Access-Control-Expose-Headers': 'X-Cache, X-Cache-Age, Content-Length, Content-Range, ETag, Last-Modified',
   'Access-Control-Max-Age': '86400',
@@ -309,8 +320,8 @@ function rawRequest(
  * GET a URL with node:https (existing callers). Resolves for any HTTP status with
  * { status, headers, body: Buffer, url }. Rejects on network errors/timeouts/overflow.
  */
-function rawGet(urlString, { agent = apiAgent, headers = {}, timeoutMs = 10000, maxBytes = 2 * 1024 * 1024 } = {}) {
-  return rawRequest(urlString, { method: 'GET', agent, headers, timeoutMs, maxBytes });
+function rawGet(urlString, { agent, headers = {}, timeoutMs = 10000, maxBytes = 2 * 1024 * 1024, allowHttp = false } = {}) {
+  return rawRequest(urlString, { method: 'GET', agent, headers, timeoutMs, maxBytes, allowHttp });
 }
 
 // ---------------------------------------------------------------------------
@@ -360,11 +371,11 @@ async function fetchNeteaseJson(pathname, { parse, what = 'request', maxAttempts
 
     try {
       res = await scheduleApi(() =>
-        rawGet(NETEASE_BASE + pathname, {
-          agent: apiAgent,
+        rawGet(NETEASE_API_BASE + pathname, {
           timeoutMs,
           maxBytes: UPSTREAM_MAX_BYTES,
           headers: API_HEADERS,
+          allowHttp: true,
         })
       );
     } catch (err) {
@@ -1089,9 +1100,46 @@ async function handleAudioUrl(req, res, url) {
     for (const resolver of AUDIO_RESOLVERS) skip.add(resolver.name);
   }
   const tried = [];
+  let trialCandidate = null;
+  const officialSkipped = skip.has('official');
+  // A signed-in listener uses the stored, server-side verified NetEase session. A VIP/entitled
+  // account gets its full-length official URL here; a 30-second preview ("trial") is held back
+  // and only returned if the public resolvers also fail to deliver a full track.
+  const session = officialSkipped ? null : await loadSession();
 
-  // 1) Public resolvers first: they are fast and already serve full tracks (including many
-  //    VIP/copyright tracks) without needing the listener's NetEase session.
+  // 0) Signed-in listeners: official source FIRST. Anonymous listeners keep the old order
+  //    (public resolvers first) because NetEase only serves them free tracks or previews.
+  if (session) {
+    const audience = `user-${(session.profile && session.profile.userId) || 'unknown'}`;
+    try {
+      // Audio URLs are signed and short-lived: never re-serve a stale cached URL after a failed
+      // refresh, because the CDN will reject it (e.g. HTTP 403) and the client wastes a retry.
+      const result = await cacheThrough(audioUrlCache, `${idRaw}|official|${audience}|${NETEASE_LEVEL}`, () =>
+        lookupOfficialAudio(idRaw, session), { allowStale: false }
+      );
+      const lookup = result.data;
+      if (lookup && lookup.kind === 'full' && lookup.entry && lookup.entry.url) {
+        log(`audio-url ${idRaw}: official full-length source resolved (loggedIn=true; cache ${result.cache})`);
+        return sendJson(req, res, 200, { id: idRaw, ...lookup.entry }, cacheHeaders(result));
+      }
+      if (lookup && lookup.kind === 'trial' && lookup.entry && lookup.entry.url) {
+        trialCandidate = { entry: lookup.entry, cache: result };
+        tried.push({ source: 'official', error: 'only a 30-second preview is available for this account' });
+        log(`audio-url ${idRaw}: official source only offers a 30-second preview for this account; trying public sources first`);
+      } else {
+        tried.push({ source: 'official', error: 'no official URL for this track/account' });
+        log(`audio-url ${idRaw}: no official URL (loggedIn=true)`);
+      }
+    } catch (err) {
+      tried.push({ source: 'official', error: String((err && err.message) || err).slice(0, 160) });
+      log(`audio-url ${idRaw} via official failed: ${(err && err.message) || err}`);
+    }
+  }
+
+  // 1) Public resolvers: they are fast and already serve full tracks (including many
+  //    VIP/copyright tracks) without needing the listener's NetEase session. They are the
+  //    first choice for anonymous listeners and the fallback when the official lookup only
+  //    produced a preview / nothing for a signed-in listener.
   for (const resolver of AUDIO_RESOLVERS) {
     if (skip.has(resolver.name)) continue;
     try {
@@ -1115,30 +1163,26 @@ async function handleAudioUrl(req, res, url) {
     }
   }
 
-  // 2) Official source as the backup: the stored login when there is one, anonymous otherwise.
-  //    An official 30-second VIP preview is held back and only used if every resolver fails.
-  let trialCandidate = null;
-  if (!skip.has('official')) {
-    const session = await loadSession();
-    const audience = session ? `user-${(session.profile && session.profile.userId) || 'unknown'}` : 'anon';
+  // 2) Anonymous listeners: official source as the backup. Free songs are full length; a
+  //    30-second VIP preview is held back and only used if every resolver fails.
+  if (!officialSkipped && !session) {
+    const audience = 'anon';
     try {
-      // Audio URLs are signed and short-lived: never re-serve a stale cached URL after a failed
-      // refresh, because the CDN will reject it (e.g. HTTP 403) and the client wastes a retry.
       const result = await cacheThrough(audioUrlCache, `${idRaw}|official|${audience}|${NETEASE_LEVEL}`, () =>
-        lookupOfficialAudio(idRaw, session), { allowStale: false }
+        lookupOfficialAudio(idRaw, null), { allowStale: false }
       );
       const lookup = result.data;
       if (lookup && lookup.kind === 'full' && lookup.entry && lookup.entry.url) {
-        log(`audio-url ${idRaw}: official full-length source resolved (loggedIn=${lookup.entry.loggedIn}; cache ${result.cache})`);
+        log(`audio-url ${idRaw}: official full-length source resolved (loggedIn=false; cache ${result.cache})`);
         return sendJson(req, res, 200, { id: idRaw, ...lookup.entry }, cacheHeaders(result));
       }
       if (lookup && lookup.kind === 'trial' && lookup.entry && lookup.entry.url) {
         trialCandidate = { entry: lookup.entry, cache: result };
-        tried.push({ source: 'official', error: 'only a 30-second preview is available for this account' });
+        tried.push({ source: 'official', error: 'only a 30-second preview is available for this track' });
         log(`audio-url ${idRaw}: official source only offers a 30-second preview; using it only if no resolver works`);
       } else {
         tried.push({ source: 'official', error: 'no official URL for this track/account' });
-        log(`audio-url ${idRaw}: no official URL (loggedIn=${!!session})`);
+        log(`audio-url ${idRaw}: no official URL (loggedIn=false)`);
       }
     } catch (err) {
       tried.push({ source: 'official', error: String((err && err.message) || err).slice(0, 160) });
@@ -1218,15 +1262,98 @@ function readJsonRequest(req, maxBytes = 160 * 1024) {
   });
 }
 
-async function requireLocalAdmin() {
+/* Local mode admin check: the only source of identity is the server's own stored NetEase
+   session (written after a verified QR login); a client-supplied admin flag/token is ignored. */
+async function requireLocalAdmin(options = {}) {
+  const forbiddenMessage = options.forbiddenMessage || '只有站点作者可以管理专辑推荐。';
   const session = await loadSession();
   if (!session || !session.profile) {
     return { error: [401, { error: 'login_required', message: '请先登录网易云音乐。' }] };
   }
   if (String(session.profile.userId) !== ADMIN_NETEASE_ID) {
-    return { error: [403, { error: 'forbidden', message: '只有站点作者可以管理专辑推荐。' }] };
+    return { error: [403, { error: 'forbidden', message: forbiddenMessage }] };
   }
   return { session };
+}
+
+/* --------------------------------------------------------------------------
+   Community stats (visits + albums added today, Beijing day) + admin status
+   -------------------------------------------------------------------------- */
+async function handleCommunity(req, res, url, method) {
+  const pathname = url.pathname.replace(/\/+$/, '') || '/';
+
+  if (pathname === '/api/community/stats') {
+    if (method === 'GET' || method === 'HEAD') {
+      const stats = await getCommunityStats(process.env);
+      return sendJson(req, res, 200, { ok: true, visits: stats.visits, albums: stats.albums });
+    }
+    if (method === 'POST') {
+      const body = await readJsonRequest(req, 8 * 1024);
+      const result = await recordCommunityEvent(process.env, body);
+      return sendJson(req, res, 200, { ok: true, visits: result.visits, albums: result.albums, counted: result.counted });
+    }
+    return sendJson(req, res, 405, { error: 'method_not_allowed', message: 'Method not allowed.' }, { Allow: 'GET, POST, OPTIONS' });
+  }
+
+  if (pathname === '/api/community/admin') {
+    if (method !== 'GET' && method !== 'HEAD') {
+      return sendJson(req, res, 405, { error: 'method_not_allowed', message: 'Method not allowed.' }, { Allow: 'GET, HEAD, OPTIONS' });
+    }
+    const auth = await requireLocalAdmin({ forbiddenMessage: '当前账号不是站点管理员。' });
+    if (auth.error) return sendJson(req, res, auth.error[0], auth.error[1]);
+    return sendJson(req, res, 200, { ok: true, admin: true, profile: auth.session.profile });
+  }
+
+  return sendJson(req, res, 404, { error: 'not_found', message: `Unknown API route: ${method} ${url.pathname}` });
+}
+
+/* --------------------------------------------------------------------------
+   Changelog (public read; writes require the server-verified site author)
+   -------------------------------------------------------------------------- */
+const LOCAL_CHANGELOG_ADMIN = { forbiddenMessage: '只有站点作者可以管理更新日志。' };
+
+async function handleChangelog(req, res, url, method) {
+  const pathname = url.pathname.replace(/\/+$/, '') || '/';
+
+  if (pathname === '/api/changelog') {
+    if (method === 'GET' || method === 'HEAD') {
+      const entries = await listChangelog(process.env);
+      return sendJson(req, res, 200, { ok: true, entries });
+    }
+    if (method === 'POST') {
+      const auth = await requireLocalAdmin(LOCAL_CHANGELOG_ADMIN);
+      if (auth.error) return sendJson(req, res, auth.error[0], auth.error[1]);
+      const body = await readJsonRequest(req);
+      const entry = await createChangelogEntry(process.env, body);
+      return sendJson(req, res, 201, { ok: true, entry });
+    }
+    return sendJson(req, res, 405, { error: 'method_not_allowed', message: 'Method not allowed.' }, { Allow: 'GET, POST, OPTIONS' });
+  }
+
+  const idMatch = /^\/api\/changelog\/([^/]+)$/.exec(pathname);
+  if (idMatch) {
+    if (method !== 'PATCH' && method !== 'PUT' && method !== 'DELETE') {
+      return sendJson(req, res, 405, { error: 'method_not_allowed', message: 'Method not allowed.' }, { Allow: 'PATCH, PUT, DELETE, OPTIONS' });
+    }
+    const auth = await requireLocalAdmin(LOCAL_CHANGELOG_ADMIN);
+    if (auth.error) return sendJson(req, res, auth.error[0], auth.error[1]);
+    let id = '';
+    try {
+      id = decodeURIComponent(idMatch[1]).trim();
+    } catch (err) {
+      id = '';
+    }
+    if (!id) return sendJson(req, res, 400, { error: 'invalid_request', message: '更新日志 ID 不正确。' });
+    if (method === 'DELETE') {
+      const result = await deleteChangelogEntry(process.env, id);
+      return sendJson(req, res, 200, { ok: true, deleted: result.id });
+    }
+    const body = await readJsonRequest(req);
+    const entry = await updateChangelogEntry(process.env, id, body);
+    return sendJson(req, res, 200, { ok: true, entry });
+  }
+
+  return sendJson(req, res, 404, { error: 'not_found', message: `Unknown API route: ${method} ${url.pathname}` });
 }
 
 async function handleRecommendations(req, res, url, method) {
@@ -1310,7 +1437,9 @@ async function handleApi(req, res, url, method) {
   const isRecommendationPath = pathname === '/api/recommendations' ||
     pathname === '/api/recommendations/admin' ||
     /^\/api\/recommendations\/[^/]+$/.test(pathname);
-  if (method !== 'GET' && method !== 'HEAD' && !isRecommendationPath) {
+  const isCommunityPath = pathname === '/api/community/stats' || pathname === '/api/community/admin';
+  const isChangelogPath = pathname === '/api/changelog' || /^\/api\/changelog\/[^/]+$/.test(pathname);
+  if (method !== 'GET' && method !== 'HEAD' && !isRecommendationPath && !isCommunityPath && !isChangelogPath) {
     return sendJson(
       req,
       res,
@@ -1321,6 +1450,8 @@ async function handleApi(req, res, url, method) {
   }
 
   if (isRecommendationPath) return handleRecommendations(req, res, url, method);
+  if (isCommunityPath) return handleCommunity(req, res, url, method);
+  if (isChangelogPath) return handleChangelog(req, res, url, method);
 
   if (pathname === '/api/health') return handleHealth(req, res);
 
@@ -2145,7 +2276,12 @@ async function handleRequest(req, res) {
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
         if (err instanceof RecommendationStoreError) {
           const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 400;
-          sendJson(req, res, status, { error: status === 400 ? 'invalid_request' : 'store_unavailable', message: err.message || '推荐服务暂时不可用。' });
+          const code = status === 400 ? 'invalid_request'
+            : status === 404 ? 'not_found'
+              : status === 401 ? 'login_required'
+                : status === 403 ? 'forbidden'
+                  : 'store_unavailable';
+          sendJson(req, res, status, { error: code, message: err.message || '服务暂时不可用，请稍后再试。' });
         } else {
           sendJson(req, res, 500, { error: 'internal_error', message: 'Internal server error.' });
         }

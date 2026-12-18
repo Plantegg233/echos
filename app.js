@@ -485,7 +485,19 @@
     if (!a || !entranceDone) return;
     const r = rec.el.getBoundingClientRect();
     dom.hoverKicker.textContent = a.catalog + ' · ' + (a.releaseYear || '—');
-    dom.hoverTitle.textContent = a.name;
+    /* Long names: protection.js clamps the title to fit the card (` [...]`);
+       the full name stays available via title / aria-label when clamped. */
+    const fitHoverTitle = window.EchosProtection && window.EchosProtection.hoverTitle;
+    const hoverFull = String(a.name == null ? '' : a.name).replace(/\s+/g, ' ').trim();
+    const hoverName = fitHoverTitle ? fitHoverTitle(a.name) : a.name;
+    dom.hoverTitle.textContent = hoverName;
+    if (hoverName !== hoverFull) {
+      dom.hoverTitle.title = a.name;
+      dom.hoverTitle.setAttribute('aria-label', a.name);
+    } else {
+      dom.hoverTitle.removeAttribute('title');
+      dom.hoverTitle.removeAttribute('aria-label');
+    }
     dom.hoverSub.textContent = a.artist + ' · ' + a.tracks.length + ' track' + (a.tracks.length === 1 ? '' : 's');
     const sw = (a.palette.swatch || []).slice(0, 4);
     dom.hoverDots.innerHTML = sw.map((c) => '<i style="background:' + esc(c) + '"></i>').join('');
@@ -1252,7 +1264,19 @@
 
   function restoreSeeds() {
     if (removedSeeds.size === 0) { showToast('All nine records are already in the room.', { plain: true, icon: 'info' }); return; }
+    const libs = window.EchosLibraries;
+    const restored = seedAlbums.filter(function (s) { return removedSeeds.has(s.id); });
     removedSeeds.clear();
+    if (libs && typeof libs.ensureInActive === 'function') {
+      restored.forEach(function (s) {
+        let changed = false;
+        try { changed = !!libs.ensureInActive(s); } catch (err) { changed = false; }
+        if (changed) recordAlbumAdded(s);
+      });
+      if (typeof libs.refresh === 'function') libs.refresh();
+    } else {
+      restored.forEach(function (s) { recordAlbumAdded(s); });
+    }
     saveState();
     buildCatalog();
     renderWall();
@@ -1310,6 +1334,8 @@
     loading: false,
     switching: false,
     adminOpen: false,
+    serverAdmin: false,
+    adminVerifySeq: 0,
     adminItems: [],
     formMode: 'add',
     formId: '',
@@ -3194,7 +3220,19 @@
 
   function renderPanel(album) {
     setVars(dom.infoPanel, paletteVars(album.palette, album.focal));
-    dom.panelTitle.textContent = album.name;
+    /* Long names: protection.js clamps the title to fit the panel (` [...]`);
+       the full name stays available via title / aria-label when clamped. */
+    const fitPanelTitle = window.EchosProtection && window.EchosProtection.panelTitle;
+    const panelFull = String(album.name == null ? '' : album.name).replace(/\s+/g, ' ').trim();
+    const panelName = fitPanelTitle ? fitPanelTitle(album.name) : album.name;
+    dom.panelTitle.textContent = panelName;
+    if (panelName !== panelFull) {
+      dom.panelTitle.title = album.name;
+      dom.panelTitle.setAttribute('aria-label', album.name);
+    } else {
+      dom.panelTitle.removeAttribute('title');
+      dom.panelTitle.removeAttribute('aria-label');
+    }
     dom.panelArtist.textContent = album.artist;
     dom.panelYear.textContent = album.releaseYear ? String(album.releaseYear) : '—';
     if (dom.panelCatalog) dom.panelCatalog.textContent = album.catalog || '';
@@ -4202,8 +4240,14 @@
      ========================================================================== */
   function applyDeckPose() {
     if (!dom.deckTilt) return;
-    dom.deckTilt.style.setProperty('--deck-rx', (player.deckRx == null ? 16 : player.deckRx).toFixed(2) + 'deg');
-    dom.deckTilt.style.setProperty('--deck-ry', (player.deckRy == null ? -18 : player.deckRy).toFixed(2) + 'deg');
+    const rx = player.deckRx == null ? 16 : player.deckRx;
+    const ry = player.deckRy == null ? -18 : player.deckRy;
+    dom.deckTilt.style.setProperty('--deck-rx', rx.toFixed(2) + 'deg');
+    dom.deckTilt.style.setProperty('--deck-ry', ry.toFixed(2) + 'deg');
+    /* When the front face is (nearly) perpendicular to the screen, the stacked
+       3D slabs overlap edge-on and can z-fight/flicker. Swap the slab for one
+       stable side-wall proxy inside the same rotation context. */
+    dom.deck.classList.toggle('is-edge-on', Math.abs(Math.cos(ry * Math.PI / 180)) < 0.022);
   }
   /* show the platter disc with no fade: the flying ghost is removed in the same
      frame, so a CSS opacity transition would read as a flash or a late fade-in */
@@ -4222,6 +4266,9 @@
     if (e.button != null && e.button !== 0) return;
     if (player.state === 'loading') return;
     if (!e.target.closest || !e.target.closest('.deck')) return;
+    /* the three keys on the chassis are real controls — let their click fire
+       instead of swallowing the gesture into a rotation drag */
+    if (e.target.closest('.deck-key')) return;
     if (e.target.closest('.deck-disc') && player.discOnDeck) {
       e.preventDefault();
       dismissRecNotice();
@@ -4266,8 +4313,20 @@
     document.body.classList.remove('is-rotating');
     const moved = deckDrag.moved;
     deckDrag = null;
-    if (!moved && e.type === 'pointerup') togglePlayPause();
-    else if (moved) suppressClickUntil = performance.now() + 260;
+    /* only drags rotate the machine; a tap on bare chassis no longer toggles
+       playback — the three keys on the console own that */
+    if (moved) suppressClickUntil = performance.now() + 260;
+  }
+
+  function onDeckKeyClick(e) {
+    const key = e.target && e.target.closest ? e.target.closest('.deck-key') : null;
+    if (!key || scene !== 'playing' || !player.deckActive || busy || player.state === 'loading') return;
+    e.preventDefault();
+    e.stopPropagation();
+    suppressClickUntil = performance.now() + 260;
+    if (key.classList.contains('deck-key--b')) prevTrack();
+    else if (key.classList.contains('deck-key--c')) nextTrack();
+    else if (key.classList.contains('deck-key--a')) togglePlayPause();
   }
 
   function isOverOpenCase(x, y) {
@@ -4441,9 +4500,9 @@
     dom.deck.classList.remove('is-disc-dragging');
     document.body.classList.remove('is-rotating');
     if (!d.moved) {
+      /* a tap on the disc is not a play/pause toggle any more */
       resetDiscCatch();
       syncPlayerUI();
-      togglePlayPause();
       return;
     }
     if (e.type === 'pointercancel' || !d.started || !d.ghost) {
@@ -4914,6 +4973,11 @@
     if (!album) return;
     const seed = !!album.isSeed;
     const originView = inspect.origin === 'wall' ? 'wall' : 'shelf';
+    const libs = window.EchosLibraries;
+    let removedFromLibs = [];
+    if (libs && typeof libs.removeAlbumEverywhere === 'function') {
+      try { removedFromLibs = libs.removeAlbumEverywhere(album).removedFrom || []; } catch (err) { removedFromLibs = []; }
+    }
     busy = true;
     inspect.locked = true;
     if (seed) removedSeeds.add(id);
@@ -4959,19 +5023,30 @@
       document.title = DEFAULT_TITLE;
       showToast('《' + album.name + '》已从唱片架移除', {
         icon: 'trash', actionLabel: '撤销', duration: 8000,
-        onAction: function () { undoRemoveAlbum(album, seed); }
+        onAction: function () { undoRemoveAlbum(album, seed, removedFromLibs); }
       });
       announce('Removed ' + album.name + ' from the shelf');
     }, reduceMotion.matches ? 20 : 330);
   }
 
-  function undoRemoveAlbum(album, seed) {
+  function undoRemoveAlbum(album, seed, libIds) {
     if (!album) return;
     if (seed) {
       if (!removedSeeds.has(album.id)) return;
       removedSeeds.delete(album.id);
     } else if (!customAlbums.some(function (a) { return a.id === album.id; })) {
       customAlbums.push(album);
+    }
+    /* put the membership back where the album was before it was removed */
+    const libs = window.EchosLibraries;
+    if (libs && typeof libs.addAlbumToLibraries === 'function') {
+      const targets = Array.isArray(libIds) && libIds.length
+        ? libIds
+        : (typeof libs.activeId === 'function' && libs.activeId() ? [libs.activeId()] : []);
+      if (targets.length) {
+        try { libs.addAlbumToLibraries(album, targets); } catch (err) { /* library storage is best-effort */ }
+      }
+      if (typeof libs.refresh === 'function') libs.refresh();
     }
     buildCatalog();
     saveState();
@@ -4992,8 +5067,30 @@
      AUTHOR'S PICKS — owner recommendations
      ========================================================================== */
   function isRecommendationAdmin() {
-    return !!(account && account.loggedIn && account.user &&
-      String(account.user.userId == null ? '' : account.user.userId) === REC_ADMIN_ID);
+    /* The server is the only authority: /api/community/admin verifies the
+       trusted NetEase session and returns admin:true solely for the owner.
+       Client account fields are never sufficient to open the admin surface. */
+    return recState.serverAdmin === true;
+  }
+
+  function refreshAdminVerification() {
+    const seq = ++recState.adminVerifySeq;
+    if (!account || !account.loggedIn) {
+      recState.serverAdmin = false;
+      syncRecommendationChrome();
+      return Promise.resolve(false);
+    }
+    return recommendApi('/community/admin', { auth: true, timeout: 8000 }).then(function (data) {
+      if (seq !== recState.adminVerifySeq) return recState.serverAdmin;
+      recState.serverAdmin = !!(data && data.admin === true);
+      syncRecommendationChrome();
+      return recState.serverAdmin;
+    }).catch(function () {
+      if (seq !== recState.adminVerifySeq) return recState.serverAdmin;
+      recState.serverAdmin = false;
+      syncRecommendationChrome();
+      return false;
+    });
   }
 
   function recTimeString(value, fallback) {
@@ -5533,40 +5630,77 @@
     if (addBusy) return;
     const album = getAlbum(albumId);
     if (!album) return;
-    if (isResultInLibrary({ id: album.neteaseId })) {
-      showToast('《' + album.name + '》已经在唱片架上了', { icon: 'info' });
-      return;
-    }
-    addBusy = true;
-    try {
-      const data = await apiGet('/api/netease/album/' + encodeURIComponent(album.neteaseId), { timeout: 15000 });
-      const detail = data && data.album ? data.album : null;
-      if (!detail) throw new Error('The album details could not be read.');
-      const merged = Object.assign({}, album, detail);
-      let palette = album.palette || null;
-      if (merged.cover && PAL && typeof PAL.extractFromUrl === 'function') {
-        try { palette = await PAL.extractFromUrl(proxiedCover(merged.cover, 600), 5500); } catch (err) { palette = null; }
-      }
-      if (palette) merged.palette = palette;
-      const existing = customAlbums.find(function (a) { return a.id === 'ne' + String(album.neteaseId) || a.neteaseId === String(album.neteaseId); });
-      if (existing) {
+    const libs = libsApi();
+    const neteaseId = String(album.neteaseId || album.id);
+    const seed = findSeedByNeteaseId(neteaseId);
+    const existing = seed || customAlbums.find(function (a) {
+      return a.id === 'ne' + neteaseId || a.neteaseId === neteaseId;
+    }) || null;
+    if (existing) {
+      const libsNow = window.EchosLibraries;
+      const already = (libsNow && typeof libsNow.isInActiveLibrary === 'function')
+        ? !!libsNow.isInActiveLibrary(existing)
+        : isResultInLibrary({ id: neteaseId });
+      if (already) {
         showToast('《' + existing.name + '》已经在唱片架上了', { icon: 'info' });
         return;
       }
-      const added = normalizeAlbum(merged, {
-        isSeed: false, id: 'ne' + String(album.neteaseId), neteaseId: String(album.neteaseId),
-        catalog: nextCatalogCode(), addedAt: Date.now()
-      });
-      if (!added || !added.tracks.length) throw new Error('The album could not be added.');
-      customAlbums.push(added);
-      refreshLibraryAfterChange();
-      showToast('《' + added.name + '》已加入唱片架', {
-        icon: 'check', actionLabel: 'View', duration: 7000,
-        onAction: function () {
-          if (recState.currentId || recState.emptyOpen) closeRecommendationView().then(function () { viewAlbumFromToast(added.id); });
+    }
+
+    addBusy = true;
+    let targets = null;
+    try {
+      if (libs) {
+        targets = await libs.pickTargets(existing || {
+          id: 'ne' + neteaseId, neteaseId: neteaseId,
+          name: album.name || album.title || '', artist: album.artist || ''
+        });
+        if (targets == null) return;             // cancelled in the picker
+        if (!targets.length) {
+          showToast('《' + (existing ? existing.name : album.name) + '》已经在所有唱片库里了', { icon: 'info' });
+          return;
         }
-      });
-      announce('Added ' + added.name + ' by ' + added.artist);
+      }
+      const wasRemovedSeed = !!(seed && removedSeeds.has(seed.id));
+      if (seed && wasRemovedSeed) removedSeeds.delete(seed.id);
+      let targetAlbum = existing;
+      let created = false;
+      if (!targetAlbum) {
+        const data = await apiGet('/api/netease/album/' + encodeURIComponent(neteaseId), { timeout: 15000 });
+        const detail = data && data.album ? data.album : null;
+        if (!detail) throw new Error('The album details could not be read.');
+        const merged = Object.assign({}, album, detail);
+        let palette = album.palette || null;
+        if (merged.cover && PAL && typeof PAL.extractFromUrl === 'function') {
+          try { palette = await PAL.extractFromUrl(proxiedCover(merged.cover, 600), 5500); } catch (err) { palette = null; }
+        }
+        if (palette) merged.palette = palette;
+        const fresh = normalizeAlbum(merged, {
+          isSeed: false, id: 'ne' + neteaseId, neteaseId: neteaseId,
+          catalog: nextCatalogCode(), addedAt: Date.now()
+        });
+        if (!fresh || !fresh.tracks.length) throw new Error('The album could not be added.');
+        customAlbums.push(fresh);
+        targetAlbum = fresh;
+        created = true;
+      }
+      let addedIds = [];
+      if (libs && targets) {
+        addedIds = libs.addAlbumToLibraries(targetAlbum, targets).added;
+        if (!addedIds.length) {
+          if (wasRemovedSeed && seed) removedSeeds.add(seed.id);
+          if (created) {
+            const idx = customAlbums.lastIndexOf(targetAlbum);
+            if (idx >= 0) customAlbums.splice(idx, 1);
+          }
+          saveState();
+          showToast('《' + targetAlbum.name + '》已经在这些唱片库里了', { icon: 'info' });
+          return;
+        }
+      }
+      refreshLibraryAfterChange();
+      addedToast(targetAlbum, addedIds, { closeRec: true, restore: wasRemovedSeed });
+      recordAlbumAdded(targetAlbum);
       updateDockVisibility();
       syncRecLibraryButton();
     } catch (err) {
@@ -5593,7 +5727,10 @@
       btn.disabled = true;
       return;
     }
-    const inLibrary = isResultInLibrary({ id: album.neteaseId });
+    const libs = window.EchosLibraries;
+    const inLibrary = (libs && typeof libs.isInActiveLibrary === 'function')
+      ? !!libs.isInActiveLibrary({ id: album.neteaseId, neteaseId: album.neteaseId })
+      : isResultInLibrary({ id: album.neteaseId });
     btn.hidden = false;
     btn.disabled = inLibrary || addBusy;
     btn.classList.toggle('is-added', inLibrary);
@@ -6144,9 +6281,11 @@
   }
 
   function resultCardMarkup(item, i) {
-    const inLibrary = isResultInLibrary(item);
+    const inAny = isResultInLibrary(item);
+    const libs = window.EchosLibraries;
+    const inLibrary = (libs && typeof libs.isInActiveLibrary === 'function') ? !!libs.isInActiveLibrary(item) : inAny;
     const seed = findSeedByNeteaseId(item.id);
-    const removed = !inLibrary && !!seed && removedSeeds.has(seed.id);
+    const removed = !inAny && !!seed && removedSeeds.has(seed.id);
     const img = item.cover ? resultCover(item.cover, 400) : '';
     const meta = [];
     if (item.year) meta.push(String(item.year));
@@ -6161,7 +6300,8 @@
     if (inLibrary) { addCls += ' is-added'; addLabel = 'In library'; addIcon = ICON.check; }
     else if (removed) { addCls += ' is-restore'; addLabel = 'Restore'; addIcon = ICON.undo; }
     const addBtn = '<button class="' + addCls + '" type="button" data-add-id="' + esc(item.id) + '"' +
-      (inLibrary ? ' disabled' : '') + (removed ? ' data-restore="true"' : '') + '>' +
+      (inLibrary ? ' disabled' : '') + (removed ? ' data-restore="true"' : '') +
+      (inAny && !inLibrary ? ' title="Add to another library"' : '') + '>' +
       addIcon + '<span>' + addLabel + '</span></button>';
     return '<article class="result-card" style="--i:' + i + '">' +
       '<div class="result-art" aria-hidden="true">' + esc(letterOf(item.name)) +
@@ -6239,6 +6379,7 @@
     buildCatalog();
     saveState();
     syncTopbarControls();
+    if (window.EchosLibraries && typeof window.EchosLibraries.refresh === 'function') window.EchosLibraries.refresh();
     if (scene !== 'shelf' && scene !== 'wall') return;
     if (!entranceDone) finishEntranceInstant();
     rebuildShelf(false);
@@ -6267,27 +6408,146 @@
     btn.innerHTML = ICON.check + '<span>In library</span>';
   }
 
+  /* ---------- libraries bridge (libraries.js owns the shelf/wall filtering) ---------- */
+  function libsApi() {
+    const libs = window.EchosLibraries;
+    return libs && typeof libs.pickTargets === 'function' ? libs : null;
+  }
+
+  /* Stats: EchosCommunity derives its album key from neteaseId (or the name as a
+     fallback). The call is fire-and-forget and must never break adding. */
+  function recordAlbumAdded(album) {
+    try {
+      const community = window.EchosCommunity;
+      if (community && typeof community.recordAlbumAdded === 'function' && album) {
+        community.recordAlbumAdded({
+          id: album.id, neteaseId: album.neteaseId, name: album.name, artist: album.artist
+        });
+      }
+    } catch (err) { /* stats are optional */ }
+  }
+
+  function libraryNamesText(libIds) {
+    const libs = window.EchosLibraries;
+    if (!libs || typeof libs.libraryName !== 'function') return '';
+    return (libIds || []).map(function (id) { return libs.libraryName(id); }).filter(Boolean).join('、');
+  }
+
+  /* Toast + screen-reader message after an album lands in at least one library.
+     opts.restore  — the record was a removed seed that is now back in the data
+     opts.closeRec — the add started from the recommendation player, so the
+                     View action leaves that view first */
+  function addedToast(album, addedLibIds, opts) {
+    opts = opts || {};
+    const libs = window.EchosLibraries;
+    const activeId = libs && typeof libs.activeId === 'function' ? libs.activeId() : '';
+    const inActive = !libs || (addedLibIds || []).indexOf(activeId) !== -1;
+    const restore = !!opts.restore;
+    let message;
+    let actionLib = '';
+    if (inActive) {
+      message = restore ? ('《' + album.name + '》已放回唱片架') : ('《' + album.name + '》已加入唱片架');
+    } else {
+      actionLib = (addedLibIds && addedLibIds[0]) || '';
+      message = (restore ? '《' + album.name + '》已放回《' : '《' + album.name + '》已加入《') +
+        libraryNamesText(addedLibIds) + '》';
+    }
+    const openAlbum = function (libId) {
+      if (opts.closeRec && (recState.currentId || recState.emptyOpen)) {
+        closeRecommendationView().then(function () { viewAlbumInLibrary(album.id, libId); });
+      } else {
+        viewAlbumInLibrary(album.id, libId);
+      }
+    };
+    showToast(message, {
+      icon: 'check', actionLabel: 'View', duration: 7000,
+      onAction: function () { openAlbum(actionLib); }
+    });
+    announce((restore ? 'Restored ' : 'Added ') + album.name +
+      (restore ? ' from the collection' : ' by ' + album.artist) +
+      (inActive ? '' : ' to ' + libraryNamesText(addedLibIds)));
+  }
+
+  /* Open an album that may live in a library other than the active one. */
+  function viewAlbumInLibrary(albumId, libId) {
+    const libs = window.EchosLibraries;
+    if (libId && libs && typeof libs.setActiveLibrary === 'function' && !getAlbum(albumId)) {
+      libs.setActiveLibrary(libId);
+    }
+    viewAlbumFromToast(albumId);
+  }
+
   async function addResultToLibrary(rawId, btn) {
     if (addBusy) return;
     const item = lastResults.find(function (r) { return String(r.id) === String(rawId); });
     if (!item) return;
-    if (isResultInLibrary(item)) { markAddButtonAdded(btn); return; }
-
+    const libs = libsApi();
     const seed = findSeedByNeteaseId(item.id);
+    const existing = seed || customAlbums.find(function (a) {
+      return a.id === 'ne' + String(item.id) || a.neteaseId === String(item.id);
+    }) || null;
+
+    /* 1 — choose the target libraries (active one pre-checked when it is a candidate) */
+    let targets = null;
+    if (libs) {
+      addBusy = true;
+      if (btn) btn.setAttribute('aria-busy', 'true');
+      try {
+        targets = await libs.pickTargets(existing || {
+          id: 'ne' + String(item.id), neteaseId: String(item.id),
+          name: item.name || item.title || '', artist: item.artist || ''
+        });
+      } finally {
+        addBusy = false;
+        if (btn && btn.isConnected) btn.removeAttribute('aria-busy');
+      }
+      if (targets == null) return;            // cancelled in the picker
+      if (addBusy) return;
+      if (!targets.length) {
+        showToast('《' + (existing ? existing.name : item.name) + '》已经在所有唱片库里了', { icon: 'info' });
+        return;
+      }
+    }
+
+    /* 2 — a removed original record: bring the data back and attach it */
     if (seed) {
-      if (!removedSeeds.has(seed.id)) { markAddButtonAdded(btn); return; }
+      if (!removedSeeds.has(seed.id)) {
+        if (libs && targets) {
+          const res = libs.addAlbumToLibraries(seed, targets);
+          if (!res.added.length) {
+            showToast('《' + seed.name + '》已经在这些唱片库里了', { icon: 'info' });
+            return;
+          }
+          refreshLibraryAfterChange();
+          closeSearch();
+          addedToast(seed, res.added, {});
+          recordAlbumAdded(seed);
+          return;
+        }
+        markAddButtonAdded(btn);
+        return;
+      }
       removedSeeds.delete(seed.id);
-      markAddButtonAdded(btn);
+      let addedIds = [];
+      if (libs && targets) {
+        addBusy = true;
+        try { addedIds = libs.addAlbumToLibraries(seed, targets).added; } finally { addBusy = false; }
+        if (!addedIds.length) {
+          removedSeeds.add(seed.id);
+          saveState();
+          showToast('《' + seed.name + '》已经在这些唱片库里了', { icon: 'info' });
+          return;
+        }
+      }
+      if (btn) markAddButtonAdded(btn);
       refreshLibraryAfterChange();
       closeSearch();
-      showToast('《' + seed.name + '》已放回唱片架', {
-        icon: 'check', actionLabel: 'View', duration: 6500,
-        onAction: function () { viewAlbumFromToast(seed.id); }
-      });
-      announce('Restored ' + seed.name + ' from the collection');
+      addedToast(seed, addedIds, { restore: true });
+      recordAlbumAdded(seed);
       return;
     }
 
+    /* 3 — a NetEase record: reuse catalog data when present, otherwise fetch it */
     addBusy = true;
     if (btn) {
       btn.classList.add('is-loading');
@@ -6296,42 +6556,52 @@
       btn.innerHTML = ICON.spinner + '<span>Adding…</span>';
     }
     try {
-      const data = await apiGet('/api/netease/album/' + encodeURIComponent(item.id), { timeout: 15000 });
-      const detail = data && data.album ? data.album : null;
-      if (!detail) throw new Error('The album details could not be read.');
-      const merged = Object.assign({}, item, detail);
-      if (!Array.isArray(merged.tracks) || !merged.tracks.length) throw new Error('This album has no track list to play.');
-      const existing = customAlbums.find(function (a) { return a.id === 'ne' + String(item.id) || a.neteaseId === String(item.id); });
-      if (!existing) {
+      let album = existing;
+      let created = false;
+      if (!album) {
+        const data = await apiGet('/api/netease/album/' + encodeURIComponent(item.id), { timeout: 15000 });
+        const detail = data && data.album ? data.album : null;
+        if (!detail) throw new Error('The album details could not be read.');
+        const merged = Object.assign({}, item, detail);
+        if (!Array.isArray(merged.tracks) || !merged.tracks.length) throw new Error('This album has no track list to play.');
         let palette = null;
         if (merged.cover && PAL && typeof PAL.extractFromUrl === 'function') {
           try { palette = await PAL.extractFromUrl(proxiedCover(merged.cover, 600), 5500); } catch (err) { palette = null; }
         }
         if (palette) merged.palette = palette;
         const id = 'ne' + String(item.id);
-        const album = normalizeAlbum(merged, {
+        album = normalizeAlbum(merged, {
           isSeed: false, id: id, neteaseId: String(item.id),
           catalog: nextCatalogCode(), addedAt: Date.now()
         });
         if (!album || !album.tracks.length) throw new Error('The album could not be added.');
         customAlbums.push(album);
-        refreshLibraryAfterChange();
-        markAddButtonAdded(btn);
-        closeSearch();
-        showToast('《' + album.name + '》已加入唱片架', {
-          icon: 'check', actionLabel: 'View', duration: 7000,
-          onAction: function () { viewAlbumFromToast(album.id); }
-        });
-        announce('Added ' + album.name + ' by ' + album.artist);
-      } else {
-        markAddButtonAdded(btn);
-        closeSearch();
-        showToast('《' + existing.name + '》已经在唱片架上了', { icon: 'info' });
+        created = true;
       }
+      let addedIds = [];
+      if (libs && targets) {
+        addedIds = libs.addAlbumToLibraries(album, targets).added;
+        if (!addedIds.length) {
+          if (created) {
+            const idx = customAlbums.lastIndexOf(album);
+            if (idx >= 0) customAlbums.splice(idx, 1);
+            saveState();
+          }
+          showToast('《' + album.name + '》已经在这些唱片库里了', { icon: 'info' });
+          return;
+        }
+      }
+      refreshLibraryAfterChange();
+      const libsNow = window.EchosLibraries;
+      const inActive = !libsNow || !libsNow.activeId || addedIds.indexOf(libsNow.activeId()) !== -1;
+      if (inActive) markAddButtonAdded(btn);
+      closeSearch();
+      addedToast(album, addedIds, {});
+      recordAlbumAdded(album);
     } catch (err) {
       if (btn && btn.isConnected) {
         btn.classList.remove('is-loading');
-        btn.classList.add('is-added');
+        btn.classList.remove('is-added');
         btn.disabled = false;
         btn.removeAttribute('aria-busy');
         btn.innerHTML = ICON.plus + '<span>Add</span>';
@@ -6450,6 +6720,7 @@
     }
     setAccountUI();
     if (loginOpen) renderLoginAccount();
+    await refreshAdminVerification();
     return account;
   }
 
@@ -6480,6 +6751,7 @@
       }
       setAccountUI();
       renderLoginAccount();
+      await refreshAdminVerification();
       loginSetStatus('登录成功，正在回到唱片架…', 'ok');
       showToast('已登录网易云音乐' + (account.user && account.user.nickname ? ' · ' + account.user.nickname : ''), { icon: 'check' });
       const doneSeq = loginSeq;
@@ -6590,6 +6862,7 @@
     try {
       await apiGet('/api/netease/logout', { timeout: 8000 });
       account = { loggedIn: false, user: null };
+      recState.serverAdmin = false;
       setAccountUI();
       renderLoginAccount();
       showToast('已退出网易云音乐登录', { icon: 'info' });
@@ -6871,6 +7144,7 @@
     /* dock + player + info panel */
     on(dom.dockActions, 'click', onDockClick);
     on(dom.deck, 'pointerdown', onDeckPointerDown);
+    on(dom.deck, 'click', onDeckKeyClick);
     on(dom.panelTracks, 'click', onPanelTrackClick);
     on(dom.playBtn, 'click', togglePlayPause);
     on(dom.prevBtn, 'click', prevTrack);
@@ -6958,6 +7232,14 @@
       loadStoredState();
       if (state.volume > 0) lastVolume = state.volume;
       await loadLibraryData();
+      // Build the catalog once before libraries initialise so a fresh default
+      // library captures the built-in seed albums instead of starting empty.
+      buildCatalog();
+      if (window.EchosLibraries && typeof window.EchosLibraries.init === 'function') {
+        window.EchosLibraries.init({
+          refresh: function () { refreshLibraryAfterChange(); }
+        });
+      }
       const fontsReady = (document.fonts && document.fonts.ready)
         ? document.fonts.ready.catch(function () { /* fall back to system fonts */ })
         : Promise.resolve();
