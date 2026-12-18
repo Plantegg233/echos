@@ -216,6 +216,7 @@
   const recommendationAlbums = new Map();
 
   let booted = false;
+  let chromeIntroTimer = 0;
   let scene = 'shelf';
   let entranceDone = false;
   let hintTimer = 0;
@@ -1636,7 +1637,7 @@
   /* expose the shared surface (app.js is loaded in the same global scope and
      simply references these identifiers; window.Echos is a small debug hook) */
   window.Echos = {
-    version: '1.0.0',
+    version: '1.1.1',
     keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
     get networkMode() { return NET.mode; },
     resolveNetworkMode: resolveNetworkMode,

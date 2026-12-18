@@ -24,7 +24,7 @@
    · clampTitle(text, max) / hoverTitle / panelTitle: deterministic,
      code-point-safe truncation used by app.js for the shelf hover card
      and the player panel title. Over-long titles are cut and end with
-     ` [...]`; the full name is kept on the element via title/aria-label
+     ` …`; the full name is kept on the element via title/aria-label
      in app.js. protection.css adds overflow-wrap:anywhere as layout
      defense for URL-like runs.
    ============================================================ */
@@ -33,11 +33,13 @@
 
   var doc = global.document;
 
-  /* Hover card (30px serif, 280px inner width) and player panel
-     (clamp 38–56px serif, ~330px inner width). Thresholds are Unicode
-     code points INCLUDING the ` [...]` suffix. */
-  var TITLE_LIMITS = { hover: 34, panel: 30 };
-  var TITLE_SUFFIX = ' [...]';
+  /* Hover card (26→21px serif, up to 3 lines for long names), player panel
+     (clamp 38–56px serif, ~330px inner width) and the booklet back cover
+     (40→28px serif, 2 lines). Thresholds are Unicode code points INCLUDING
+     the ` …` suffix; the CSS clamps in styles.css are the final guard, so
+     the suffix may itself be clipped by a very wide glyph set. */
+  var TITLE_LIMITS = { hover: 34, panel: 24, booklet: 20 };
+  var TITLE_SUFFIX = ' …';
 
   /* Native drag-start guard. Container entries cover "any element
      inside inspect/deck/disc/shelf/wall covers" (e.g. the CSS-3D
@@ -89,6 +91,7 @@
 
   function hoverTitle(value) { return clampTitle(value, TITLE_LIMITS.hover); }
   function panelTitle(value) { return clampTitle(value, TITLE_LIMITS.panel); }
+  function bookletTitle(value) { return clampTitle(value, TITLE_LIMITS.booklet); }
 
   /* ---------- target helpers ---------- */
   function elementOf(node) {
@@ -133,6 +136,51 @@
     return isGuardedTarget(target);
   }
 
+  /* ---------- native tooltip guard ---------- */
+  /* The browser's `title` tooltip (e.g. "Switch to daylight") is a stray
+     second UI layer and cannot be styled, so every title attribute is
+     stripped. Page-title assignments live on <title>/document.title and are
+     untouched. The observer also catches attributes set later by dynamic
+     renders. */
+  function stripTitleAttribute(el) {
+    if (el && el.nodeType === 1 && el.hasAttribute && el.hasAttribute('title')) {
+      el.removeAttribute('title');
+    }
+  }
+
+  function sweepTitles(root) {
+    if (!root || root.nodeType !== 1) return;
+    stripTitleAttribute(root);
+    if (root.querySelectorAll) {
+      var list = root.querySelectorAll('[title]');
+      for (var i = 0; i < list.length; i++) stripTitleAttribute(list[i]);
+    }
+  }
+
+  var titleObserver = null;
+  function installTitleGuard() {
+    if (!doc || !doc.documentElement) return false;
+    sweepTitles(doc.documentElement);
+    if (typeof MutationObserver === 'function' && !titleObserver) {
+      titleObserver = new MutationObserver(function (records) {
+        for (var r = 0; r < records.length; r++) {
+          var rec = records[r];
+          if (rec.type === 'attributes') stripTitleAttribute(rec.target);
+          else if (rec.type === 'childList') {
+            for (var n = 0; n < rec.addedNodes.length; n++) sweepTitles(rec.addedNodes[n]);
+          }
+        }
+      });
+      titleObserver.observe(doc.documentElement, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['title']
+      });
+    }
+    return true;
+  }
+
   /* ---------- listener (document, capture phase) ---------- */
   function onDragStart(e) {
     if (!e || !shouldBlockDrag(e.target)) return;
@@ -144,6 +192,7 @@
     if (installed || !doc || !doc.addEventListener) return false;
     installed = true;
     doc.addEventListener('dragstart', onDragStart, true);
+    installTitleGuard();
     return true;
   }
 
@@ -152,6 +201,7 @@
     clampTitle: clampTitle,
     hoverTitle: hoverTitle,
     panelTitle: panelTitle,
+    bookletTitle: bookletTitle,
     install: install,
     isInstalled: function () { return installed; },
     isGuardedTarget: isGuardedTarget,

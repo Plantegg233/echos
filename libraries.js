@@ -45,6 +45,7 @@
     creatingName: '', albumQuery: '', dirty: false, error: '', notice: '',
     confirmDelete: false, importText: '', importBusy: false, importStatus: '',
     share: { open: false, code: '', busy: false, copied: false, error: '' },
+    searchSeq: 0, searchAc: null, searchTimer: 0, searchResults: [], searchState: 'idle', searchError: '',
     lastFocus: null
   };
   var picker = {
@@ -1092,16 +1093,21 @@
     }).join('');
   }
 
+  var bubbleHideTimer = 0;
+
   function openBubble() {
     if (!uiReady || !bubbleEl || mgr.open || picker.open) return;
     clearTimeout(bubbleCloseTimer);
     bubbleCloseTimer = 0;
+    clearTimeout(bubbleHideTimer);
+    bubbleHideTimer = 0;
     if (bubbleOpen) return;
     bubbleOpen = true;
     renderBubble();
     bubbleEl.hidden = false;
     requestAnimationFrame(function () { if (bubbleOpen && bubbleEl) bubbleEl.classList.add('is-visible'); });
     if (gearBtn) gearBtn.setAttribute('aria-expanded', 'true');
+    refreshDockReveal();
   }
 
   function closeBubble() {
@@ -1109,9 +1115,18 @@
     bubbleCloseTimer = 0;
     if (!bubbleOpen) return;
     bubbleOpen = false;
-    if (bubbleEl) { bubbleEl.classList.remove('is-visible'); bubbleEl.hidden = true; }
+    if (bubbleEl) {
+      /* Let the CSS opacity/transform transition play before display:none;
+         hiding it synchronously made the bubble vanish with no exit motion. */
+      bubbleEl.classList.remove('is-visible');
+      clearTimeout(bubbleHideTimer);
+      bubbleHideTimer = setTimeout(function () {
+        bubbleHideTimer = 0;
+        if (!bubbleOpen && bubbleEl) bubbleEl.hidden = true;
+      }, 340);
+    }
     if (gearBtn) gearBtn.setAttribute('aria-expanded', 'false');
-    if (uiReady) syncDockVisibility();
+    if (uiReady) refreshDockReveal();
   }
 
   function scheduleCloseBubble(delay) {
@@ -1147,6 +1162,7 @@
     if (strength > 0.04) {
       dockEl.classList.add('is-near');
       dockEl.style.setProperty('--lib-halo', strength.toFixed(3));
+      refreshDockReveal();
     } else {
       resetHalo();
     }
@@ -1158,7 +1174,22 @@
     if (dockEl) {
       dockEl.classList.remove('is-near');
       dockEl.style.removeProperty('--lib-halo');
+      refreshDockReveal();
     }
+  }
+
+  /* The whole dock (pill included) only shows while the pointer is inside its
+     halo, the bubble is open, or keyboard focus is inside it. The element
+     stays in the DOM so pointer distance can still be measured while faded. */
+  function refreshDockReveal() {
+    if (!uiReady || !dockEl) return;
+    var allowed = sceneAllowsDock() && !mgr.open && !picker.open;
+    if (!allowed || dockEl.hidden) {
+      dockEl.classList.remove('is-visible');
+      return;
+    }
+    var keep = !!(dockEl.classList.contains('is-near') || bubbleOpen || (dockEl.matches && dockEl.matches(':focus-within')));
+    dockEl.classList.toggle('is-visible', keep);
   }
 
   function onHaloPointerMove(e) {
@@ -1505,6 +1536,7 @@
     mgr.notice = '';
     mgr.error = '';
     mgr.albumQuery = '';
+    resetAlbumSearch();
   }
 
   function commitManagerForm() {
@@ -1787,30 +1819,114 @@
     var resultsEl = managerEl.querySelector('[data-lib-album-results]');
     if (!resultsEl) return;
     var lib = findLib(mgr.libId);
-    var query = cleanText(mgr.albumQuery, 60).toLowerCase();
+    var query = String(mgr.albumQuery == null ? '' : mgr.albumQuery).trim();
     if (!lib || !query) { resultsEl.hidden = true; resultsEl.innerHTML = ''; return; }
-    var matches = [];
-    coreAlbums().forEach(function (a) {
-      if (!a || matches.length >= 10) return;
-      if (libContains(lib, a.id)) return;
-      var hay = ((a.name || '') + ' ' + (a.artist || '')).toLowerCase();
-      if (hay.indexOf(query) === -1) return;
-      matches.push(a);
-    });
-    if (!matches.length) {
-      resultsEl.innerHTML = '<p class="lib-results-empty">没有找到可添加的唱片。可以换个关键词，或到搜索页把唱片加入这张唱片库。</p>';
+    if (mgr.searchState === 'loading') {
+      resultsEl.innerHTML = '<p class="lib-results-empty lib-results-loading"><span class="lib-share-spinner" aria-hidden="true"></span><span>正在搜索网易云音乐…</span></p>';
       resultsEl.hidden = false;
       return;
     }
-    resultsEl.innerHTML = matches.map(function (a) {
-      return '<button type="button" class="lib-result" data-lib-mgr-action="album-add" data-key="' + escHtml(a.id) + '">' +
-        coverHtml(a, 72, a.name) +
-        '<span class="lib-result-text"><span class="lib-result-name">' + escHtml(a.name || 'Untitled') + '</span>' +
-        '<span class="lib-result-sub">' + escHtml([(a.artist || ''), (a.releaseYear || '')].filter(Boolean).join(' · ')) + '</span></span>' +
-        '<span class="lib-result-add" aria-hidden="true">' + ICON.plus + '</span>' +
+    if (mgr.searchState === 'error') {
+      resultsEl.innerHTML = '<p class="lib-results-empty">' + escHtml(mgr.searchError || '搜索失败，请稍后重试。') + '</p>' +
+        '<button type="button" class="lib-result lib-result-retry" data-lib-mgr-action="album-retry"><span class="lib-result-text"><span class="lib-result-name">重新搜索</span></span></button>';
+      resultsEl.hidden = false;
+      return;
+    }
+    var matches = mgr.searchResults || [];
+    if (!matches.length) {
+      resultsEl.innerHTML = '<p class="lib-results-empty">没有找到唱片。可以换个关键词，或直接粘贴网易云专辑链接。</p>';
+      resultsEl.hidden = false;
+      return;
+    }
+    resultsEl.innerHTML = matches.map(function (item) {
+      if (!item || item.id == null) return '';
+      var nid = String(item.id);
+      var seed = seedByNeteaseId(nid);
+      var existing = seed || coreAlbums().filter(function (a) {
+        return a && (a.id === 'ne' + nid || String(a.neteaseId || '') === nid);
+      })[0] || null;
+      var inLib = isInLibrary(item, lib.id);
+      var meta = [item.artist || '', item.year ? String(item.year) : '',
+        item.trackCount ? item.trackCount + ' tracks' : ''].filter(Boolean).join(' · ');
+      return '<button type="button" class="lib-result' + (inLib ? ' is-in-library' : '') + '" data-lib-mgr-action="album-add" data-netease-id="' + escHtml(nid) + '" data-key="' + escHtml(existing ? existing.id : 'ne' + nid) + '"' + (inLib ? ' disabled' : '') + '>' +
+        coverHtml(existing || { cover: item.cover, name: item.name }, 72, item.name) +
+        '<span class="lib-result-text"><span class="lib-result-name">' + escHtml(item.name || 'Untitled') + '</span>' +
+        '<span class="lib-result-sub">' + escHtml(meta) + '</span></span>' +
+        (inLib
+          ? '<span class="lib-result-added" aria-label="已收录">' + ICON.check + '<span>已收录</span></span>'
+          : '<span class="lib-result-add" aria-hidden="true">' + ICON.plus + '</span>') +
       '</button>';
     }).join('');
     resultsEl.hidden = false;
+  }
+
+  function resetAlbumSearch() {
+    if (mgr.searchTimer) { clearTimeout(mgr.searchTimer); mgr.searchTimer = 0; }
+    if (mgr.searchAc) { try { mgr.searchAc.abort(); } catch (err) { /* ignore */ } mgr.searchAc = null; }
+    mgr.searchSeq = (mgr.searchSeq || 0) + 1;
+    mgr.searchResults = [];
+    mgr.searchState = 'idle';
+    mgr.searchError = '';
+  }
+
+  function cancelAlbumSearch() {
+    resetAlbumSearch();
+  }
+
+  function scheduleAlbumSearch() {
+    if (mgr.searchTimer) { clearTimeout(mgr.searchTimer); mgr.searchTimer = 0; }
+    if (mgr.searchAc) { try { mgr.searchAc.abort(); } catch (err) { /* ignore */ } mgr.searchAc = null; }
+    var raw = String(mgr.albumQuery == null ? '' : mgr.albumQuery).trim();
+    if (raw.length > 240) raw = raw.slice(0, 240);
+    var seq = (mgr.searchSeq || 0) + 1;
+    mgr.searchSeq = seq;
+    if (!raw) {
+      mgr.searchResults = [];
+      mgr.searchState = 'idle';
+      mgr.searchError = '';
+      renderAlbumResults();
+      return;
+    }
+    mgr.searchState = 'loading';
+    mgr.searchError = '';
+    mgr.searchResults = [];
+    renderAlbumResults();
+    mgr.searchTimer = setTimeout(function () { runAlbumSearch(raw, seq); }, 260);
+  }
+
+  function runAlbumSearch(raw, seq) {
+    var host = win.Echos;
+    if (!host || typeof host.searchLibraryAlbums !== 'function') {
+      if (seq !== mgr.searchSeq) return;
+      mgr.searchState = 'error';
+      mgr.searchError = '当前无法连接搜索服务，请稍后重试。';
+      renderAlbumResults();
+      return;
+    }
+    var ac = null;
+    try { ac = new AbortController(); } catch (err) { ac = null; }
+    mgr.searchAc = ac;
+    host.searchLibraryAlbums(raw, ac ? { signal: ac.signal } : {}).then(function (results) {
+      if (seq !== mgr.searchSeq) return;
+      mgr.searchAc = null;
+      mgr.searchResults = Array.isArray(results) ? results : [];
+      mgr.searchState = 'done';
+      mgr.searchError = '';
+      renderAlbumResults();
+    }).catch(function (err) {
+      if (seq !== mgr.searchSeq) return;
+      if (err && err.name === 'AbortError') return;
+      mgr.searchAc = null;
+      mgr.searchState = 'error';
+      mgr.searchError = (err && err.message) ? err.message : '搜索失败，请稍后重试。';
+      renderAlbumResults();
+    });
+  }
+
+  function retryAlbumSearch() {
+    var raw = String(mgr.albumQuery == null ? '' : mgr.albumQuery).trim();
+    if (!raw) return;
+    scheduleAlbumSearch();
   }
 
   function managerAlbumAdd(key) {
@@ -1831,6 +1947,56 @@
     notify();
     var input = mainEl && mainEl.querySelector('[data-lib-album-query]');
     if (input) { try { input.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+  }
+
+  function managerAlbumAddOnline(btn) {
+    if (!btn || mgr.mode !== 'edit' || btn.disabled) return;
+    var nid = btn.getAttribute('data-netease-id');
+    var item = null;
+    (mgr.searchResults || []).forEach(function (r) {
+      if (r && String(r.id) === String(nid)) item = r;
+    });
+    if (!item) return;
+    var host = win.Echos;
+    if (!host || typeof host.libraryAddAlbumFromSearch !== 'function') {
+      mgr.searchState = 'error';
+      mgr.searchError = '当前无法添加唱片，请稍后重试。';
+      renderAlbumResults();
+      return;
+    }
+    var libId = mgr.libId;
+    var lib = findLib(libId);
+    if (!lib) return;
+    btn.disabled = true;
+    btn.classList.add('is-loading');
+    btn.setAttribute('aria-busy', 'true');
+    host.libraryAddAlbumFromSearch(item, libId).then(function (res) {
+      if (!mgr.open || mgr.mode !== 'edit' || mgr.libId !== libId) return;
+      if (!res || !res.added) {
+        mgr.notice = '《' + ((res && res.album && res.album.name) || item.name) + '》已经在这张唱片库里了。';
+        render();
+        return;
+      }
+      cancelAlbumSearch();
+      mgr.albumQuery = '';
+      mgr.searchResults = [];
+      mgr.searchState = 'idle';
+      mgr.searchError = '';
+      var targetLib = findLib(libId);
+      mgr.notice = '《' + res.album.name + '》已加入《' + (targetLib ? targetLib.name : '') + '》。';
+      render();
+      var input = mainEl && mainEl.querySelector('[data-lib-album-query]');
+      if (input) { try { input.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+    }).catch(function (err) {
+      if (!mgr.open || mgr.mode !== 'edit' || mgr.libId !== libId) return;
+      var msg = (err && err.message) ? err.message : '添加失败，请稍后重试。';
+      mgr.searchState = 'error';
+      mgr.searchError = msg;
+      renderAlbumResults();
+      if (typeof win.showToast === 'function') {
+        try { win.showToast(msg, { icon: 'info' }); } catch (err2) { /* ignore */ }
+      }
+    });
   }
 
   function managerAlbumRemove(key) {
@@ -1896,6 +2062,8 @@
     mgr.importBusy = false;
     mgr.importStatus = '';
     mgr.share = { open: false, code: '', busy: false, copied: false, error: '' };
+    mgr.albumQuery = '';
+    resetAlbumSearch();
     if (managerEl) { managerEl.classList.remove('is-open'); managerEl.hidden = true; }
     syncDockVisibility();
     var last = mgr.lastFocus;
@@ -2170,9 +2338,11 @@
     var next = e.relatedTarget;
     if (next && dockEl && dockEl.contains(next)) return;
     scheduleCloseBubble(80);
+    setTimeout(refreshDockReveal, 0);
   }
 
   function onDockFocusIn(e) {
+    refreshDockReveal();
     var target = e.target;
     if (!target || !target.closest) return;
     if (target.closest('.lib-dock-gear')) openBubble();
@@ -2224,7 +2394,11 @@
       case 'album-up': managerAlbumMove(target.getAttribute('data-key'), -1); break;
       case 'album-down': managerAlbumMove(target.getAttribute('data-key'), 1); break;
       case 'album-remove': managerAlbumRemove(target.getAttribute('data-key')); break;
-      case 'album-add': managerAlbumAdd(target.getAttribute('data-key')); break;
+      case 'album-add':
+        if (target.hasAttribute('data-netease-id')) managerAlbumAddOnline(target);
+        else managerAlbumAdd(target.getAttribute('data-key'));
+        break;
+      case 'album-retry': retryAlbumSearch(); break;
       case 'share-close': closeShare(); break;
       case 'share-copy': copyShareCode(); break;
       case 'share-retry': requestShare(); break;
@@ -2261,7 +2435,7 @@
       clearManagerError();
     } else if (target.matches('[data-lib-album-query]')) {
       mgr.albumQuery = target.value;
-      renderAlbumResults();
+      scheduleAlbumSearch();
     }
   }
 
@@ -2323,6 +2497,14 @@
 
   function overlaysOpen() {
     if (!doc) return false;
+    var dialogs = doc.querySelectorAll('[role="dialog"][aria-modal="true"]');
+    for (var d = 0; d < dialogs.length; d++) {
+      var dl = dialogs[d];
+      if (!dl.getClientRects || !dl.getClientRects().length) continue;
+      var cs = win.getComputedStyle ? win.getComputedStyle(dl) : null;
+      if (cs && (cs.visibility === 'hidden' || cs.display === 'none')) continue;
+      return true;
+    }
     var ids = ['inspectLayer', 'playerLayer', 'loginLayer', 'recAdminLayer'];
     for (var i = 0; i < ids.length; i++) {
       var el = doc.getElementById(ids[i]);
@@ -2342,8 +2524,6 @@
     return true;
   }
 
-  var dockShowFrame = 0;
-
   function syncDockVisibility() {
     if (!uiReady || !dockEl) return;
     var show = sceneAllowsDock() && !mgr.open && !picker.open;
@@ -2352,17 +2532,12 @@
         dockEl.hidden = false;
         renderDock();
       }
-      if (!dockEl.classList.contains('is-visible')) {
-        if (dockShowFrame) cancelAnimationFrame(dockShowFrame);
-        dockShowFrame = requestAnimationFrame(function () {
-          dockShowFrame = 0;
-          if (dockEl && !dockEl.hidden && !mgr.open && !picker.open) dockEl.classList.add('is-visible');
-        });
-      }
+      refreshDockReveal();
     } else {
-      if (dockShowFrame) { cancelAnimationFrame(dockShowFrame); dockShowFrame = 0; }
       if (bubbleOpen) {
         bubbleOpen = false;
+        clearTimeout(bubbleHideTimer);
+        bubbleHideTimer = 0;
         if (bubbleEl) { bubbleEl.classList.remove('is-visible'); bubbleEl.hidden = true; }
         if (gearBtn) gearBtn.setAttribute('aria-expanded', 'false');
       }

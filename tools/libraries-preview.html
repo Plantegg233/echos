@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="day">
+<head>
+<base href="../">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="回声 Echos — 一间安静的唱片收藏室。从网易云音乐搜索专辑，抽出一张 CD 盒旋转检阅，把唱片放进唱机聆听。">
+  <meta name="theme-color" content="#f2ede3">
+  <!-- Public serverless login backend (empty = online login unavailable). Update before publishing. -->
+  <meta name="echos-online-api" content="https://echos-netease-api.netlify.app/api">
+  <title>回声 Echos</title>
+  <script>
+    /* Paint the persisted / preferred theme before first paint. */
+    (function () {
+      try {
+        var theme = null;
+        var v2 = JSON.parse(localStorage.getItem('echos.v2') || 'null');
+        if (v2 && (v2.theme === 'night' || v2.theme === 'day')) theme = v2.theme;
+        if (!theme) {
+          var v1 = JSON.parse(localStorage.getItem('echos.v1') || '{}');
+          if (v1.theme === 'night' || v1.theme === 'day') theme = v1.theme;
+        }
+        if (!theme) {
+          theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'night' : 'day';
+        }
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', theme === 'night' ? '#12100e' : '#f2ede3');
+      } catch (err) { /* first paint falls back to the day palette */ }
+    })();
+  </script>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/InstrumentSerif-normal-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/Manrope-normal-400_800.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="extras.css">
+  <link rel="stylesheet" href="protection.css">
+  <link rel="stylesheet" href="libraries.css">
+  <link rel="stylesheet" href="community.css">
+</head>
+<body>
+<div class="app" id="app" data-boot="loading" data-scene="shelf" data-view="shelf">
+
+  <!-- ambient backdrop -->
+  <div class="ambient" aria-hidden="true">
+    <span class="ambient-aurora"></span>
+    <span class="ambient-cover" id="ambientCover"><img id="ambientCoverImg" alt="" draggable="false"></span>
+    <span class="ambient-blob ambient-blob--a" id="ambientA"></span>
+    <span class="ambient-blob ambient-blob--b" id="ambientB"></span>
+    <span class="ambient-blob ambient-blob--c" id="ambientC"></span>
+    <span class="ambient-beams"></span>
+    <span class="ambient-rings"><i></i><i></i><i></i><i></i></span>
+    <span class="ambient-floor"></span>
+    <span class="ambient-fringe"></span>
+    <span class="ambient-veil"></span>
+    <span class="ambient-grain"></span>
+  </div>
+
+  <!-- pure loading screen -->
+  <div class="loader" id="loader" role="status" aria-live="polite">
+    <div class="loader-center">
+      <div class="loader-mark" aria-hidden="true">
+        <svg viewBox="0 0 160 160">
+          <circle class="ring ring--pulse" cx="80" cy="80" r="58"></circle>
+          <circle class="ring ring--pulse ring--late" cx="80" cy="80" r="58"></circle>
+          <circle class="ring ring--groove" cx="80" cy="80" r="43"></circle>
+          <circle class="ring ring--groove ring--groove2" cx="80" cy="80" r="34"></circle>
+          <circle class="ring ring--orbit" cx="80" cy="80" r="49"></circle>
+          <circle class="loader-label" cx="80" cy="80" r="17"></circle>
+          <circle class="loader-hole" cx="80" cy="80" r="3.6"></circle>
+          <path class="loader-shine" d="M38.9 57.2A49 49 0 0 1 80 31"></path>
+        </svg>
+      </div>
+      <div class="loader-word" aria-hidden="true"><span>E</span><span>c</span><span>h</span><span>o</span><span>s</span></div>
+    </div>
+    <div class="loader-error" id="loaderError" hidden>
+      <p class="loader-error-title">The record shelf could not be opened.</p>
+      <p class="loader-error-text" id="loaderErrorText"></p>
+      <button class="pill-btn" id="loaderRetry" type="button">Try again</button>
+    </div>
+  </div>
+
+  <!-- edge top bar -->
+  <header class="topbar" id="topbar" aria-label="Library controls">
+    <button class="brand" type="button" id="brandHome" aria-label="Echos — 回到唱片架" draggable="false">Echos<span class="brand-dot">.</span></button>
+    <nav class="topnav" aria-label="Browse">
+      <div class="seg library-only" role="group" aria-label="View">
+        <button class="seg-btn is-active" type="button" data-view="shelf" aria-pressed="true">Shelf</button>
+        <button class="seg-btn" type="button" data-view="wall" aria-pressed="false">Wall</button>
+      </div>
+      <div class="sort-wrap library-only">
+        <button class="edge-btn" id="sortBtn" type="button" aria-label="Sort albums" aria-haspopup="listbox" aria-expanded="false" aria-controls="sortMenu">
+          <span class="sort-label">Sort</span><span class="sort-current" id="sortLabel">Curated</span>
+          <svg class="icon icon--chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="menu" id="sortMenu" role="listbox" aria-label="Sort albums" hidden>
+          <button class="menu-item is-active" type="button" role="option" aria-selected="true" data-sort="curated"><span>Curated</span><em>原编排</em></button>
+          <button class="menu-item" type="button" role="option" aria-selected="false" data-sort="recent"><span>Recently added</span><em>最近加入</em></button>
+          <button class="menu-item" type="button" role="option" aria-selected="false" data-sort="year"><span>Release year</span><em>发行年份</em></button>
+          <button class="menu-item" type="button" role="option" aria-selected="false" data-sort="title"><span>Title</span><em>标题</em></button>
+          <button class="menu-item" type="button" role="option" aria-selected="false" data-sort="artist"><span>Artist</span><em>音乐人</em></button>
+        </div>
+      </div>
+      <div class="sort-wrap layout-wrap library-only shelf-only">
+        <button class="edge-btn" id="layoutBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="layoutMenu">
+          <span class="sort-label">Shelf</span><span class="sort-current" id="layoutLabel">Front</span>
+          <svg class="icon icon--chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="menu" id="layoutMenu" role="listbox" aria-label="Shelf display" hidden>
+          <button class="menu-item is-active" type="button" role="option" aria-selected="true" data-layout="front"><span>Front</span><em>正面</em></button>
+          <button class="menu-item" type="button" role="option" aria-selected="false" data-layout="side"><span>Sides</span><em>侧影</em></button>
+          <button class="menu-item" type="button" role="option" aria-selected="false" data-layout="ring"><span>Halo</span><em>万花筒</em></button>
+        </div>
+      </div>
+      <button class="edge-btn library-only" id="searchBtn" type="button" aria-label="搜索网易云音乐专辑">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4.5 4.5"></path></svg>
+        <span class="edge-btn-label">Search</span><kbd>/</kbd>
+      </button>
+      <button class="rec-star-btn library-only" id="recStarBtn" type="button" aria-label="作者推荐" title="作者推荐">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.4 2.65 5.39 5.95.86-4.3 4.19 1.02 5.92L12 16.97l-5.32 2.79 1.02-5.92-4.3-4.19 5.95-.86L12 3.4Z"></path></svg>
+      </button>
+      <button class="theme-btn" id="themeBtn" type="button" role="switch" aria-checked="false" aria-label="夜间模式">
+        <svg class="theme-ico theme-ico--sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.8v2.1M12 19.1v2.1M2.8 12h2.1M19.1 12h2.1M5.5 5.5l1.5 1.5M17 17l1.5 1.5M18.5 5.5 17 7M7 17l-1.5 1.5"></path></svg>
+        <svg class="theme-ico theme-ico--moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.4A8.4 8.4 0 0 1 9.6 4a8.4 8.4 0 1 0 10.4 10.4Z"></path></svg>
+      </button>
+      <button class="account-btn" id="accountBtn" type="button" aria-label="网易云音乐账号" aria-haspopup="dialog">
+        <span class="account-orb" aria-hidden="true"></span>
+        <span class="account-label" id="accountLabel">Sign in</span>
+      </button>
+    </nav>
+  </header>
+
+  <main class="stage" id="stage">
+
+    <!-- shelf -->
+    <section class="shelf-scene" id="shelfScene" aria-label="Record shelf">
+      <div class="shelf" id="shelf"></div>
+      <div class="shelf-empty" id="shelfEmpty" hidden>
+        <p class="empty-kicker">EMPTY SHELF</p>
+        <h1 class="empty-title">The shelf is quiet.</h1>
+        <p class="empty-copy">Bring a record in from NetEase, or restore the nine that came with the room.</p>
+        <div class="empty-actions">
+          <button class="pill-btn pill-btn--solid" id="emptySearchBtn" type="button">Search NetEase</button>
+          <button class="pill-btn" id="emptyRestoreBtn" type="button">Restore collection</button>
+        </div>
+      </div>
+      <div class="hover-card" id="hoverCard" aria-hidden="true">
+        <p class="hover-kicker" id="hoverKicker"></p>
+        <p class="hover-title" id="hoverTitle"></p>
+        <p class="hover-sub" id="hoverSub"></p>
+        <p class="hover-palette"><span class="hover-dots" id="hoverDots"></span><span id="hoverPalName"></span></p>
+      </div>
+    </section>
+
+    <!-- cover wall -->
+    <section class="wall-scene" id="wallScene" aria-label="Cover wall" hidden>
+      <div class="wall" id="wall"></div>
+      <div class="wall-empty" id="wallEmpty" hidden>
+        <p class="empty-kicker">EMPTY WALL</p>
+        <h1 class="empty-title">Nothing on the wall yet.</h1>
+        <p class="empty-copy">Every record you bring in finds its place here.</p>
+        <div class="empty-actions">
+          <button class="pill-btn pill-btn--solid" id="wallSearchBtn" type="button">Search NetEase</button>
+          <button class="pill-btn" id="wallRestoreBtn" type="button">Restore collection</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- inspect / playing case -->
+    <section class="inspect-layer" id="inspectLayer" hidden aria-label="Inspect album">
+      <div class="inspect-rig" id="inspectRig">
+        <div class="inspect-rig-inner" id="inspectRigInner"></div>
+        <div class="disc-out" id="discOut" hidden>
+          <div class="disc disc--float" id="discFloat"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CD player -->
+    <section class="player-layer" id="playerLayer" hidden aria-label="CD player">
+      <div class="deck" id="deck" data-state="eject">
+        <div class="deck-shadow" aria-hidden="true"></div>
+        <div class="deck-tilt" id="deckTilt">
+          <div class="deck-slab">
+            <span class="deck-under" aria-hidden="true"></span>
+            <!-- real box walls: these close the 32px extrusion and keep the
+                 machine visible edge-on, without the old stacked slices that
+                 z-fought (and vanished) near 90°. -->
+            <span class="deck-side deck-side--l" aria-hidden="true"></span>
+            <span class="deck-side deck-side--r" aria-hidden="true"></span>
+            <span class="deck-side deck-side--t" aria-hidden="true"></span>
+            <span class="deck-side deck-side--b" aria-hidden="true"></span>
+            <span class="deck-corner deck-corner--tl" aria-hidden="true"></span>
+            <span class="deck-corner deck-corner--tr" aria-hidden="true"></span>
+            <span class="deck-corner deck-corner--bl" aria-hidden="true"></span>
+            <span class="deck-corner deck-corner--br" aria-hidden="true"></span>
+            <!-- chassis top plate: printed/decorative marks only -->
+            <div class="deck-body" aria-hidden="true">
+              <span class="deck-grain"></span>
+              <span class="deck-ring"></span>
+              <span class="deck-vent deck-vent--a"></span>
+              <span class="deck-vent deck-vent--b"></span>
+              <span class="deck-brand">Echos <em>CD·01</em></span>
+              <span class="deck-screw deck-screw--tl"></span>
+              <span class="deck-screw deck-screw--tr"></span>
+              <span class="deck-screw deck-screw--bl"></span>
+              <span class="deck-screw deck-screw--br"></span>
+              <span class="deck-rim"></span>
+              <span class="deck-sheen"></span>
+              <span class="deck-glass"></span>
+              <span class="deck-inscription">Digital Audio · 44.1 kHz</span>
+            </div>
+            <!-- raised mechanics + controls (real Z layers) -->
+            <div class="deck-stage" aria-hidden="true">
+              <div class="deck-tray">
+                <span class="tray-well"></span>
+                <div class="deck-platter">
+                  <span class="platter-foot"></span>
+                  <span class="platter-lip"></span>
+                  <div class="deck-disc disc" id="deckDisc"></div>
+                  <span class="platter-glint"></span>
+                  <span class="platter-hub"></span>
+                </div>
+              </div>
+              <div class="deck-arm" id="deckArm">
+                <span class="arm-foot"></span>
+                <span class="arm-base"></span>
+                <span class="arm-weight"></span>
+                <span class="arm-pivot"></span>
+                <span class="arm-bar"></span>
+                <span class="arm-clamp"></span>
+                <span class="arm-head"><span class="arm-lens"></span><span class="arm-stylus"></span></span>
+              </div>
+              <span class="deck-arm-rest" aria-hidden="true"><span class="arm-rest-post"></span></span>
+              <div class="deck-console">
+                <span class="cwall cwall--b"></span>
+                <span class="console-lam console-lam--hi" style="--lz: -1px"></span>
+                <span class="console-lam console-lam--hi" style="--lz: -3px"></span>
+                <span class="console-lam console-lam--mid" style="--lz: -5px"></span>
+                <span class="console-lam console-lam--mid" style="--lz: -7px"></span>
+                <span class="console-lam console-lam--lo" style="--lz: -9px"></span>
+                <span class="console-lam console-lam--lo" style="--lz: -11px"></span>
+                <div class="deck-readout">
+                  <span class="deck-led" id="deckLed"></span>
+                  <span class="deck-state" id="deckState">EJECT</span>
+                  <span class="deck-sep"></span>
+                  <span class="deck-track" id="deckTrack">TRACK 01</span>
+                </div>
+                <div class="deck-keys">
+                  <span class="deck-key deck-key--b">
+                    <svg viewBox="0 0 24 24"><path d="M6 5v14" fill="none"/><path d="M19 5l-9 7 9 7z" fill="currentColor" stroke="none"/></svg>
+                    <span class="key-wall key-wall--b"></span><span class="key-wall key-wall--r"></span><span class="key-wall key-wall--l"></span>
+                  </span>
+                  <span class="deck-key deck-key--a">
+                    <svg class="ico-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6L19.2 12z" fill="currentColor" stroke="none"/></svg>
+                    <svg class="ico-pause" viewBox="0 0 24 24"><path d="M8.4 5.4v13.2M15.6 5.4v13.2"/></svg>
+                    <svg class="ico-spin" viewBox="0 0 24 24"><path d="M12 4.2a7.8 7.8 0 1 1-7.3 5"/></svg>
+                    <span class="key-wall key-wall--b"></span><span class="key-wall key-wall--r"></span><span class="key-wall key-wall--l"></span>
+                  </span>
+                  <span class="deck-key deck-key--c">
+                    <svg viewBox="0 0 24 24"><path d="M18 5v14" fill="none"/><path d="M5 5l9 7-9 7z" fill="currentColor" stroke="none"/></svg>
+                    <span class="key-wall key-wall--b"></span><span class="key-wall key-wall--r"></span><span class="key-wall key-wall--l"></span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <canvas class="rec-particles" id="recParticles" aria-hidden="true" hidden></canvas>
+    <div class="rec-notice" id="recNotice" hidden aria-live="polite">收到了新的专辑推荐！</div>
+  </main>
+
+  <!-- author recommendations: empty state -->
+  <section class="rec-empty-layer" id="recEmptyLayer" hidden aria-label="作者推荐">
+    <div class="rec-empty-inner">
+      <p class="rec-empty-kicker">AUTHOR'S PICKS · 作者推荐</p>
+      <h2 class="rec-empty-title">这里空空如也...</h2>
+      <p class="rec-empty-copy">第一张推荐还在路上，过一阵再来看看。</p>
+      <div class="rec-empty-actions">
+        <button class="pill-btn" id="recEmptyHome" type="button">Home</button>
+        <button class="pill-btn" id="recEmptyAdmin" type="button" hidden>管理推荐</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- author recommendations: past picks rail -->
+  <aside class="rec-rail" id="recRail" hidden aria-label="往期推荐">
+    <button class="rec-rail-tab" id="recRailTab" type="button" aria-label="展开往期推荐" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg>
+    </button>
+    <div class="rec-rail-panel" id="recRailPanel">
+      <div class="rec-rail-head">
+        <p class="rec-rail-title">往期推荐</p>
+        <button class="rec-admin-gear" id="recAdminGear" type="button" aria-label="管理推荐" title="管理推荐" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1"></circle><path d="M19.4 13.6a7.7 7.7 0 0 0 0-3.2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-2.7-1.6L14 2h-4l-.3 2.8a7.5 7.5 0 0 0-2.7 1.6l-2.4-1-2 3.4 2 1.6a7.7 7.7 0 0 0 0 3.2l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 2.7 1.6L10 22h4l.3-2.8a7.5 7.5 0 0 0 2.7-1.6l2.4 1 2-3.4-2-1.6Z"></path></svg>
+        </button>
+      </div>
+      <div class="rec-rail-list" id="recRailList"></div>
+    </div>
+  </aside>
+
+  <!-- right info panel (playing) -->
+  <aside class="info-panel" id="infoPanel" aria-hidden="true" aria-label="Album information">
+    <span class="panel-vertical" aria-hidden="true">Echos · 回声 · 留声</span>
+    <div class="panel-inner" id="panelInner">
+      <header class="panel-head">
+        <div class="panel-meta">
+          <p class="panel-kicker"><span class="panel-dot" id="panelDot"></span><span id="panelKicker">NOW PLAYING</span></p>
+          <span class="panel-cat" id="panelCatalog">ECH-001</span>
+        </div>
+        <div class="panel-title-wrap">
+          <span class="panel-ghost" id="panelGhost" aria-hidden="true"></span>
+          <h2 class="panel-title" id="panelTitle"></h2>
+        </div>
+        <p class="panel-sub"><span id="panelArtist"></span><span class="sep">·</span><span id="panelYear"></span></p>
+      </header>
+      <div class="panel-palette"><span class="panel-swatches" id="panelSwatches" aria-hidden="true"></span><span class="panel-palette-name" id="panelPalette"></span></div>
+      <p class="panel-desc" id="panelDesc"></p>
+      <div class="panel-label"><span>Record</span><em>曲目</em></div>
+      <ol class="panel-tracks" id="panelTracks" aria-label="Tracks"></ol>
+      <div class="panel-now">
+        <p class="now-label"><span>Now playing</span><em>正在播放</em></p>
+        <p class="now-line"><span class="now-title" id="nowTitle"></span><span class="now-index" id="nowIndex"></span></p>
+        <div class="progress" id="progress" role="slider" tabindex="0" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0:00 / 0:00">
+          <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+          <div class="progress-knob" id="progressKnob"></div>
+        </div>
+        <div class="times"><span id="timeCurrent">0:00</span><span id="timeTotal">0:00</span></div>
+      </div>
+      <div class="transport">
+        <div class="transport-main">
+          <button class="t-btn" id="prevBtn" type="button" aria-label="上一首">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5.5v13M18.5 6.2 9.6 12l8.9 5.8V6.2Z"></path></svg>
+          </button>
+          <button class="t-btn t-btn--play" id="playBtn" type="button" aria-label="暂停"><span class="t-ico" id="playBtnIco"></span></button>
+          <button class="t-btn" id="nextBtn" type="button" aria-label="下一首">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5.5v13M5.5 6.2 14.4 12l-8.9 5.8V6.2Z"></path></svg>
+          </button>
+        </div>
+        <div class="transport-side">
+          <button class="t-btn t-btn--small" id="muteBtn" type="button" aria-label="静音"><span id="muteIco"></span></button>
+          <input class="volume" id="volume" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="音量">
+        </div>
+      </div>
+      <div class="panel-pack">
+        <button class="text-btn panel-library-btn" id="recLibraryBtn" type="button" hidden>
+          <span id="recLibraryBtnLabel">Add to library</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+        </button>
+        <button class="text-btn" id="packAllBtn" type="button">
+          Put away all
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5L13 17.5"></path></svg>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="hint" id="firstHint" aria-hidden="true">Move to the edges</div>
+
+  <!-- edge bottom dock (inspect) -->
+  <div class="dock" id="dock" role="toolbar" aria-label="Actions" aria-hidden="true">
+    <div class="dock-inner" id="dockInner">
+      <div class="dock-copy">
+        <span class="dock-kicker" id="dockKicker">INSPECTING</span>
+        <span class="dock-step" id="dockStepLabel">Drag to turn · click the lid to open</span>
+      </div>
+      <div class="dock-actions" id="dockActions"></div>
+    </div>
+  </div>
+
+  <!-- search overlay -->
+  <section class="search-layer" id="searchLayer" hidden aria-label="Search NetEase">
+    <div class="search-backdrop" data-close-search></div>
+    <div class="search-panel" role="dialog" aria-modal="true" aria-labelledby="searchTitle">
+      <header class="search-head">
+        <div>
+          <p class="search-kicker" id="searchTitle">SEARCH · NETEASE MUSIC</p>
+          <h2 class="search-title">Find a record.</h2>
+        </div>
+        <button class="search-close" type="button" data-close-search aria-label="关闭搜索">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+        </button>
+      </header>
+      <form class="search-form" id="searchForm" role="search" novalidate>
+        <svg class="search-form-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4.5 4.5"></path></svg>
+        <input class="search-input" id="searchInput" type="search" name="q" placeholder="专辑、音乐人，或粘贴网易云专辑链接" autocomplete="off" spellcheck="false" aria-label="搜索专辑或音乐人">
+        <button class="search-submit" id="searchSubmit" type="submit"><span class="search-submit-text">Search</span></button>
+      </form>
+      <div class="search-suggest" id="searchSuggest" aria-label="Suggestions">
+        <button type="button" data-q="王菲">王菲</button>
+        <button type="button" data-q="陈绮贞">陈绮贞</button>
+        <button type="button" data-q="坂本龍一">坂本龍一</button>
+        <button type="button" data-q="万能青年旅店">万能青年旅店</button>
+        <button type="button" data-q="Radiohead">Radiohead</button>
+        <button type="button" data-q="陶喆">陶喆</button>
+      </div>
+      <div class="search-status" id="searchStatus" aria-live="polite">
+        <span class="status-glyph" aria-hidden="true"></span>
+        <span id="searchStatusText">Search NetEase for an album, or paste an album link.</span>
+      </div>
+      <div class="search-results" id="searchResults"></div>
+    </div>
+  </section>
+
+  <!-- NetEase account / QR sign-in -->
+  <section class="login-layer" id="loginLayer" hidden aria-label="NetEase Cloud Music account">
+    <div class="login-backdrop" data-close-login></div>
+    <div class="login-panel" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+      <button class="login-close" type="button" data-close-login aria-label="关闭登录">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+      </button>
+      <div class="login-copy">
+        <p class="login-kicker">NETEASE CLOUD MUSIC · 网易云音乐</p>
+        <h2 class="login-title" id="loginTitle">Sign in to hear<br><em>the whole record.</em></h2>
+        <p class="login-desc">扫码登录后，可播放更高音质与会员完整曲目。登录状态仅保存在你的浏览器或本机服务端中。</p>
+        <div class="login-user" id="loginUser" hidden>
+          <span class="login-avatar" id="loginAvatar" aria-hidden="true"></span>
+          <div class="login-user-copy">
+            <p class="login-name" id="loginName"></p>
+            <p class="login-meta" id="loginMeta"></p>
+          </div>
+        </div>
+        <div class="login-actions">
+          <button class="login-logout" id="logoutBtn" type="button" hidden>退出登录</button>
+          <span class="login-credit">Plantegg_</span>
+        </div>
+      </div>
+      <div class="login-qr-wrap">
+        <div class="login-qr-frame">
+          <img id="loginQr" width="240" height="240" alt="网易云音乐登录二维码" draggable="false">
+          <span class="login-qr-corner login-qr-corner--tl" aria-hidden="true"></span>
+          <span class="login-qr-corner login-qr-corner--tr" aria-hidden="true"></span>
+          <span class="login-qr-corner login-qr-corner--bl" aria-hidden="true"></span>
+          <span class="login-qr-corner login-qr-corner--br" aria-hidden="true"></span>
+          <span class="login-qr-expired" id="loginQrExpired" hidden>二维码已失效</span>
+        </div>
+        <p class="login-status" id="loginStatus" role="status">正在生成二维码…</p>
+        <button class="login-refresh" id="loginRefresh" type="button">刷新二维码</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- author recommendations: admin modal -->
+  <section class="rec-admin-layer" id="recAdminLayer" hidden aria-label="推荐管理">
+    <div class="rec-admin-backdrop" data-close-rec-admin></div>
+    <div class="rec-admin-panel" role="dialog" aria-modal="true" aria-labelledby="recAdminTitle">
+      <header class="rec-admin-head">
+        <div>
+          <p class="rec-admin-kicker">AUTHOR'S PICKS · 推荐管理</p>
+          <h2 class="rec-admin-title" id="recAdminTitle">推荐管理</h2>
+        </div>
+        <button class="rec-admin-close" type="button" data-close-rec-admin aria-label="关闭推荐管理">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+        </button>
+      </header>
+      <div class="rec-admin-list" id="recAdminList">
+        <div class="rec-admin-grid" id="recAdminGrid"></div>
+      </div>
+      <form class="rec-form" id="recForm" novalidate hidden>
+        <div class="rec-form-head">
+          <h3 class="rec-form-title" id="recFormTitle">添加推荐</h3>
+          <button class="text-btn" type="button" id="recFormBack">返回列表</button>
+        </div>
+        <div class="rec-form-field">
+          <span class="rec-form-label">选择专辑 <em>Album</em></span>
+          <div class="rec-form-search">
+            <input class="rec-form-input" id="recFormSearch" type="search" placeholder="输入专辑名称查找" autocomplete="off" spellcheck="false">
+            <button class="pill-btn pill-btn--solid" type="button" id="recFormSearchBtn">查找</button>
+          </div>
+          <div class="rec-form-results" id="recFormResults" hidden></div>
+          <div class="rec-form-picked" id="recFormPicked" hidden></div>
+        </div>
+        <label class="rec-form-field">
+          <span class="rec-form-label">推荐理由 <em>Reason</em></span>
+          <textarea class="rec-form-input rec-form-textarea" id="recFormReason" rows="4" maxlength="6000" placeholder="写下你推荐这张专辑的理由"></textarea>
+        </label>
+        <div class="rec-form-row rec-form-row--datetime">
+          <label class="rec-form-field">
+            <span class="rec-form-label">推荐日期 <em>Date</em></span>
+            <input class="rec-form-input" id="recFormDate" type="date">
+          </label>
+          <label class="rec-form-field">
+            <span class="rec-form-label">推荐时间 <em>Time · 北京时间</em></span>
+            <input class="rec-form-input" id="recFormTime" type="time" step="1" placeholder="HH:MM:SS">
+          </label>
+          <label class="rec-form-field">
+            <span class="rec-form-label">自定义编号 <em>ECH-XXX</em></span>
+            <input class="rec-form-input" id="recFormCatalog" type="text" maxlength="48" placeholder="ECH-XXX">
+          </label>
+        </div>
+        <label class="rec-form-field">
+          <span class="rec-form-label">备注 <em>Note</em></span>
+          <input class="rec-form-input" id="recFormNote" type="text" maxlength="600" placeholder="可选，仅用于管理">
+        </label>
+        <p class="rec-form-error" id="recFormError" hidden></p>
+        <div class="rec-form-actions">
+          <button class="pill-btn pill-btn--solid" type="submit" id="recFormSubmit">确定添加推荐</button>
+          <button class="pill-btn" type="button" id="recFormCancel">取消</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+  <div class="sr-only" id="liveRegion" aria-live="polite"></div>
+  <audio id="audio" preload="auto"></audio>
+  <div class="fly-layer" id="flyLayer" aria-hidden="true"></div>
+</div>
+
+<script src="palette.js" defer></script>
+<script src="data/seed-data.js" defer></script>
+<script src="core.js" defer></script>
+<script src="protection.js" defer></script>
+<script src="libraries.js" defer></script>
+<script src="community.js" defer></script>
+<script src="app.js" defer></script>
+<script src="extras.js" defer></script>
+<script src="sound.js" defer></script>
+</body>
+</html>

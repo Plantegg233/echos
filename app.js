@@ -30,8 +30,24 @@
       if (dom.loader) dom.loader.setAttribute('aria-hidden', 'true');
       if (scene === 'shelf') startEntrance();
       else if (scene === 'wall') { entranceDone = true; renderWall(); updateChrome(); }
+      startChromeIntro();
       window.setTimeout(showFirstHintOnce, 1500);
     }, 650);
+  }
+
+  /* On every page load, briefly reveal the top bar and the library dock so
+     visitors can see that both edges are interactive; they fade back out
+     after 1.5s. The classes are also mirrored on <html> because the library
+     dock lives outside .app. Normal hover / focus rules take over afterwards. */
+  function startChromeIntro() {
+    if (chromeIntroTimer) window.clearTimeout(chromeIntroTimer);
+    dom.app.classList.add('is-chrome-intro');
+    document.documentElement.classList.add('is-chrome-intro');
+    chromeIntroTimer = window.setTimeout(() => {
+      chromeIntroTimer = 0;
+      dom.app.classList.remove('is-chrome-intro');
+      document.documentElement.classList.remove('is-chrome-intro');
+    }, 1500);
   }
 
   function showFirstHintOnce() {
@@ -215,9 +231,21 @@
   function recRailIsOpen() {
     return !!(dom.recRail && !dom.recRail.hidden && dom.recRail.classList.contains('is-open'));
   }
+  /* Any open modal dialog owns the pointer: moving inside it must not reveal
+     the top bar (or the inspect dock) behind the overlay. */
+  function modalDialogOpen() {
+    const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+    for (let i = 0; i < dialogs.length; i++) {
+      const el = dialogs[i];
+      if (!el.getClientRects().length) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility !== 'hidden' && cs.display !== 'none') return true;
+    }
+    return false;
+  }
   function updateEdgePeek() {
     edgeScheduled = false;
-    if (searchOpen) { dom.app.classList.remove('is-peek-top', 'is-peek-dock'); return; }
+    if (searchOpen || modalDialogOpen()) { dom.app.classList.remove('is-peek-top', 'is-peek-dock'); return; }
     const sortOpen = dom.sortMenu && !dom.sortMenu.hidden;
     const layoutOpen = dom.layoutMenu && !dom.layoutMenu.hidden;
     const topActive = dom.topbar.matches(':hover') || topbarHoldsFocus() || sortOpen || layoutOpen;
@@ -485,19 +513,19 @@
     if (!a || !entranceDone) return;
     const r = rec.el.getBoundingClientRect();
     dom.hoverKicker.textContent = a.catalog + ' · ' + (a.releaseYear || '—');
-    /* Long names: protection.js clamps the title to fit the card (` [...]`);
+    /* Long names: protection.js clamps the title to fit the card (` …`);
        the full name stays available via title / aria-label when clamped. */
     const fitHoverTitle = window.EchosProtection && window.EchosProtection.hoverTitle;
     const hoverFull = String(a.name == null ? '' : a.name).replace(/\s+/g, ' ').trim();
     const hoverName = fitHoverTitle ? fitHoverTitle(a.name) : a.name;
     dom.hoverTitle.textContent = hoverName;
-    if (hoverName !== hoverFull) {
-      dom.hoverTitle.title = a.name;
-      dom.hoverTitle.setAttribute('aria-label', a.name);
-    } else {
-      dom.hoverTitle.removeAttribute('title');
-      dom.hoverTitle.removeAttribute('aria-label');
-    }
+    /* Longer names get a smaller face and a third line instead of being cut
+       at 20 characters; the clamp itself is still the final guard. */
+    const hoverChars = Array.from(hoverFull).length;
+    dom.hoverTitle.classList.toggle('is-long', hoverChars > 20);
+    dom.hoverTitle.classList.toggle('is-xlong', hoverChars > 28);
+    if (hoverName !== hoverFull) dom.hoverTitle.setAttribute('aria-label', a.name);
+    else dom.hoverTitle.removeAttribute('aria-label');
     dom.hoverSub.textContent = a.artist + ' · ' + a.tracks.length + ' track' + (a.tracks.length === 1 ? '' : 's');
     const sw = (a.palette.swatch || []).slice(0, 4);
     dom.hoverDots.innerHTML = sw.map((c) => '<i style="background:' + esc(c) + '"></i>').join('');
@@ -1399,6 +1427,12 @@
     const back = album.cover ? coverUrl(album, 520) : '';
     const sw = (p.swatch || []).slice(0, 4);
     const tags = (album.tags || []).slice(0, 5).join(' · ');
+    const fitBookletTitle = window.EchosProtection && window.EchosProtection.bookletTitle;
+    const bookletName = fitBookletTitle ? fitBookletTitle(album.name) : album.name;
+    const bookletChars = Array.from(String(album.name == null ? '' : album.name).replace(/\s+/g, ' ').trim()).length;
+    const bookletClass = bookletChars > 17 ? ' is-xlong' : bookletChars > 12 ? ' is-long' : '';
+    const paletteEn = String(p.nameEn || '').trim();
+    const paletteStacked = paletteEn.split(/\s+/).filter(Boolean).length > 3;
     return '<div class="inspect-case" id="inspectCase">' +
       '<div class="insp-base" aria-hidden="true">' +
         '<div class="ib-face ib-front"></div>' +
@@ -1418,11 +1452,11 @@
             '<span class="booklet-veil"></span><span class="booklet-grain"></span>' +
             '<div class="booklet-copy">' +
               '<p class="booklet-kicker">' + esc(album.catalog + ' · ' + (album.releaseYear || '—')) + '</p>' +
-              '<p class="booklet-title">' + esc(album.name) + '</p>' +
+              '<p class="booklet-title' + bookletClass + '">' + esc(bookletName) + '</p>' +
               '<p class="booklet-artist">' + esc(album.artist) + '</p>' +
               '<span class="booklet-rule"></span>' +
               (tags ? '<p class="booklet-tags">' + esc(tags) + '</p>' : '') +
-              '<div class="booklet-palette"><span class="booklet-palette-label">Palette</span><span class="booklet-palette-name">' + esc(p.name) + ' <em>' + esc(p.nameEn || '') + '</em></span><span class="booklet-dots">' +
+              '<div class="booklet-palette' + (paletteStacked ? ' is-stacked' : '') + '"><span class="booklet-palette-label">Palette</span><span class="booklet-palette-name">' + esc(p.name) + ' <em>' + esc(p.nameEn || '') + '</em></span><span class="booklet-dots">' +
                 sw.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('') +
               '</span></div>' +
               '<div class="booklet-foot"><span>Echos</span><span>' + esc(album.catalog) + '</span></div>' +
@@ -3220,19 +3254,15 @@
 
   function renderPanel(album) {
     setVars(dom.infoPanel, paletteVars(album.palette, album.focal));
-    /* Long names: protection.js clamps the title to fit the panel (` [...]`);
-       the full name stays available via title / aria-label when clamped. */
+    /* Long names: protection.js clamps the title to fit the panel (` …`);
+       the full name stays available via aria-label when clamped. No native
+       `title` tooltip is set (protection.js also strips any title attribute). */
     const fitPanelTitle = window.EchosProtection && window.EchosProtection.panelTitle;
     const panelFull = String(album.name == null ? '' : album.name).replace(/\s+/g, ' ').trim();
     const panelName = fitPanelTitle ? fitPanelTitle(album.name) : album.name;
     dom.panelTitle.textContent = panelName;
-    if (panelName !== panelFull) {
-      dom.panelTitle.title = album.name;
-      dom.panelTitle.setAttribute('aria-label', album.name);
-    } else {
-      dom.panelTitle.removeAttribute('title');
-      dom.panelTitle.removeAttribute('aria-label');
-    }
+    if (panelName !== panelFull) dom.panelTitle.setAttribute('aria-label', album.name);
+    else dom.panelTitle.removeAttribute('aria-label');
     dom.panelArtist.textContent = album.artist;
     dom.panelYear.textContent = album.releaseYear ? String(album.releaseYear) : '—';
     if (dom.panelCatalog) dom.panelCatalog.textContent = album.catalog || '';
@@ -3242,7 +3272,6 @@
     dom.panelPalette.textContent = album.palette.name || album.palette.nameEn || '';
     const recNote = recommendationForAlbum(album);
     dom.panelDesc.textContent = recNote ? (recNote.reason || '') : (album.description || '');
-    dom.panelDesc.title = recNote ? '查看完整推荐理由' : '查看完整介绍';
     syncPanelReaderLabel(!!recNote);
     dom.panelTracks.innerHTML = album.tracks.map(function (t, i) {
       return '<li class="track-item" data-item-index="' + i + '">' +
@@ -4244,10 +4273,9 @@
     const ry = player.deckRy == null ? -18 : player.deckRy;
     dom.deckTilt.style.setProperty('--deck-rx', rx.toFixed(2) + 'deg');
     dom.deckTilt.style.setProperty('--deck-ry', ry.toFixed(2) + 'deg');
-    /* When the front face is (nearly) perpendicular to the screen, the stacked
-       3D slabs overlap edge-on and can z-fight/flicker. Swap the slab for one
-       stable side-wall proxy inside the same rotation context. */
-    dom.deck.classList.toggle('is-edge-on', Math.abs(Math.cos(ry * Math.PI / 180)) < 0.022);
+    /* The chassis stays fully 3D at every angle: four solid side walls bridge
+       the front and back plates, so there are no stacked slice layers to
+       z-fight when the front turns edge-on. Nothing is hidden or swapped. */
   }
   /* show the platter disc with no fade: the flying ghost is removed in the same
      frame, so a CSS opacity transition would read as a flash or a late fade-in */
@@ -6015,9 +6043,95 @@
     }
   }
 
+  const confirmState = { open: false, resolve: null, lastFocus: null, layer: null };
+
+  function ensureConfirmLayer() {
+    if (confirmState.layer) return confirmState.layer;
+    const layer = document.createElement('div');
+    layer.className = 'confirm-layer';
+    layer.hidden = true;
+    layer.innerHTML =
+      '<div class="confirm-backdrop" data-confirm-cancel></div>' +
+      '<div class="confirm-panel" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">' +
+        '<span class="confirm-kicker" data-confirm-kicker>RECOMMENDATION</span>' +
+        '<h2 class="confirm-title" id="confirmTitle" data-confirm-title>删除这条推荐？</h2>' +
+        '<p class="confirm-message" id="confirmMessage" data-confirm-message></p>' +
+        '<div class="confirm-actions">' +
+          '<button class="confirm-btn confirm-btn--ghost" type="button" data-confirm-cancel>取消</button>' +
+          '<button class="confirm-btn confirm-btn--danger" type="button" data-confirm-ok>确认删除</button>' +
+        '</div>' +
+      '</div>';
+    layer.addEventListener('click', function (e) {
+      if (!e.target.closest) return;
+      if (e.target.closest('[data-confirm-ok]')) { settleConfirm(true); return; }
+      if (e.target.closest('[data-confirm-cancel]')) settleConfirm(false);
+    });
+    document.body.appendChild(layer);
+    confirmState.layer = layer;
+    return layer;
+  }
+
+  function openConfirmDialog(opts) {
+    const o = opts || {};
+    if (confirmState.open) settleConfirm(false);
+    const layer = ensureConfirmLayer();
+    const lastFocus = document.activeElement;
+    layer.querySelector('[data-confirm-kicker]').textContent = o.kicker || 'ECHOS';
+    layer.querySelector('[data-confirm-title]').textContent = o.title || '确定继续？';
+    layer.querySelector('[data-confirm-message]').textContent = o.message || '';
+    const okBtn = layer.querySelector('[data-confirm-ok]');
+    const cancelBtn = layer.querySelector('[data-confirm-cancel]:not(.confirm-backdrop)');
+    okBtn.textContent = o.confirmLabel || '确认';
+    cancelBtn.textContent = o.cancelLabel || '取消';
+    layer.hidden = false;
+    confirmState.open = true;
+    confirmState.lastFocus = lastFocus;
+    requestAnimationFrame(function () { if (layer && !layer.hidden) layer.classList.add('is-visible'); });
+    try { cancelBtn.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+    return new Promise(function (resolve) { confirmState.resolve = resolve; });
+  }
+
+  function settleConfirm(result) {
+    if (!confirmState.open) return;
+    const layer = confirmState.layer;
+    const resolve = confirmState.resolve;
+    const lastFocus = confirmState.lastFocus;
+    confirmState.open = false;
+    confirmState.resolve = null;
+    confirmState.lastFocus = null;
+    if (layer) {
+      layer.classList.remove('is-visible');
+      layer.hidden = true;
+    }
+    if (lastFocus && lastFocus.isConnected && typeof lastFocus.focus === 'function') {
+      try { lastFocus.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+    }
+    if (resolve) resolve(!!result);
+  }
+
+  function trapConfirmFocus(e) {
+    const layer = confirmState.layer;
+    if (!layer) return;
+    const btns = Array.prototype.slice.call(layer.querySelectorAll('button:not(:disabled)'));
+    if (!btns.length) return;
+    const first = btns[0];
+    const last = btns[btns.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+
   async function deleteRecommendation(recId) {
     if (!isRecommendationAdmin() || recState.formBusy) return;
-    if (!window.confirm('确定删除这条推荐吗？')) return;
+    const rec = (recState.adminItems || []).find(function (r) { return String(r.id) === String(recId); });
+    const albumName = rec && rec.album && rec.album.name ? String(rec.album.name) : '';
+    const confirmed = await openConfirmDialog({
+      kicker: 'RECOMMENDATION',
+      title: '删除这条推荐？',
+      message: '删除后，这条推荐会从推荐管理中移除，且无法恢复。' + (albumName ? '（' + albumName + '）' : ''),
+      confirmLabel: '确认删除',
+      cancelLabel: '取消'
+    });
+    if (!confirmed) return;
     try {
       await recommendApi('/recommendations/' + encodeURIComponent(recId), { method: 'DELETE', auth: true, timeout: 15000 });
       showToast('推荐已删除', { icon: 'check' });
@@ -6033,6 +6147,8 @@
   window.Echos.ensureRecommendations = ensurePublicRecommendations;
   window.Echos.refreshRecommendations = refreshPublicRecommendations;
   window.Echos.recOrdinalWord = recOrdinalWord;
+  window.Echos.searchLibraryAlbums = searchLibraryAlbums;
+  window.Echos.libraryAddAlbumFromSearch = libraryAddAlbumFromSearch;
 
   /* ---------- dock + panel + deck wiring helpers (bound in Part 4) ---------- */
   function onDockClick(e) {
@@ -6322,6 +6438,24 @@
     if (query) dom.searchResults.setAttribute('aria-label', 'Search results for ' + query);
   }
 
+  /* Shared NetEase album search used by both the topbar search and the library
+     manager. Keeping one implementation guarantees identical result sets,
+     limit and album-link handling in both places. */
+  async function searchLibraryAlbums(rawQuery, opts) {
+    opts = opts || {};
+    const q = String(rawQuery == null ? '' : rawQuery).trim();
+    if (!q) return [];
+    const albumId = parseAlbumId(q);
+    if (albumId) {
+      const data = await apiGet('/api/netease/album/' + encodeURIComponent(albumId), { timeout: 14000, signal: opts.signal });
+      if (!data || !data.album) throw new Error('The album could not be read.');
+      return [albumToResult(data.album)];
+    }
+    const data = await apiGet('/api/netease/search?q=' + encodeURIComponent(q) + '&limit=18', { timeout: 14000, signal: opts.signal });
+    const albums = data && Array.isArray(data.albums) ? data.albums : [];
+    return albums.map(function (raw) { return albumToResult(raw); });
+  }
+
   async function runSearch(rawQuery) {
     if (addBusy) return;
     const q = String(rawQuery == null ? '' : rawQuery).trim();
@@ -6340,17 +6474,7 @@
     setSearchStatus('loading', 'Searching NetEase Music…');
     renderSearchSkeletons(5);
     try {
-      let results = [];
-      const albumId = parseAlbumId(q);
-      if (albumId) {
-        const data = await apiGet('/api/netease/album/' + encodeURIComponent(albumId), { timeout: 14000, signal: ac.signal });
-        if (!data || !data.album) throw new Error('The album could not be read.');
-        results = [albumToResult(data.album)];
-      } else {
-        const data = await apiGet('/api/netease/search?q=' + encodeURIComponent(q) + '&limit=18', { timeout: 14000, signal: ac.signal });
-        const albums = data && Array.isArray(data.albums) ? data.albums : [];
-        results = albums.map(function (raw) { return albumToResult(raw); });
-      }
+      const results = await searchLibraryAlbums(q, { signal: ac.signal });
       if (seq !== searchSeq) return;
       lastResults = results;
       if (!results.length) {
@@ -6612,6 +6736,71 @@
     }
   }
 
+  /* Add one of the shared search results straight into a specific library.
+     Used by the library manager's "收录唱片" search box. Mirrors the topbar
+     add flow (removed seed revival, existing catalog record, NetEase detail
+     fetch + palette extraction) without opening the target picker. */
+  async function libraryAddAlbumFromSearch(item, libId) {
+    const libs = libsApi();
+    if (!libs || typeof libs.listLibraries !== 'function') throw new Error('唱片库暂时不可用。');
+    const target = String(libId == null ? '' : libId);
+    const info = libs.listLibraries().filter(function (l) { return l.id === target; })[0];
+    if (!info) throw new Error('找不到这张唱片库。');
+    if (!item || item.id == null || item.id === '') throw new Error('缺少专辑信息。');
+    const nid = String(item.id);
+    const seed = findSeedByNeteaseId(nid);
+    const existing = seed || customAlbums.find(function (a) {
+      return a.id === 'ne' + nid || a.neteaseId === nid;
+    }) || null;
+    if (libs.isInLibrary(existing || item, target)) {
+      return { added: false, album: existing, reason: 'exists' };
+    }
+    if (info.count >= libs.maxAlbums) {
+      throw new Error('这张唱片库已经收录了 ' + libs.maxAlbums + ' 张唱片，无法再添加。');
+    }
+    let album = existing;
+    let created = false;
+    if (!album) {
+      const data = await apiGet('/api/netease/album/' + encodeURIComponent(nid), { timeout: 15000 });
+      const detail = data && data.album ? data.album : null;
+      if (!detail) throw new Error('The album details could not be read.');
+      const merged = Object.assign({}, item, detail);
+      if (!Array.isArray(merged.tracks) || !merged.tracks.length) throw new Error('This album has no track list to play.');
+      let palette = null;
+      if (merged.cover && PAL && typeof PAL.extractFromUrl === 'function') {
+        try { palette = await PAL.extractFromUrl(proxiedCover(merged.cover, 600), 5500); } catch (err) { palette = null; }
+      }
+      if (palette) merged.palette = palette;
+      album = normalizeAlbum(merged, {
+        isSeed: false, id: 'ne' + nid, neteaseId: nid,
+        catalog: nextCatalogCode(), addedAt: Date.now()
+      });
+      if (!album || !album.tracks.length) throw new Error('The album could not be added.');
+      customAlbums.push(album);
+      created = true;
+    }
+    const revived = !!(seed && removedSeeds.has(seed.id));
+    if (revived) removedSeeds.delete(seed.id);
+    let res;
+    try {
+      res = libs.addAlbumToLibraries(album, [target]);
+    } catch (err) {
+      if (created) { const idx = customAlbums.lastIndexOf(album); if (idx >= 0) customAlbums.splice(idx, 1); }
+      if (revived) removedSeeds.add(seed.id);
+      saveState();
+      throw err;
+    }
+    if (!res || !res.added || !res.added.length) {
+      if (created) { const idx = customAlbums.lastIndexOf(album); if (idx >= 0) customAlbums.splice(idx, 1); }
+      if (revived) removedSeeds.add(seed.id);
+      saveState();
+      return { added: false, album, reason: 'exists' };
+    }
+    refreshLibraryAfterChange();
+    recordAlbumAdded(album);
+    return { added: true, album, libId: target };
+  }
+
   function onSearchResultsClick(e) {
     const btn = e.target.closest ? e.target.closest('.result-add[data-add-id]') : null;
     if (!btn || btn.disabled || btn.classList.contains('is-loading')) return;
@@ -6675,7 +6864,6 @@
     if (dom.accountBtn) {
       dom.accountBtn.classList.toggle('is-logged-in', !!user);
       dom.accountBtn.setAttribute('aria-label', user ? '网易云音乐账号：' + (user.nickname || '已登录') : '登录网易云音乐');
-      dom.accountBtn.title = user ? (user.nickname || '网易云音乐') : '登录网易云音乐';
     }
     if (dom.accountLabel) dom.accountLabel.textContent = user ? (user.nickname || 'Account') : 'Sign in';
     syncAccountAvatar(user);
@@ -6930,6 +7118,11 @@
   function onKeyDown(e) {
     if (e.defaultPrevented) return;
     const key = e.key;
+    if (confirmState.open) {
+      if (key === 'Escape') { e.preventDefault(); settleConfirm(false); }
+      else if (key === 'Tab') trapConfirmFocus(e);
+      return;
+    }
     if (loginOpen) {
       if (key === 'Escape') { e.preventDefault(); closeLogin(); }
       else if (key === 'Tab') trapLoginFocus(e);

@@ -5,7 +5,7 @@
      1. no native drag / drag-search / callout on artwork, 3D CD parts,
         icons, drag proxies and the brand wordmark;
      2. long-title safety for the hover card title and player panel
-        title (app.js clamps the text with ` [...]`; these rules stop
+        title (app.js clamps the text with ` …`; these rules stop
         URL-like runs from overflowing the card / panel column).
    Text selection and selection dragging inside inputs / textareas /
    contenteditable stay native — nothing here touches those elements.
@@ -88,11 +88,11 @@ embed {
 
 /* --- 2. long-title safety ------------------------------------------------ */
 
-/* JS clamps over-long titles to ` [...]`; these rules make sure any remaining
+/* JS clamps over-long titles to ` …`; these rules make sure any remaining
    long Chinese / English / URL-like run wraps inside the card instead of
    widening it or spilling past its edge. They never hide or ellipsize text
    on their own (no line-clamp / no overflow:hidden), so the JS clamp stays
-   the single source of truth for the ` [...]` marker. */
+   the single source of truth for the ` …` marker. */
 .hover-card {
   min-width: 0;
 }

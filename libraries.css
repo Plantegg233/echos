@@ -122,7 +122,16 @@
   color: var(--ink);
 }
 
-.lib-dock.is-visible {
+.lib-dock.is-visible,
+.lib-dock:focus-within {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+/* Page-load introduction: reveal the dock with the top bar for 1.5s, then
+   hand control back to the normal proximity rules (app.js is-chrome-intro). */
+html.is-chrome-intro .lib-dock:not([hidden]) {
   opacity: 1;
   transform: translateX(-50%) translateY(0) scale(1);
   pointer-events: auto;
@@ -1099,7 +1108,7 @@ html[data-theme="night"] .lib-form-error {
   gap: 1px;
   margin-top: 6px;
   padding: 5px;
-  max-height: 228px;
+  max-height: min(44vh, 380px);
   overflow-y: auto;
   overscroll-behavior: contain;
   border-radius: 13px;
@@ -1196,6 +1205,60 @@ html[data-theme="night"] .lib-form-error {
   font-size: 11px;
   line-height: 1.55;
   color: var(--ink-faint);
+}
+
+.lib-results-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lib-results-loading .lib-share-spinner {
+  width: 13px;
+  height: 13px;
+}
+
+.lib-result:disabled {
+  cursor: default;
+}
+
+.lib-result.is-in-library {
+  opacity: .68;
+}
+
+.lib-result.is-in-library:hover {
+  background: transparent;
+}
+
+.lib-result.is-loading {
+  opacity: .45;
+  pointer-events: none;
+}
+
+.lib-result-added {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--ink-faint);
+}
+
+.lib-result-added .lib-svg {
+  width: 11px;
+  height: 11px;
+}
+
+.lib-result-retry {
+  justify-content: center;
+  margin-top: 4px;
+}
+
+.lib-result-retry .lib-result-name {
+  text-align: center;
+  font-weight: 500;
+  color: var(--accent);
 }
 
 .lib-album-list {

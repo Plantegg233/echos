@@ -83,7 +83,7 @@ const SEARCH_DEFAULT_LIMIT = 12;
 const DESCRIPTION_MAX_CHARS = 600;
 // Bump whenever normalized payloads change shape or value semantics: it is part of
 // the search/album cache keys so older on-disk entries are simply ignored.
-const NORMALIZATION_VERSION = 2;
+const NORMALIZATION_VERSION = 3;
 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -775,6 +775,8 @@ function normalizeAlbumDetail(payload, requestedId) {
   const declared = Number(al.size);
   const trackCount = ordered.length || (Number.isFinite(declared) && declared > 0 ? Math.trunc(declared) : 0);
   const description = cleanDescription(al.description || al.briefDesc || '');
+  const tags = (Array.isArray(al.tags) ? al.tags : [])
+    .map((tag) => cleanText(tag)).filter(Boolean).slice(0, 6);
 
   return {
     id: albumId,
@@ -787,6 +789,7 @@ function normalizeAlbumDetail(payload, requestedId) {
     releaseDate,
     trackCount,
     company: cleanText(al.company),
+    tags,
     description,
     tracks: ordered,
     source: 'netease',

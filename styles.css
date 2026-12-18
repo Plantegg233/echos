@@ -205,7 +205,7 @@ button { outline: none; }
   opacity: 0; transform: translateY(-14px); pointer-events: none;
   transition: opacity .45s var(--ease), transform .55s var(--ease);
 }
-.app.is-top-visible .topbar, .app.is-peek-top .topbar { opacity: 1; transform: none; pointer-events: auto; }
+.app.is-top-visible .topbar, .app.is-peek-top .topbar, .app.is-chrome-intro .topbar { opacity: 1; transform: none; pointer-events: auto; }
 /* The author's-picks rail owns the left edge; keep the top bar out of the way
    until the pointer leaves the rail. */
 .app.is-rec-rail-open .topbar {
@@ -576,7 +576,7 @@ html[data-theme="night"] .slot-shadow { background: radial-gradient(ellipse at 5
 .booklet-grain { position: absolute; inset: 0; z-index: 2; background-image: url('assets/textures/grain.png'); background-size: 220px; opacity: .3; mix-blend-mode: soft-light; pointer-events: none; }
 .booklet-copy { position: relative; z-index: 3; display: flex; flex-direction: column; height: 100%; padding: 30px 30px 24px; }
 .booklet-kicker { margin: 0 0 16px; font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .24em; text-transform: uppercase; color: color-mix(in srgb, var(--p-text, #241e1a) 66%, transparent); }
-.booklet-title { margin: 0; font-family: var(--font-serif); font-weight: 400; font-size: 40px; line-height: 1.02; letter-spacing: .005em; color: var(--p-text, #241e1a); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.booklet-title { margin: 0; flex: 0 0 auto; font-family: var(--font-serif); font-weight: 400; font-size: 40px; line-height: 1.1; letter-spacing: .005em; color: var(--p-text, #241e1a); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; max-height: calc(1.1em * 2 + 2px); }
 .booklet-artist { margin: 12px 0 0; font-size: 12px; letter-spacing: .04em; color: color-mix(in srgb, var(--p-text, #241e1a) 82%, transparent); }
 .booklet-rule { width: 34px; height: 1px; margin: 20px 0 16px; background: color-mix(in srgb, var(--p-text, #241e1a) 40%, transparent); }
 .booklet-desc { margin: 0; font-size: 10.5px; line-height: 1.8; color: color-mix(in srgb, var(--p-text, #241e1a) 76%, transparent); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
@@ -997,7 +997,10 @@ html[data-theme="night"] .search-status.is-error { color: #ff9d7a; }
 @keyframes toastIn { from { opacity: 0; transform: translateY(12px) scale(.96); } to { opacity: 1; transform: none; } }
 @keyframes toastOut { to { opacity: 0; transform: translateY(8px) scale(.96); } }
 
-.fly-layer { position: fixed; inset: 0; z-index: 400; pointer-events: none; perspective: 1100px; perspective-origin: 50% 46%; }
+/* Transit animations (case/disc flights) are scenery, not UI: keep them above
+   the stage and info panel but below the top bar, dock, toasts and every modal
+   dialog, so an open popup is never painted underneath a flying case. */
+.fly-layer { position: fixed; inset: 0; z-index: 85; pointer-events: none; perspective: 1100px; perspective-origin: 50% 46%; }
 /* A filter here would flatten the disc's 3D transform and turn its spin into an
    orthographic squash — keep the carried disc in a real 3D context and cast its
    shadow from a separate, flattened plane behind it. */
@@ -1462,8 +1465,16 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .68; }
   text-transform: uppercase;
   color: color-mix(in srgb, var(--p-text, #241e1a) 58%, transparent);
 }
-.booklet-palette-label { opacity: .6; }
+.booklet-palette-label { opacity: .6; flex: none; }
 .booklet-palette-name { font-family: var(--font-serif); font-style: italic; font-size: 12px; letter-spacing: .02em; text-transform: none; color: color-mix(in srgb, var(--p-text, #241e1a) 80%, transparent); }
+/* A palette name with more than three word-groups (e.g. a four-word English
+   name) puts the Chinese and English onto separate lines instead of letting
+   the English wrap mid-name after the Chinese. */
+.booklet-palette.is-stacked { align-items: flex-start; }
+.booklet-palette.is-stacked .booklet-palette-label { padding-top: 3px; }
+.booklet-palette.is-stacked .booklet-palette-name { display: flex; flex-direction: column; gap: 2px; line-height: 1.35; min-width: 0; }
+.booklet-palette.is-stacked .booklet-palette-name em { display: block; }
+.booklet-palette.is-stacked .booklet-dots { margin-top: 4px; flex: none; }
 .booklet-dots { display: inline-flex; gap: 4px; margin-left: auto; }
 .booklet-dots i { width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.14); }
 .booklet-ornament {
@@ -1702,11 +1713,21 @@ html[data-theme="night"] .deck { filter: drop-shadow(0 40px 42px rgba(0, 0, 0, .
 .panel-title {
   position: relative;
   margin: 0;
+  --panel-title-lh: 1.2;
   font-size: clamp(38px, 3.7vw, 56px);
-  line-height: .96;
+  line-height: var(--panel-title-lh);
   letter-spacing: -.018em;
   text-wrap: balance;
-  overflow: visible;
+  /* The base rule clamps to 2 lines; without hiding the overflow the extra
+     line boxes painted straight over the meta/description below. The height
+     must match line-height exactly: a few spare pixels let the ascenders of
+     a third line peek out below the ellipsis. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  max-height: calc(var(--panel-title-lh) * 2em);
 }
 .panel-sub {
   display: flex;
@@ -2121,6 +2142,12 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .74; }
   line-height: 1.02;
   text-align: left;
   text-wrap: balance;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  max-height: calc(1.02em * 2 + 2px);
 }
 .hover-title::first-letter { font-style: italic; }
 .hover-sub { margin: 7px 0 0; text-align: left; font-size: 11px; }
@@ -2315,7 +2342,7 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .74; }
   to { transform: scale(1.06) translateY(-2%); opacity: .62; }
 }
 .booklet-copy { padding: 28px 28px 22px; }
-.booklet-title { font-size: 37px; line-height: .99; }
+.booklet-title { font-size: 37px; line-height: 1.1; }
 .booklet-kicker { margin-bottom: 14px; }
 .booklet-rule { margin: 16px 0 12px; }
 .booklet-tags { margin-top: 10px; }
@@ -2556,7 +2583,7 @@ html[data-theme="night"] .deck-body {
 .fly-clone .disc { transform: rotateX(0deg) rotateY(0deg); }
 
 /* --- 9 · player panel: more editorial air, fewer repeated blocks ----------- */
-.info-panel .panel-title { line-height: .92; letter-spacing: -.02em; }
+.info-panel .panel-title { --panel-title-lh: 1.2; line-height: var(--panel-title-lh); letter-spacing: -.02em; }
 .info-panel .panel-title::first-letter { font-style: italic; }
 .info-panel .panel-desc {
   padding-left: 14px;
@@ -3182,48 +3209,47 @@ html[data-theme="night"] .deck {
 
 /* --- chassis: thick slab with a seam and a front display ------------------- */
 .deck .deck-body { transform: translateZ(var(--deck-thick)); }
-.deck .deck-under { transform: rotateY(180deg) translateZ(var(--deck-thick)); border-radius: 12%; }
-/* rounded extrusion: the old four flat walls were rectangles and stuck out as a
-   square outline behind the rounded top; every slice now keeps the same 12%
-   corner radius, so the side walls follow the rounded silhouette at all depths. */
-.deck .deck-lam {
-  position: absolute; inset: 0;
-  border-radius: 12%;
-  transform: translateZ(var(--lz, 0px));
-  pointer-events: none;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .045);
+/* Keep only the inset bevel on the rotating body. The former outer drop
+   shadows (0 40px / 0 14px) are attached to the 3D plane: at ±90° their offset
+   turns into depth and projects as a thin vertical streak below the deck.
+   The grounded shadow is already drawn by the un-rotated .deck-shadow. */
+.deck .deck-body {
+  box-shadow:
+    0 1px 0 var(--deck-edge) inset,
+    0 -1px 0 rgba(0, 0, 0, .25) inset,
+    0 0 0 1px rgba(255, 255, 255, .08) inset;
 }
-.deck .deck-lam--cap {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--side-1) 82%, #fff 18%) 0%, var(--side-1) 46%, var(--side-2) 100%);
-}
-.deck .deck-lam--seam {
-  background: linear-gradient(180deg, var(--side-seam) 0%, color-mix(in srgb, var(--side-seam) 78%, #000) 100%);
-}
-.deck .deck-lam--mid {
-  background: linear-gradient(180deg, var(--side-2) 0%, var(--side-3) 40%, var(--side-4) 100%);
-}
-.deck .deck-lam--low {
-  background: linear-gradient(180deg, var(--side-3) 0%, var(--side-4) 46%, var(--side-5) 100%);
-}
-.deck .deck-lam--base {
-  background: linear-gradient(180deg, var(--side-4) 0%, var(--side-5) 56%, color-mix(in srgb, var(--side-5) 72%, #000) 100%);
-}
-.deck .deck-under { border-radius: 12%; }
-/* Edge-on silhouette. Near ±90° the stacked 3D slabs collapse onto the same
-   pixels and the compositor's depth order can flip frame to frame (visible as
-   the chassis flickering). Swap the whole 3D slab for one stable side wall
-   inside the same rotation context while the front is within ~1° of edge-on. */
-.deck-edge-proxy {
+.deck .deck-under { transform: rotateY(180deg) translateZ(var(--deck-thick)); border-radius: 14%; }
+/* Real box walls at the ends of the extrusion. The old 16 flat laminates were
+   infinitely thin planes: at ±90° they all projected to zero width, so the
+   machine vanished and the compositor depth order flickered frame to frame.
+   These walls are part of the 3D model (not a 2D substitute), span the full
+   32px thickness and simply face the viewer as the front turns edge-on. */
+.deck-side {
   position: absolute;
-  left: 50%; top: 0;
-  width: 32px; height: 100%;
-  margin-left: -16px;
-  border-radius: 3px / 7px;
-  transform: rotateY(90deg);
-  visibility: hidden;
-  opacity: 0;
   pointer-events: none;
+  backface-visibility: visible;
+  -webkit-backface-visibility: visible;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, .07);
+}
+.deck-side--l,
+.deck-side--r {
+  /* The straight part of the side only: the rounded corners start at 14% of
+     the front face (matching the face's 14% radius) and are closed by the
+     faceted corner pieces below, so the shell no longer pokes out square
+     "ears" past the rounded face. */
+  top: 14%;
+  height: 72%;
+  width: 32px;
+  border-radius: 0;
+  transform: rotateY(90deg);
   background:
+    linear-gradient(180deg,
+      rgba(255, 255, 255, .20) 0%,
+      rgba(255, 255, 255, .02) 24%,
+      rgba(0, 0, 0, 0) 56%,
+      rgba(0, 0, 0, .24) 100%),
     linear-gradient(90deg,
       color-mix(in srgb, var(--side-1) 70%, #fff 8%) 0%,
       var(--side-1) 16%,
@@ -3232,16 +3258,77 @@ html[data-theme="night"] .deck {
       var(--side-3) 60%,
       var(--side-4) 82%,
       color-mix(in srgb, var(--side-5) 82%, #000) 100%);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, .07),
-    inset 0 1px 0 rgba(255, 255, 255, .32),
-    inset 0 -1px 0 rgba(0, 0, 0, .5);
-  transition: opacity .12s linear;
+}
+.deck-side--l { left: -16px; }
+.deck-side--r { left: calc(100% - 16px); }
+.deck-side--t,
+.deck-side--b {
+  left: 14%;
+  width: 72%;
+  height: 32px;
+  top: -16px;
+  border-radius: 0;
+  transform: rotateX(90deg);
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--side-5) 80%, #000) 0%,
+    var(--side-3) 35%,
+    var(--side-seam) 50%,
+    var(--side-2) 68%,
+    color-mix(in srgb, var(--side-1) 72%, #fff 10%) 100%);
+}
+.deck-side--b { top: calc(100% - 16px); }
+
+/* Faceted quarter-round corners. Each front/back corner has a 14%-of-width
+   radius; two vertical facets per corner approximate that quarter cylinder
+   across the 32px thickness. They meet the straight walls edge to edge and,
+   unlike stacked laminates, never overlap coplanarly, so they stay stable at
+   ±90°. Geometry is in units of --ds relative to the deck centre. */
+.deck-corner {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* Without preserve-3d the two pseudo facets flatten into the slab plane,
+     hiding them behind the front face and leaving a dark hole at each side
+     corner. Keeping the facet transforms in 3D closes the shell edge-to-edge. */
+  transform-style: preserve-3d;
+}
+.deck-corner::before,
+.deck-corner::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--ds) * .10715);
+  height: 32px;
+  transform:
+    translate(-50%, -50%)
+    translate(calc(var(--ds) * var(--fx)), calc(var(--ds) * var(--fy)))
+    rotateZ(var(--fa))
+    rotateX(90deg);
   backface-visibility: visible;
   -webkit-backface-visibility: visible;
+  box-shadow:
+    inset 0 0 9px rgba(0, 0, 0, .18);
+  background:
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--side-5) 82%, #000) 0%,
+      var(--side-5) 18%,
+      var(--side-4) 42%,
+      var(--side-seam) 50%,
+      var(--side-3) 58%,
+      var(--side-2) 78%,
+      var(--side-1) 92%,
+      color-mix(in srgb, var(--side-1) 70%, #fff 8%) 100%);
 }
-.deck.is-edge-on .deck-slab { display: none; }
-.deck.is-edge-on .deck-edge-proxy { visibility: visible; opacity: 1; }
+.deck-corner--tl::before { --fx: -.4795; --fy: -.4095; --fa: -67.5deg; }
+.deck-corner--tl::after  { --fx: -.4095; --fy: -.4795; --fa: -22.5deg; }
+.deck-corner--tr::before { --fx:  .4095; --fy: -.4795; --fa:  22.5deg; }
+.deck-corner--tr::after  { --fx:  .4795; --fy: -.4095; --fa:  67.5deg; }
+.deck-corner--bl::before { --fx: -.4095; --fy:  .4795; --fa: -157.5deg; }
+.deck-corner--bl::after  { --fx: -.4795; --fy:  .4095; --fa: -112.5deg; }
+.deck-corner--br::before { --fx:  .4795; --fy:  .4095; --fa:  112.5deg; }
+.deck-corner--br::after  { --fx:  .4095; --fy:  .4795; --fa:  157.5deg; }
+
 .deck .deck-console .cwall--b::after {
   content: '';
   position: absolute;
@@ -3963,4 +4050,32 @@ html[data-theme="night"] .deck .deck-console {
     0 0 0 1px rgba(0, 0, 0, .28),
     0 2px 3px rgba(0, 0, 0, .32),
     0 14px 22px -8px rgba(0, 0, 0, .42);
+}
+
+/* --- long album titles: keep more of the real name ------------------------
+   The JS thresholds in protection.js decide when a title is clamped at all;
+   the classes below only make room for the longer text: a slightly smaller
+   face, a taller line box (so a clamped third line can never bleed through a
+   2-line box) and one extra line for the hover card. */
+.hover-title {
+  line-height: 1.15;
+  max-height: calc(1.15em * 2 + 2px);
+}
+.hover-title.is-long {
+  font-size: 23px;
+  -webkit-line-clamp: 3;
+  max-height: calc(1.15em * 3 + 2px);
+}
+.hover-title.is-xlong { font-size: 21px; }
+.booklet-title {
+  line-height: 1.15;
+  max-height: calc(1.15em * 2 + 2px);
+}
+.booklet-title.is-long { font-size: 34px; }
+.booklet-title.is-xlong { font-size: 28px; }
+@media (max-width: 820px) {
+  .hover-title.is-long { font-size: 21px; }
+  .hover-title.is-xlong { font-size: 19px; }
+  .booklet-title.is-long { font-size: 29px; }
+  .booklet-title.is-xlong { font-size: 24px; }
 }

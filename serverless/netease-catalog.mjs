@@ -348,6 +348,8 @@ export function normalizeAlbumDetail(payload, requestedId) {
   const declared = Number(al.size);
   const trackCount = ordered.length || (Number.isFinite(declared) && declared > 0 ? Math.trunc(declared) : 0);
   const description = cleanDescription(al.description || al.briefDesc || '');
+  const tags = (Array.isArray(al.tags) ? al.tags : [])
+    .map((tag) => cleanText(tag)).filter(Boolean).slice(0, 6);
 
   return {
     id: albumId,
@@ -360,6 +362,7 @@ export function normalizeAlbumDetail(payload, requestedId) {
     releaseDate,
     trackCount,
     company: cleanText(al.company),
+    tags,
     description,
     tracks: ordered,
     source: 'netease',

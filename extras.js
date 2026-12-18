@@ -404,6 +404,11 @@
     if (year) chips.push('Year <b>' + escHtml(year) + '</b>');
     chips.push('Tracks <b>' + tracks.length + '</b>');
     chips.push('Total <b>' + escHtml(total) + '</b>');
+    var style = (Array.isArray(album.tags) ? album.tags : [])
+      .map(function (tag) { return String(tag == null ? '' : tag).trim(); })
+      .filter(Boolean).join(' · ');
+    if (style) chips.push('Style <b>' + escHtml(style) + '</b>');
+    if (album.company) chips.push('Label <b>' + escHtml(album.company) + '</b>');
     var metaEl = byId('linerMeta');
     if (metaEl) metaEl.innerHTML = chips.map(function (c) { return '<span class="liner-chip">' + c + '</span>'; }).join('');
 
@@ -431,6 +436,8 @@
           ['Tracks', String(tracks.length)],
           ['Total time', total]
         ];
+        if (style) facts.push(['Style', style]);
+        if (album.company) facts.push(['Label', album.company]);
         factsEl.innerHTML = facts.map(function (f) {
           return '<div class="liner-fact"><dt>' + escHtml(f[0]) + '</dt><dd>' + escHtml(f[1]) + '</dd></div>';
         }).join('');

@@ -373,8 +373,8 @@ async function serverlessSection(tmpDir) {
   }
 
   const health = await call('GET', '/health');
-  check('serverless /health reports version 3 and file store',
-    health.status === 200 && health.json && health.json.version === 3 && health.json.recommendations === 'file',
+  check('serverless /health reports version 4 and file store',
+    health.status === 200 && health.json && health.json.version === 4 && health.json.recommendations === 'file',
     health.text);
 
   const adminToken = await forgeSession(SECRET, 1339611742);

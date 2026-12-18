@@ -1,6 +1,6 @@
 /* Echos — community panel.
  *
- * Hidden entry: long-press the "Echos." brand wordmark (3s, mouse / touch / pen).
+ * Hidden entry: long-press the "Echos." brand wordmark (2s, mouse / touch / pen).
  * Tabs: 数据统计 (GET/POST /api/community/stats) and 更新日志 (GET/POST/PATCH /api/changelog).
  * Admin controls are only ever unlocked by the server-verified GET /api/community/admin
  * reply (Bearer token in online mode, local server session in local mode). Nothing here
@@ -15,7 +15,7 @@
   'use strict';
 
   var ECHOS = (window.Echos = window.Echos || {});
-  var LONG_PRESS_MS = 3000;
+  var LONG_PRESS_MS = 2000;
   var MOVE_TOLERANCE = 10;
   var REQUEST_TIMEOUT = 12000;
   var VISITOR_KEY = 'echos.v2.community.visitor';
@@ -554,6 +554,18 @@
     els.saveBtn = h('button', { type: 'submit', class: 'pill-btn pill-btn--solid community-save', id: 'communitySave', text: '保存' });
     els.cancelBtn = h('button', { type: 'button', class: 'pill-btn community-cancel', id: 'communityCancel', text: '取消' });
     els.cancelBtn.addEventListener('click', function () { closeEditor(); });
+    /* Edit-only delete control. The confirmation lives inside the editor (not a
+       native confirm and not a second dialog layer), so keyboard focus and the
+       community focus trap keep working without extra coordination. */
+    els.deleteBtn = h('button', { type: 'button', class: 'pill-btn community-delete', id: 'communityDelete', text: '删除日志', hidden: true });
+    els.deleteConfirm = h('div', { class: 'community-delete-confirm', id: 'communityDeleteConfirm', hidden: true }, [
+      h('span', { class: 'community-delete-text', text: '删除后无法恢复，确认删除这条更新日志？' }),
+      h('button', { type: 'button', class: 'pill-btn community-delete-cancel', id: 'communityDeleteCancel', text: '取消' }),
+      h('button', { type: 'button', class: 'pill-btn pill-btn--solid community-delete-ok', id: 'communityDeleteOk', text: '确认删除' })
+    ]);
+    els.deleteBtn.addEventListener('click', function () { showDeleteConfirm(true); });
+    els.deleteConfirm.querySelector('#communityDeleteCancel').addEventListener('click', function () { showDeleteConfirm(false); });
+    els.deleteConfirm.querySelector('#communityDeleteOk').addEventListener('click', deleteEditorEntry);
 
     var form = h('form', { class: 'community-editor-form', id: 'communityEditorForm', novalidate: true }, [
       h('div', { class: 'community-row' }, [
@@ -579,7 +591,8 @@
         els.fieldNote
       ]),
       els.formError,
-      h('div', { class: 'community-actions' }, [els.saveBtn, els.cancelBtn])
+      h('div', { class: 'community-actions' }, [els.deleteBtn, els.saveBtn, els.cancelBtn]),
+      els.deleteConfirm
     ]);
     form.addEventListener('submit', submitEditor);
     return form;
@@ -828,6 +841,62 @@
     if (els.saveBtn) els.saveBtn.textContent = busy ? '保存中…' : '保存';
   }
 
+  function showDeleteConfirm(show) {
+    if (!els.deleteBtn || !els.deleteConfirm) return;
+    var editing = !!(state.editor && state.editor.mode === 'edit' && !state.editor.busy);
+    var on = !!show && editing;
+    els.deleteBtn.hidden = !editing || on;
+    els.saveBtn.hidden = on;
+    els.cancelBtn.hidden = on;
+    els.deleteConfirm.hidden = !on;
+    if (on) {
+      var cancel = els.deleteConfirm.querySelector('#communityDeleteCancel');
+      if (cancel) focusSafely(cancel);
+    } else if (show === false && editing && els.deleteBtn) {
+      focusSafely(els.deleteBtn);
+    }
+  }
+
+  function deleteEditorEntry() {
+    if (!state.editor || state.editor.busy || state.editor.mode !== 'edit' || state.isAdmin !== true) return;
+    var id = state.editor.id;
+    if (!id) return;
+    setFormError('');
+    setEditorBusy(true);
+    api(CHANGELOG_API + '/' + encodeURIComponent(id), {
+      method: 'DELETE', auth: true, timeout: REQUEST_TIMEOUT
+    }).then(function () {
+      var entries = [];
+      for (var i = 0; i < state.log.entries.length; i++) {
+        if (state.log.entries[i].id !== id) entries.push(state.log.entries[i]);
+      }
+      state.log = { status: 'ready', entries: entries };
+      renderChangelog();
+      if (els.deleteConfirm) els.deleteConfirm.hidden = true;
+      setEditorBusy(false);
+      closeEditor({ restoreFocus: false });
+      flashLogStatus('已删除');
+      window.setTimeout(function () {
+        if (!state.open || state.editorOpen) return;
+        var target = state.isAdmin === true && els.addBtn && !els.addBtn.hidden ? els.addBtn : (state.tab === 'log' ? els.tabLog : els.tabStats);
+        focusSafely(target);
+      }, 0);
+      loadChangelog();
+    }).catch(function (err) {
+      if (!state.editor || !state.editorOpen) return;
+      clearEditorTimer();
+      if (els.editorLayer) els.editorLayer.hidden = false;
+      setEditorBusy(false);
+      showDeleteConfirm(false);
+      setFormError(apiErrorMessage(err));
+      if (err && (err.status === 401 || err.status === 403)) {
+        state.isAdmin = false;
+        state.adminChecked = true;
+        renderChangelog();
+      }
+    });
+  }
+
   function openEditor(mode, entry, trigger) {
     if (!state.open || state.isAdmin !== true) return;
     if (!buildIfNeeded()) return;
@@ -845,6 +914,10 @@
     els.fieldNote.value = editing ? entry.note || '' : '';
     els.fieldUpdatedAt.value = editing && entry.updatedAt ? toLocalInputValue(new Date(entry.updatedAt)) : toLocalInputValue(new Date());
     setFormError('');
+    if (els.saveBtn) els.saveBtn.hidden = false;
+    if (els.cancelBtn) els.cancelBtn.hidden = false;
+    if (els.deleteConfirm) els.deleteConfirm.hidden = true;
+    if (els.deleteBtn) els.deleteBtn.hidden = !editing;
     setEditorBusy(false);
     setInert(els.panel, true);
     setInert(els.editorPanel, false);
@@ -948,11 +1021,11 @@
     var request;
     if (mode === 'edit') {
       request = api(CHANGELOG_API + '/' + encodeURIComponent(id), {
-        method: 'PATCH', timeout: REQUEST_TIMEOUT, body: payload
+        method: 'PATCH', auth: true, timeout: REQUEST_TIMEOUT, body: payload
       });
     } else {
       request = api(CHANGELOG_API, {
-        method: 'POST', timeout: REQUEST_TIMEOUT, body: payload
+        method: 'POST', auth: true, timeout: REQUEST_TIMEOUT, body: payload
       });
     }
     request.then(function (data) {
@@ -1209,7 +1282,7 @@
   /* ------------------------------------------------------------- public API */
 
   window.EchosCommunity = {
-    version: '1.0.0',
+    version: '1.1.1',
     open: function (tab) { open(tab); },
     close: function () { close(); },
     isOpen: function () { return state.open === true; },

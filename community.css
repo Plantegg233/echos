@@ -27,8 +27,8 @@ html.community-modal-open body { overflow: hidden; }
   background: var(--accent);
   transform-origin: left center;
   transform: scaleX(0);
-  -webkit-animation: communityHold 3s linear forwards;
-  animation: communityHold 3s linear forwards;
+  -webkit-animation: communityHold 2s linear forwards;
+  animation: communityHold 2s linear forwards;
 }
 @-webkit-keyframes communityHold { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes communityHold { from { transform: scaleX(0); } to { transform: scaleX(1); } }
@@ -683,6 +683,55 @@ html.community-modal-open body { overflow: hidden; }
 }
 .community-actions .pill-btn { min-width: 108px; justify-content: center; }
 .community-actions .pill-btn[disabled] { opacity: .55; cursor: default; transform: none; }
+/* Delete sits on its own side of the footer so it can't be hit by accident
+   while reaching for Save. Its inline confirmation replaces the save/cancel
+   row instead of stacking another dialog over the editor. */
+.community-actions .community-delete {
+  margin-right: auto;
+  min-width: 0;
+  padding-inline: 14px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
+}
+.community-actions .community-delete:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  transform: none;
+}
+.community-delete-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 2px;
+  padding: 11px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.community-delete-confirm[hidden] { display: none !important; }
+.community-delete-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+.community-delete-confirm .pill-btn {
+  min-width: 0;
+  padding-inline: 14px;
+}
+.community-delete-confirm .community-delete-ok {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+.community-delete-confirm .community-delete-ok:hover {
+  opacity: .88;
+  border-color: var(--accent);
+}
 
 /* ---------------------------------------------------- input/pointer helpers */
 
