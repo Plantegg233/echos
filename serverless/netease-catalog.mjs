@@ -20,10 +20,19 @@ export const DESCRIPTION_MAX_CHARS = 600;
 const API_BASE = 'https://music.163.com';
 const SEARCH_TTL_MS = 10 * 60 * 1000;
 const ALBUM_TTL_MS = 6 * 60 * 60 * 1000;
+const SONG_TAG_TTL_MS = 30 * 24 * 60 * 60 * 1000; // song genre tags change rarely
 const MAX_CACHE_ENTRIES = 300;
 const ATTEMPT_TIMEOUT_MS = 4000;
 const MAX_ATTEMPTS = 2;
 const RETRY_BACKOFF_MS = 200;
+/* Genre fallback: album.tags is empty on NetEase's public album API, so when an
+   album has no tags we collect the per-song 曲风 labels from the song "about"
+   block page. Bounded: at most 10 songs, 4 in flight, 6 tags, 5 s overall. */
+const SONG_TAG_MAX_TRACKS = 10;
+const SONG_TAG_CONCURRENCY = 4;
+const SONG_TAG_BUDGET_MS = 5000;
+const SONG_TAG_TIMEOUT_MS = 3000;
+const SONG_TAG_MAX = 6;
 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -93,6 +102,148 @@ function nowOf(options) {
   return Date.now();
 }
 
+/* --------------------------------------------------------------------------
+   Song genre (曲风) fallback
+   -------------------------------------------------------------------------- */
+
+/** Sample up to `maxTracks` song ids, round-robin across discs so multi-disc albums are covered. */
+function pickSongTagSample(tracks, maxTracks) {
+  const groups = new Map();
+  for (const track of Array.isArray(tracks) ? tracks : []) {
+    if (!track || !track.id) continue;
+    const disc = normalizeDisc(track.disc != null ? track.disc : 1);
+    if (!groups.has(disc)) groups.set(disc, []);
+    groups.get(disc).push(String(track.id));
+  }
+  const discKeys = [...groups.keys()].sort((a, b) => a - b);
+  const picked = [];
+  let round = 0;
+  while (picked.length < maxTracks) {
+    let added = false;
+    for (const disc of discKeys) {
+      const group = groups.get(disc);
+      if (round < group.length) {
+        picked.push(group[round]);
+        added = true;
+        if (picked.length >= maxTracks) break;
+      }
+    }
+    if (!added) break;
+    round += 1;
+  }
+  return picked;
+}
+
+/**
+ * Fetch one song's 曲风 labels (cached 30 days in the warm-instance cache).
+ * Successful results — including "no genre" — are cached; failures return []
+ * without caching so a later album read can retry.
+ */
+export async function fetchSongStyleTags(env, rawId, options = {}) {
+  const id = String(rawId == null ? '' : rawId).trim();
+  if (!/^\d{1,15}$/.test(id)) return [];
+  const now = nowOf(options);
+  const cacheKey = `songstyle|${id}`;
+  const hit = cacheGet(cacheKey, now);
+  if (hit) return hit;
+
+  let tags = [];
+  try {
+    const timeoutMs = Number(options.timeoutMs) > 0 ? Math.min(Number(options.timeoutMs), SONG_TAG_TIMEOUT_MS) : SONG_TAG_TIMEOUT_MS;
+    tags = await fetchCatalogJson(env, '/api/song/play/about/block/page', {
+      method: 'POST',
+      body: `songId=${encodeURIComponent(id)}`,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      parse: (json) => normalizeSongStyleTags(json),
+      fetchImpl: options.fetchImpl,
+      timeoutMs,
+      attempts: 1,
+    });
+    if (!Array.isArray(tags)) tags = [];
+  } catch (err) {
+    return [];
+  }
+  cacheSet(cacheKey, tags, SONG_TAG_TTL_MS, now);
+  return tags;
+}
+
+/**
+ * Collect unique song genre labels for an album's tracks.
+ * `fetchTags(songId, { timeoutMs })` resolves to a string[]. Bounded by
+ * maxTracks / concurrency / budgetMs / maxTags; individual failures are ignored.
+ */
+export async function collectSongStyleTags(tracks, fetchTags, options = {}) {
+  if (typeof fetchTags !== 'function') return [];
+  const maxTracks = clampInt(options.maxTracks, SONG_TAG_MAX_TRACKS, 1, 40);
+  const concurrency = clampInt(options.concurrency, SONG_TAG_CONCURRENCY, 1, 8);
+  const maxTags = clampInt(options.maxTags, SONG_TAG_MAX, 1, SONG_TAG_MAX);
+  const budgetMs = Number(options.budgetMs) > 0 ? Number(options.budgetMs) : SONG_TAG_BUDGET_MS;
+  const sample = pickSongTagSample(tracks, maxTracks);
+  if (!sample.length) return [];
+
+  const deadline = Date.now() + budgetMs;
+  const tags = [];
+  let next = 0;
+  let stopped = false;
+
+  async function worker() {
+    while (!stopped) {
+      const index = next;
+      next += 1;
+      if (index >= sample.length) return;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        stopped = true;
+        return;
+      }
+      let found = [];
+      try {
+        found = await fetchTags(sample[index], { timeoutMs: Math.min(SONG_TAG_TIMEOUT_MS, remaining) });
+      } catch (err) {
+        found = [];
+      }
+      if (stopped) return;
+      for (const raw of Array.isArray(found) ? found : []) {
+        const tag = cleanText(raw);
+        if (!tag || tags.includes(tag)) continue;
+        tags.push(tag);
+        if (tags.length >= maxTags) {
+          stopped = true;
+          return;
+        }
+      }
+    }
+  }
+
+  const workers = [];
+  for (let i = 0; i < Math.min(concurrency, sample.length); i++) workers.push(worker());
+  await Promise.all(workers);
+  return tags;
+}
+
+/** Fill `album.tags` from its songs' 曲风 labels when NetEase returned no album tags. */
+async function enrichAlbumGenreTags(env, album, options = {}) {
+  if (!album || !Array.isArray(album.tracks) || !album.tracks.length) return album;
+  if (Array.isArray(album.tags) && album.tags.length) return album;
+  const before = Array.isArray(album.tags) ? album.tags.length : 0;
+  const tags = await collectSongStyleTags(
+    album.tracks,
+    (songId, opts) => fetchSongStyleTags(env, songId, {
+      fetchImpl: options.fetchImpl,
+      now: options.now,
+      timeoutMs: opts && opts.timeoutMs,
+    }),
+    {
+      maxTracks: options.songTagMaxTracks,
+      concurrency: options.songTagConcurrency,
+      budgetMs: options.songTagBudgetMs,
+      maxTags: options.songTagMaxTags,
+    }
+  );
+  if (tags.length > before) album.tags = tags.slice(0, SONG_TAG_MAX);
+  return album;
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -110,7 +261,7 @@ function normalizeQuery(raw) {
 /* --------------------------------------------------------------------------
    Upstream fetch: global fetch + per-attempt timeout + one retry
    -------------------------------------------------------------------------- */
-async function fetchCatalogJson(env, pathname, { parse, fetchImpl, timeoutMs, attempts } = {}) {
+async function fetchCatalogJson(env, pathname, { parse, fetchImpl, timeoutMs, attempts, method = 'GET', body = null, headers = null } = {}) {
   const url = `${catalogBase(env)}${pathname}`;
   const doFetch = fetchImpl || globalThis.fetch;
   const timeout = Number(timeoutMs) > 0 ? Number(timeoutMs) : ATTEMPT_TIMEOUT_MS;
@@ -125,8 +276,9 @@ async function fetchCatalogJson(env, pathname, { parse, fetchImpl, timeoutMs, at
     let notFound = null;
     try {
       const res = await doFetch(url, {
-        method: 'GET',
-        headers: CATALOG_HEADERS,
+        method,
+        headers: { ...CATALOG_HEADERS, ...(headers || {}) },
+        ...(body == null ? {} : { body }),
         signal: controller.signal,
         redirect: 'follow',
       });
@@ -197,6 +349,42 @@ function toHttpsUrl(value) {
   if (s.startsWith('//')) s = `https:${s}`;
   else if (/^http:\/\//i.test(s)) s = `https://${s.slice(7)}`;
   return /^https:\/\/[^\s]+$/i.test(s) ? s : '';
+}
+
+/** NetEase `song.cd` is "1" / "2" (sometimes "01" or "1/2"); -> 1-based disc number, default 1. */
+export function normalizeDisc(value) {
+  let raw = '';
+  if (typeof value === 'number' && Number.isFinite(value)) raw = String(Math.trunc(value));
+  else if (typeof value === 'string') raw = value.trim();
+  if (!raw) return 1;
+  const first = raw.split('/')[0].trim();
+  const n = Number.parseInt(first, 10);
+  return Number.isFinite(n) && n > 0 ? Math.min(99, n) : 1;
+}
+
+/**
+ * Per-song 曲风 labels from POST /api/song/play/about/block/page.
+ * The songTag creative holds melody_style resources whose mainTitle.title is the
+ * NetEase genre label ("流行", "流行-华语流行", ...). Returns up to 6 unique labels.
+ */
+export function normalizeSongStyleTags(payload) {
+  const blocks = payload && payload.data && Array.isArray(payload.data.blocks) ? payload.data.blocks : [];
+  const tags = [];
+  for (const block of blocks) {
+    const creatives = block && Array.isArray(block.creatives) ? block.creatives : [];
+    for (const creative of creatives) {
+      if (!creative || creative.creativeType !== 'songTag') continue;
+      const resources = Array.isArray(creative.resources) ? creative.resources : [];
+      for (const resource of resources) {
+        if (!resource || resource.resourceType !== 'melody_style') continue;
+        const title = cleanText(resource.uiElement && resource.uiElement.mainTitle && resource.uiElement.mainTitle.title);
+        if (!title || tags.includes(title)) continue;
+        tags.push(title);
+        if (tags.length >= SONG_TAG_MAX) return tags;
+      }
+    }
+  }
+  return tags;
 }
 
 /** publishTime (ms epoch) -> China-local calendar date (UTC+8). */
@@ -331,10 +519,12 @@ export function normalizeAlbumDetail(payload, requestedId) {
     if (!song || typeof song !== 'object') return;
     const noRaw = Number(song.no);
     const no = Number.isFinite(noRaw) && noRaw > 0 ? Math.trunc(noRaw) : index + 1;
+    const disc = normalizeDisc(song.cd != null ? song.cd : song.disc);
     const durRaw = Number(song.dt ?? song.duration ?? 0);
     const durationMs = Number.isFinite(durRaw) && durRaw > 0 ? Math.trunc(durRaw) : 0;
     tracks.push({
       id: toId(song.id) || `${albumId}-t${index + 1}`,
+      disc,
       no,
       name: cleanText(song.name) || '未知曲目',
       artist: trackArtist(song, artist),
@@ -342,8 +532,15 @@ export function normalizeAlbumDetail(payload, requestedId) {
     });
   });
 
-  const ascending = tracks.every((t, i) => i === 0 || tracks[i - 1].no <= t.no);
-  const ordered = ascending ? tracks : tracks.map((t, i) => ({ t, i })).sort((a, b) => a.t.no - b.t.no || a.i - b.i).map((x) => x.t);
+  // Keep upstream order when already ascending by (disc, no); otherwise stable-sort by disc then no.
+  const ascending = tracks.every((t, i) => i === 0
+    || tracks[i - 1].disc < t.disc
+    || (tracks[i - 1].disc === t.disc && tracks[i - 1].no <= t.no));
+  const ordered = ascending
+    ? tracks
+    : tracks.map((t, i) => ({ t, i }))
+      .sort((a, b) => a.t.disc - b.t.disc || a.t.no - b.t.no || a.i - b.i)
+      .map((x) => x.t);
 
   const declared = Number(al.size);
   const trackCount = ordered.length || (Number.isFinite(declared) && declared > 0 ? Math.trunc(declared) : 0);
@@ -419,9 +616,15 @@ export async function getAlbum(env, rawId, options = {}) {
   if (!/^\d{1,15}$/.test(id)) throw new RecommendationStoreError('Album id must be a number.');
 
   const now = nowOf(options);
-  const cacheKey = `album|${id}`;
+  /* v2: tracks gained `disc` and album tags may be backfilled from song genres. */
+  const cacheKey = `album|v2|${id}`;
   const hit = cacheGet(cacheKey, now);
-  if (hit) return hit;
+  if (hit) {
+    const before = Array.isArray(hit.tags) ? hit.tags.length : 0;
+    await enrichAlbumGenreTags(env, hit, options);
+    if (Array.isArray(hit.tags) && hit.tags.length > before) cacheSet(cacheKey, hit, ALBUM_TTL_MS, now);
+    return hit;
+  }
 
   let album = null;
   try {
@@ -435,6 +638,7 @@ export async function getAlbum(env, rawId, options = {}) {
     if (err instanceof CatalogNotFoundError) return null;
     throw err;
   }
+  await enrichAlbumGenreTags(env, album, options);
   cacheSet(cacheKey, album, ALBUM_TTL_MS, now);
   return album;
 }

@@ -24,7 +24,7 @@
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   if (window.EchosSound) return;
 
-  var VERSION = '1.1.1';
+  var VERSION = '1.1.2';
   var settings = { volume: 0.62, hover: true };
 
   /* ---------- runtime state ---------- */

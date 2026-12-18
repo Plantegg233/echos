@@ -468,6 +468,231 @@ test('importShareCode: limit and empty payload guards', async () => {
   await assert.rejects(() => env3.libs.importShareCode(emptyCode), /没有可识别的专辑/);
 });
 
+test('sortCurated / activeAlbumOrder mirror the active library order; unloaded store is a no-op', () => {
+  const env = makeEnv();
+  const libs = env.libs;
+  // before any library op the store is not loaded: curated sorting is a safe pass-through
+  assert.strictEqual(libs.isStoreLoaded(), false);
+  assert.deepEqual(Array.from(libs.activeAlbumOrder()), []);
+  assert.deepEqual(libs.sortCurated(env.albums).map((a) => a.id), ['15196', '20001']);
+
+  libs.applyFilter(env.albums); // creates the default library from the core albums
+  assert.strictEqual(libs.isStoreLoaded(), true);
+
+  libs.createLibrary('顺序', { albumIds: ['20001', '15196'] });
+  assert.deepEqual(Array.from(libs.activeAlbumOrder()), ['20001', '15196']);
+  assert.deepEqual(libs.sortCurated(env.albums).map((a) => a.id), ['20001', '15196']);
+
+  // albums outside the active library keep their relative order after members
+  const other = { id: '99999', neteaseId: '99999', name: 'Other', artist: 'X', isSeed: false };
+  assert.deepEqual(libs.sortCurated(env.albums.concat([other])).map((a) => a.id), ['20001', '15196', '99999']);
+
+  libs.setActiveLibrary('lib_default');
+  assert.deepEqual(Array.from(libs.activeAlbumOrder()), ['15196', '20001']);
+  assert.deepEqual(libs.sortCurated(env.albums).map((a) => a.id), ['15196', '20001']);
+});
+
+/* --------------------------------------- libraries.js + core.js integration
+ *
+ * The second half loads the real libraries.js AND core.js into one vm context
+ * (core.js with a minimal DOM stub) so curated sorting and per-library ECH
+ * numbering are exercised through the real sortCatalog()/buildCatalog() path.
+ * The boot sequence mirrors app.js: loadStoredState -> loadLibraryData ->
+ * buildCatalog -> EchosLibraries.init({refresh}) -> buildCatalog.
+ */
+
+const CORE_FILE = path.join(__dirname, '..', 'core.js');
+const coreCode = fs.readFileSync(CORE_FILE, 'utf8');
+
+function rawSeed(id, name, artist, year) {
+  return { id: String(id), neteaseId: String(id), name, artist, releaseYear: year, tracks: [] };
+}
+
+function coreSeeds() {
+  return [
+    rawSeed('101', 'Alpha', 'Artist A', 1999),
+    rawSeed('102', 'Beta', 'Artist B', 2005),
+    rawSeed('103', 'Gamma', 'Artist C', 2001),
+  ];
+}
+
+function customState() {
+  return {
+    version: 2, sort: 'curated', layout: 'front', volume: 0.8, muted: false,
+    removedSeeds: [],
+    customAlbums: [{
+      id: 'ne555', neteaseId: '555', isSeed: false, catalog: 'ECH-010', addedAt: 1700000000000,
+      name: 'Delta', artist: 'Artist D', releaseYear: 2010, tracks: [],
+    }],
+  };
+}
+
+function makeCoreEnv(opts) {
+  opts = opts || {};
+  const storage = opts.storage || makeStorage();
+  if (opts.state) storage.setItem('echos.v2', JSON.stringify(opts.state));
+
+  const classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } };
+  const documentStub = {
+    documentElement: { dataset: {}, style: {}, classList },
+    head: { appendChild() {} },
+    body: null,
+    getElementById() { return null; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    createElement() { return { style: {}, dataset: {}, classList, addEventListener() {}, appendChild() {}, remove() {} }; },
+    addEventListener() {}, removeEventListener() {},
+  };
+  const sandbox = {
+    console,
+    setTimeout, clearTimeout, setInterval, clearInterval,
+    TextEncoder, TextDecoder, Blob, Response, CompressionStream, DecompressionStream,
+    atob, btoa,
+    localStorage: storage,
+    document: documentStub,
+    location: { protocol: 'file:', href: 'file:///echos/preview.html', search: '', hash: '', pathname: '/preview.html' },
+    navigator: { clipboard: { writeText() { return Promise.resolve(); } }, onLine: true, userAgent: 'node' },
+    matchMedia() { return { matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }; },
+    addEventListener() {}, removeEventListener() {},
+    requestAnimationFrame(fn) { return setTimeout(fn, 0); },
+    cancelAnimationFrame: clearTimeout,
+    ECHOS_SEED: { albums: (opts.seedAlbums || []).map((a) => Object.assign({}, a)) },
+    EchosPalette: null,
+    announce() {}, showToast() {},
+  };
+  sandbox.window = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(code, ctx, { filename: 'libraries.js' });
+  vm.runInContext(coreCode, ctx, { filename: 'core.js' });
+  const libs = sandbox.EchosLibraries;
+  const env = {
+    win: sandbox, ctx, libs, storage, document: documentStub,
+    async boot() {
+      sandbox.loadStoredState();
+      await sandbox.loadLibraryData();
+      sandbox.buildCatalog();
+      libs.init({ refresh() { sandbox.buildCatalog(); } });
+      sandbox.buildCatalog();
+      return env;
+    },
+    catalog() { return sandbox.Echos.catalog; },
+    order() { return Array.from(libs.activeAlbumOrder()); },
+    ids() { return Array.from(sandbox.Echos.catalog, (a) => a.id); },
+    codes() { return Array.from(sandbox.Echos.catalog, (a) => a.catalog); },
+    setSort(sort) { sandbox.Echos.state.sort = sort; sandbox.buildCatalog(); },
+  };
+  return env;
+}
+
+test('curated sort follows the library manager order; first boot keeps the built-in order', async () => {
+  const env = makeCoreEnv({ seedAlbums: coreSeeds(), state: customState() });
+  await env.boot();
+
+  // fresh default library captured the built-in order (not an empty library)
+  assert.deepStrictEqual(env.order(), ['101', '102', '103', 'ne555']);
+  assert.deepStrictEqual(env.ids(), ['101', '102', '103', 'ne555']);
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002', 'ECH-003', 'ECH-004']);
+
+  // a library whose managed order differs from every sort field -> curated follows it
+  env.libs.createLibrary('管理顺序', { albumIds: ['ne555', '103', '101', '102'] });
+  assert.deepStrictEqual(env.order(), ['ne555', '103', '101', '102']);
+  assert.deepStrictEqual(env.ids(), ['ne555', '103', '101', '102']);
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002', 'ECH-003', 'ECH-004']);
+
+  // switching back restores the default library's managed order
+  env.libs.setActiveLibrary('lib_default');
+  assert.deepStrictEqual(env.ids(), ['101', '102', '103', 'ne555']);
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002', 'ECH-003', 'ECH-004']);
+});
+
+test('reordering/adding/removing inside a library updates the numbered catalog codes', async () => {
+  const env = makeCoreEnv({ seedAlbums: coreSeeds(), state: customState() });
+  await env.boot();
+  const libB = env.libs.createLibrary('重排', { albumIds: ['101', '102', '103', 'ne555'] });
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002', 'ECH-003', 'ECH-004']);
+
+  // manager move: lib.albumIds is reordered, then notify -> host.refresh -> buildCatalog
+  const store = env.libs.__test.store();
+  const live = store.libraries.find((l) => l.id === libB.id);
+  const moved = live.albumIds.splice(3, 1)[0];
+  live.albumIds.splice(0, 0, moved);
+  env.libs.updateLibrary(libB.id, {});
+  assert.deepStrictEqual(env.ids(), ['ne555', '101', '102', '103']);
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002', 'ECH-003', 'ECH-004']);
+
+  // app.js add/remove flows: mutate, then refreshLibraryAfterChange() -> buildCatalog
+  env.libs.removeAlbumFromLibraries('102', [libB.id]);
+  env.win.buildCatalog();
+  assert.deepStrictEqual(env.ids(), ['ne555', '101', '103']);
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002', 'ECH-003']);
+  env.libs.addAlbumToLibraries('102', [libB.id]); // appended at the end
+  env.win.buildCatalog();
+  assert.deepStrictEqual(env.ids(), ['ne555', '101', '103', '102']);
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002', 'ECH-003', 'ECH-004']);
+});
+
+test('ECH numbers are library-scoped: the same album gets a different code per library', async () => {
+  const env = makeCoreEnv({ seedAlbums: coreSeeds(), state: customState() });
+  await env.boot();
+  const libB = env.libs.createLibrary('交换顺序', { albumIds: ['103', '101', '102'] });
+  assert.deepStrictEqual(env.ids(), ['103', '101', '102']);
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002', 'ECH-003']); // Gamma is ECH-001 here
+
+  env.libs.setActiveLibrary('lib_default');
+  assert.deepStrictEqual(env.ids(), ['101', '102', '103', 'ne555']);
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002', 'ECH-003', 'ECH-004']); // Gamma is ECH-003 here
+
+  // base records (and persisted custom codes that feed nextCatalogCode/share) stay untouched
+  const base = env.win.Echos.allAlbums();
+  assert.strictEqual(base.find((a) => a.id === '101').catalog, 'ECH-001');
+  assert.strictEqual(base.find((a) => a.id === '103').catalog, 'ECH-003');
+  assert.strictEqual(base.find((a) => a.id === 'ne555').catalog, 'ECH-010');
+  assert.strictEqual(env.win.nextCatalogCode(), 'ECH-011');
+
+  // switching back to the other library re-applies its own numbering
+  env.libs.setActiveLibrary(libB.id);
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002', 'ECH-003']);
+});
+
+test('curated filters to the active library; other sorts keep their ordering and renumber display order', async () => {
+  const env = makeCoreEnv({ seedAlbums: coreSeeds(), state: customState() });
+  await env.boot();
+  const libC = env.libs.createLibrary('精选', { albumIds: ['102', '101'] });
+  assert.deepStrictEqual(env.ids(), ['102', '101']);
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002']);
+
+  env.setSort('title'); // Alpha, Beta
+  assert.deepStrictEqual(env.ids(), ['101', '102']);
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002']);
+
+  env.setSort('year'); // Beta 2005, Alpha 1999
+  assert.deepStrictEqual(env.ids(), ['102', '101']);
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002']);
+
+  env.setSort('artist'); // Artist A, Artist B
+  assert.deepStrictEqual(env.ids(), ['101', '102']);
+
+  env.setSort('recent'); // seed addedAt 2 > 1
+  assert.deepStrictEqual(env.ids(), ['102', '101']);
+
+  env.setSort('curated'); // back to the managed order
+  assert.deepStrictEqual(env.ids(), ['102', '101']);
+  assert.strictEqual(env.libs.activeId(), libC.id);
+
+  // full library: numbers follow the display order of whichever sort is active
+  env.libs.createLibrary('全部', { albumIds: ['ne555', '103', '102', '101'] });
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002', 'ECH-003', 'ECH-004']);
+  env.setSort('year'); // Delta 2010, Beta 2005, Gamma 2001, Alpha 1999
+  assert.deepStrictEqual(env.ids(), ['ne555', '102', '103', '101']);
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002', 'ECH-003', 'ECH-004']);
+  env.setSort('title'); // Alpha, Beta, Delta, Gamma
+  assert.deepStrictEqual(env.ids(), ['101', '102', 'ne555', '103']);
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002', 'ECH-003', 'ECH-004']);
+  env.setSort('curated');
+  assert.deepStrictEqual(env.ids(), ['ne555', '103', '102', '101']);
+  assert.deepStrictEqual(env.codes(), ['ECH-001', 'ECH-002', 'ECH-003', 'ECH-004']);
+});
+
 /* --------------------------------------------------------------------- run */
 
 run();

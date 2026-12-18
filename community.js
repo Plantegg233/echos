@@ -1282,7 +1282,7 @@
   /* ------------------------------------------------------------- public API */
 
   window.EchosCommunity = {
-    version: '1.1.1',
+    version: '1.1.2',
     open: function (tab) { open(tab); },
     close: function () { close(); },
     isOpen: function () { return state.open === true; },

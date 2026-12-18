@@ -483,6 +483,55 @@
     return all.filter(function (a) { return a && set[String(a.id)]; });
   }
 
+  /* -------------------------------------------------------- curated ordering */
+
+  /* Whether the store has been read (or created) yet. The host's first
+     buildCatalog() runs before EchosLibraries.init(), so curated sorting must
+     not call ensureLoaded() there: a default library created from the empty
+     initial catalog would capture no albums. */
+  function isStoreLoaded() {
+    return loaded;
+  }
+
+  /* The active library's album order exactly as managed in the library panel. */
+  function activeAlbumOrder() {
+    if (!loaded) return [];
+    var lib = activeLibrary();
+    return lib ? lib.albumIds.slice() : [];
+  }
+
+  /* Curated sort: albums of the active library follow the order managed in the
+     library panel (lib.albumIds); anything else keeps its incoming relative
+     order after them. Matching uses the same canonical keys as membership so
+     seed, custom and imported albums line up with the ids stored in the
+     library (including removed seeds and 'ne'-prefixed NetEase ids). */
+  function sortCurated(list) {
+    var arr = Array.isArray(list) ? list.slice() : [];
+    if (!loaded) return arr;
+    var lib = activeLibrary();
+    if (!lib || !lib.albumIds.length) return arr;
+    var rank = Object.create(null);
+    lib.albumIds.forEach(function (key, i) { if (rank[key] == null) rank[key] = i; });
+    var rows = arr.map(function (album, index) {
+      var best = -1;
+      if (album) {
+        albumKeysFor(album).forEach(function (key) {
+          if (rank[key] != null && (best < 0 || rank[key] < best)) best = rank[key];
+        });
+      }
+      return { album: album, index: index, rank: best };
+    });
+    rows.sort(function (x, y) {
+      if (x.rank !== y.rank) {
+        if (x.rank < 0) return 1;
+        if (y.rank < 0) return -1;
+        return x.rank - y.rank;
+      }
+      return x.index - y.index;
+    });
+    return rows.map(function (row) { return row.album; });
+  }
+
   /* ----------------------------------------------------------------- mutators */
 
   function notify() {
@@ -2608,6 +2657,9 @@
     init: init,
     refresh: refresh,
     applyFilter: applyFilter,
+    isStoreLoaded: isStoreLoaded,
+    activeAlbumOrder: activeAlbumOrder,
+    sortCurated: sortCurated,
 
     isInLibrary: isInLibrary,
     isInAnyLibrary: isInAnyLibrary,

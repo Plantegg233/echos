@@ -188,6 +188,7 @@
   var linerLastFocus = null;
   var linerTimer = 0;
   var linerAlbum = null;
+  var linerFactsObserver = null;
 
   /* Keep one veil layer in the overlay, right above the backdrop and below the
      panel.  The backdrop's blur stays at full strength while the veil fades,
@@ -238,6 +239,14 @@
     window.addEventListener('echos:recommendations', function () {
       if (linerOpen && linerAlbum && linerLayer) fillLinerRecs(linerAlbum);
     });
+    /* the fallback facts grid can change width when the liner panel resizes
+       (viewport, open/close); re-fit the merged filler cell when it does */
+    var factsEl = byId('linerFacts');
+    if (factsEl && !factsEl.dataset.fillObserved && typeof window.ResizeObserver === 'function') {
+      factsEl.dataset.fillObserved = '1';
+      linerFactsObserver = new window.ResizeObserver(function () { syncLinerFactsFill(); });
+      linerFactsObserver.observe(factsEl);
+    }
   }
 
   function setLinerCover(album, initial) {
@@ -378,6 +387,52 @@
     }
   }
 
+  /* ---- fallback facts table: merged, diagonally hatched leftover cell --------
+     .liner-facts is a CSS grid of auto-fit columns at least 96px wide.  When
+     the fact count does not fill the last row, a single filler cell spans the
+     leftover columns so the panel itself shows through (with fine diagonal
+     lines) instead of a large block of the old line-colour background.
+     The column count mirrors `repeat(auto-fit, minmax(96px, 1fr))`, gap 0. */
+  var LINER_FACT_MIN = 96;
+
+  function syncLinerFactsFill() {
+    var factsEl = byId('linerFacts');
+    if (!factsEl) return;
+    var fill = factsEl.querySelector('.liner-fact-fill');
+    if (!fill) return;
+    var count = Number(factsEl.dataset.factCount) || 0;
+    var width = factsEl.clientWidth || 0;
+    if (!count || !width) return;
+    /* auto-fit collapses columns when there are fewer facts than columns, so
+       the effective column count is capped by the fact count */
+    var auto = Math.max(1, Math.floor(width / LINER_FACT_MIN));
+    var cols = Math.max(1, Math.min(auto, count));
+    var rest = count % cols;
+    var span = rest ? cols - rest : 0;
+    if (span) {
+      fill.hidden = false;
+      fill.style.gridColumn = 'span ' + span;
+    } else {
+      fill.hidden = true;
+      fill.style.gridColumn = '';
+    }
+  }
+
+  /* ---- track list helpers: multi-disc grouping ------------------------------- */
+  function linerTrackDisc(t) {
+    var d = Number(t && t.disc);
+    return Number.isFinite(d) && d > 0 ? Math.floor(d) : 1;
+  }
+  function linerTrackNo(t, fallback) {
+    var n = Number(t && t.no);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+  }
+  function linerTrackHtml(t, no) {
+    var name = (t && t.name) || 'Untitled';
+    var dur = fmt(t && t.durationMs, '—');
+    return '<li class="liner-track"><span class="liner-track-no">' + String(no).padStart(2, '0') + '</span><span class="liner-track-name">' + escHtml(name) + '</span><span class="liner-track-dur">' + escHtml(dur) + '</span></li>';
+  }
+
   function fillLiner(album) {
     var title = album.name || 'Untitled';
     var initial = initialOf(title);
@@ -438,9 +493,11 @@
         ];
         if (style) facts.push(['Style', style]);
         if (album.company) facts.push(['Label', album.company]);
+        factsEl.dataset.factCount = String(facts.length);
         factsEl.innerHTML = facts.map(function (f) {
           return '<div class="liner-fact"><dt>' + escHtml(f[0]) + '</dt><dd>' + escHtml(f[1]) + '</dd></div>';
-        }).join('');
+        }).join('') + '<div class="liner-fact-fill" aria-hidden="true" hidden></div>';
+        syncLinerFactsFill();
       }
     }
 
@@ -448,15 +505,38 @@
     var list = byId('linerTracks');
     if (tracks.length) {
       if (list) {
-        list.innerHTML = tracks.map(function (t, i) {
-          var name = (t && t.name) || 'Untitled';
-          var dur = fmt(t && t.durationMs, '—');
-          return '<li class="liner-track"><span class="liner-track-no">' + String(i + 1).padStart(2, '0') + '</span><span class="liner-track-name">' + escHtml(name) + '</span><span class="liner-track-dur">' + escHtml(dur) + '</span></li>';
-        }).join('');
+        /* group by disc (ascending), keeping each disc's track order.  A
+           single-disc album — or old data without `disc` — stays the flat
+           two-column list it always was. */
+        var groups = [];
+        var byDisc = {};
+        tracks.forEach(function (t) {
+          var disc = linerTrackDisc(t);
+          if (!byDisc[disc]) { byDisc[disc] = []; groups.push(disc); }
+          byDisc[disc].push(t);
+        });
+        groups.sort(function (a, b) { return a - b; });
+        if (groups.length > 1) {
+          list.classList.add('is-multi');
+          list.innerHTML = groups.map(function (disc) {
+            var inner = byDisc[disc].map(function (t, i) {
+              return linerTrackHtml(t, linerTrackNo(t, i + 1));
+            }).join('');
+            return '<li class="liner-disc-group"><p class="liner-disc-title">Disc ' + escHtml(disc) + '</p><ol class="liner-disc-tracks">' + inner + '</ol></li>';
+          }).join('');
+        } else {
+          list.classList.remove('is-multi');
+          list.innerHTML = byDisc[groups[0]].map(function (t, i) {
+            return linerTrackHtml(t, linerTrackNo(t, i + 1));
+          }).join('');
+        }
       }
       if (tracksWrap) tracksWrap.hidden = false;
     } else {
-      if (list) list.innerHTML = '';
+      if (list) {
+        list.innerHTML = '';
+        list.classList.remove('is-multi');
+      }
       if (tracksWrap) tracksWrap.hidden = true;
     }
 
@@ -482,6 +562,7 @@
     linerLayer.hidden = false;
     linerLayer.inert = false;
     linerLayer.setAttribute('aria-hidden', 'false');
+    syncLinerFactsFill();
     void linerLayer.offsetWidth;
     linerLayer.classList.add('is-open');
     linerOpen = true;

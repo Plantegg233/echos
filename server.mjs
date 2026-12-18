@@ -43,6 +43,11 @@ import {
   recordCommunityEvent,
   updateChangelogEntry,
 } from './serverless/community.mjs';
+import {
+  collectSongStyleTags,
+  normalizeDisc,
+  normalizeSongStyleTags,
+} from './serverless/netease-catalog.mjs';
 
 // ---------------------------------------------------------------------------
 // Environment: this machine exports dead proxy vars (127.0.0.1:11888) and
@@ -73,6 +78,14 @@ const SEARCH_TTL_MS = 12 * 60 * 60 * 1000; // 12h
 const ALBUM_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30d
 const COVER_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30d
 const SONGURL_TTL_MS = 5 * 60 * 1000; // 5m
+const SONG_TAG_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30d — per-song 曲风 labels
+/* Genre fallback is best-effort and bounded (mirrors serverless/netease-catalog.mjs):
+   at most 10 songs sampled across discs, 4 in flight, 6 tags, 5 s overall. */
+const SONG_TAG_MAX_TRACKS = 10;
+const SONG_TAG_CONCURRENCY = 4;
+const SONG_TAG_BUDGET_MS = 5000;
+const SONG_TAG_TIMEOUT_MS = 3000;
+const SONG_TAG_MAX = 6;
 // Resolved third-party audio URLs carry a timestamp and expire after a short while,
 // so they are kept fresh for only a few minutes and re-resolved on demand.
 const AUDIOURL_TTL_MS = 6 * 60 * 1000; // 6m
@@ -83,7 +96,7 @@ const SEARCH_DEFAULT_LIMIT = 12;
 const DESCRIPTION_MAX_CHARS = 600;
 // Bump whenever normalized payloads change shape or value semantics: it is part of
 // the search/album cache keys so older on-disk entries are simply ignored.
-const NORMALIZATION_VERSION = 3;
+const NORMALIZATION_VERSION = 4;
 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -547,6 +560,7 @@ const searchCache = new JsonCache('search', SEARCH_TTL_MS, 100);
 const albumCache = new JsonCache('album', ALBUM_TTL_MS, 400);
 const songUrlCache = new JsonCache('songurl', SONGURL_TTL_MS, 100);
 const audioUrlCache = new JsonCache('audiourl', AUDIOURL_TTL_MS, 400);
+const songTagCache = new JsonCache('songtag', SONG_TAG_TTL_MS, 800);
 const coverCache = new CoverCache();
 
 const inflight = new Map();
@@ -757,10 +771,13 @@ function normalizeAlbumDetail(payload, requestedId) {
     if (!song || typeof song !== 'object') return;
     const noRaw = Number(song.no);
     const no = Number.isFinite(noRaw) && noRaw > 0 ? Math.trunc(noRaw) : index + 1;
+    // NetEase returns the disc (CD) number as `cd: "1" | "2"`; fall back to 1 when absent.
+    const disc = normalizeDisc(song.cd != null ? song.cd : song.disc);
     const durRaw = Number(song.dt ?? song.duration ?? 0);
     const durationMs = Number.isFinite(durRaw) && durRaw > 0 ? Math.trunc(durRaw) : 0;
     tracks.push({
       id: toId(song.id) || `${albumId}-t${index + 1}`,
+      disc,
       no,
       name: cleanText(song.name) || '未知曲目',
       artist: trackArtist(song, artist),
@@ -768,9 +785,15 @@ function normalizeAlbumDetail(payload, requestedId) {
     });
   });
 
-  // Keep upstream order when `no` is already ascending; otherwise stable-sort by track number.
-  const ascending = tracks.every((t, i) => i === 0 || tracks[i - 1].no <= t.no);
-  const ordered = ascending ? tracks : tracks.map((t, i) => ({ t, i })).sort((a, b) => a.t.no - b.t.no || a.i - b.i).map((x) => x.t);
+  // Keep upstream order when already ascending by (disc, no); otherwise stable-sort by disc then track number.
+  const ascending = tracks.every((t, i) => i === 0
+    || tracks[i - 1].disc < t.disc
+    || (tracks[i - 1].disc === t.disc && tracks[i - 1].no <= t.no));
+  const ordered = ascending
+    ? tracks
+    : tracks.map((t, i) => ({ t, i }))
+      .sort((a, b) => a.t.disc - b.t.disc || a.t.no - b.t.no || a.i - b.i)
+      .map((x) => x.t);
 
   const declared = Number(al.size);
   const trackCount = ordered.length || (Number.isFinite(declared) && declared > 0 ? Math.trunc(declared) : 0);
@@ -795,6 +818,68 @@ function normalizeAlbumDetail(payload, requestedId) {
     source: 'netease',
     fetchedAt: new Date().toISOString(),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Song genre (曲风) fallback: album.tags is empty on NetEase's public album API.
+// The per-song "about" block page carries a songTag creative whose melody_style
+// resources are the 曲风 labels (e.g. "流行-华语流行"). Used only to backfill an
+// otherwise-empty album.tags; bounded and best-effort (never fails an album).
+// ---------------------------------------------------------------------------
+const SONG_TAG_BLOCK_PATH = '/api/song/play/about/block/page';
+
+/**
+ * Fetch one song's genre labels. Successful results (including "no genre") are cached for
+ * SONG_TAG_TTL_MS; failures return [] without caching so a later album read can retry.
+ * Deliberately bypasses scheduleApi: the 1.5 s upstream gap would make a 10-song sample
+ * take 15 s; this is a bounded side request, 1 attempt, small body.
+ */
+async function fetchSongTagTitles(songId, { timeoutMs = SONG_TAG_TIMEOUT_MS } = {}) {
+  const id = String(songId == null ? '' : songId).trim();
+  if (!/^\d{1,15}$/.test(id)) return [];
+  const cacheKey = `v1\u0000${id}`;
+  const cached = await songTagCache.get(cacheKey);
+  if (cached && cached.fresh) return Array.isArray(cached.data) ? cached.data : [];
+
+  let tags;
+  try {
+    const res = await rawRequest(`${NETEASE_API_BASE}${SONG_TAG_BLOCK_PATH}`, {
+      method: 'POST',
+      body: `songId=${encodeURIComponent(id)}`,
+      headers: { ...API_HEADERS, 'Content-Type': 'application/x-www-form-urlencoded' },
+      timeoutMs: Math.max(800, Math.min(SONG_TAG_TIMEOUT_MS, Number(timeoutMs) || SONG_TAG_TIMEOUT_MS)),
+      maxBytes: 2 * 1024 * 1024,
+      allowHttp: true,
+    });
+    if (res.status !== 200) return [];
+    const text = res.body.toString('utf8').trim();
+    if (!text) return [];
+    const json = JSON.parse(text);
+    if (!json || Number(json.code) !== 200) return [];
+    tags = normalizeSongStyleTags(json);
+  } catch (err) {
+    log(`song tag fetch failed for ${id}: ${err && err.message ? err.message : err}`);
+    return [];
+  }
+  try {
+    await songTagCache.put(cacheKey, tags);
+  } catch (err) {
+    log(`song tag cache write failed [${id}]: ${err.message}`);
+  }
+  return tags;
+}
+
+async function enrichAlbumGenreTags(album) {
+  if (!album || !Array.isArray(album.tracks) || !album.tracks.length) return album;
+  if (Array.isArray(album.tags) && album.tags.length) return album;
+  const tags = await collectSongStyleTags(album.tracks, (songId, opts) => fetchSongTagTitles(songId, opts), {
+    maxTracks: SONG_TAG_MAX_TRACKS,
+    concurrency: SONG_TAG_CONCURRENCY,
+    budgetMs: SONG_TAG_BUDGET_MS,
+    maxTags: SONG_TAG_MAX,
+  });
+  if (tags.length) album.tags = tags.slice(0, SONG_TAG_MAX);
+  return album;
 }
 
 // ---------------------------------------------------------------------------
@@ -907,12 +992,26 @@ async function handleAlbum(req, res, albumIdRaw) {
     return sendJson(req, res, 400, { error: 'invalid_request', message: 'Album id must be a number.' });
   }
   try {
-    const result = await cacheThrough(albumCache, `v${NORMALIZATION_VERSION}\u0000${albumId}`, () =>
+    const cacheKey = `v${NORMALIZATION_VERSION}\u0000${albumId}`;
+    const result = await cacheThrough(albumCache, cacheKey, () =>
       fetchNeteaseJson(`/api/v1/album/${albumId}`, {
         what: `album ${albumId}`,
         parse: (json) => normalizeAlbumDetail(json, albumId),
       })
     );
+    // Album API never returns tags; backfill 曲风 from songs when tags are empty.
+    // Runs outside the album fetch so a tag outage never fails or poisons the album cache:
+    // tagless albums re-check on later hits, and successful per-song results are cached 30d.
+    const hadTags = Array.isArray(result.data.tags) && result.data.tags.length > 0;
+    await enrichAlbumGenreTags(result.data);
+    if (!hadTags && Array.isArray(result.data.tags) && result.data.tags.length) {
+      try {
+        const entry = await albumCache.put(cacheKey, result.data);
+        if (entry && typeof entry.savedAt === 'number') result.savedAt = entry.savedAt;
+      } catch (err) {
+        log(`album tag re-cache failed [${albumId}]: ${err.message}`);
+      }
+    }
     sendJson(req, res, 200, { source: 'netease', album: result.data }, cacheHeaders(result));
   } catch (err) {
     if (err instanceof NotFoundError) {
@@ -2299,7 +2398,7 @@ async function handleRequest(req, res) {
 
 async function main() {
   REAL_ROOT = await fsp.realpath(ROOT).catch(() => ROOT);
-  for (const dir of ['search', 'album', 'cover', 'songurl']) {
+  for (const dir of ['search', 'album', 'cover', 'songurl', 'songtag']) {
     await fsp.mkdir(path.join(CACHE_ROOT, dir), { recursive: true }).catch(() => {});
   }
 

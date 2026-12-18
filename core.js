@@ -356,14 +356,17 @@
     const rawTracks = Array.isArray(raw.tracks) ? raw.tracks : [];
     const tracks = rawTracks.map(function (t, i) {
       t = t || {};
+      const discRaw = t.disc != null ? t.disc : t.cd;
+      const disc = Math.max(1, parseInt(String(discRaw != null && String(discRaw).trim() !== '' ? discRaw : '1').split('/')[0], 10) || 1);
       return {
         id: String(t.id != null ? t.id : (t.songId != null ? t.songId : '')),
+        disc: disc,
         no: Number(t.no != null ? t.no : i + 1) || i + 1,
         name: String(t.name || t.title || 'Untitled track'),
         artist: String(t.artist || artist),
         durationMs: Math.max(0, Number(t.durationMs != null ? t.durationMs : (t.duration != null ? t.duration : 0)) || 0)
       };
-    }).sort(function (a, b) { return a.no - b.no; });
+    }).sort(function (a, b) { return (a.disc - b.disc) || (a.no - b.no); });
     const addedAt = Number(meta.addedAt != null ? meta.addedAt : raw.addedAt);
     return {
       id: id,
@@ -463,7 +466,7 @@
   }
 
   function sortCatalog(list) {
-    const arr = list.slice();
+    let arr = list.slice();
     switch (state.sort) {
       case 'recent':
         arr.sort(function (a, b) { return (b.addedAt - a.addedAt) || collator.compare(a.name, b.name); });
@@ -479,13 +482,23 @@
           return collator.compare(a.artist, b.artist) || ((b.releaseYear || 0) - (a.releaseYear || 0)) || collator.compare(a.name, b.name);
         });
         break;
-      default:
+      default: {
+        /* Curated = the active library's managed order (lib.albumIds). Before
+           the libraries store exists (fresh boot, before applyFilter() creates
+           the default library) fall back to the seed/custom order. */
+        const libs = window.EchosLibraries;
+        if (libs && typeof libs.sortCurated === 'function'
+          && (typeof libs.isStoreLoaded !== 'function' || libs.isStoreLoaded())) {
+          arr = libs.sortCurated(arr);
+          break;
+        }
         arr.sort(function (a, b) {
           if (a.isSeed && b.isSeed) return a.seedIndex - b.seedIndex;
           if (a.isSeed) return -1;
           if (b.isSeed) return 1;
           return a.addedAt - b.addedAt;
         });
+      }
     }
     return arr;
   }
@@ -494,7 +507,16 @@
     const active = seedAlbums.filter(function (s) { return !removedSeeds.has(s.id); });
     allCatalog = sortCatalog(active.concat(customAlbums));
     const libs = window.EchosLibraries;
-    catalog = (libs && typeof libs.applyFilter === 'function') ? libs.applyFilter(allCatalog) : allCatalog.slice();
+    const visible = (libs && typeof libs.applyFilter === 'function') ? libs.applyFilter(allCatalog) : allCatalog.slice();
+    /* Catalog numbers are scoped to the active library: ECH-001… follow the
+       library's current display order (curated = managed order, or the active
+       sort mode). Shallow copies keep the base records — and the persisted
+       custom codes used by nextCatalogCode()/share — untouched, so the same
+       album can carry a different number in each library. */
+    catalog = visible.map(function (a, i) {
+      if (!a) return a;
+      return Object.assign({}, a, { catalog: 'ECH-' + pad3(i + 1) });
+    });
   }
 
   function allAlbums() { return allCatalog; }
@@ -1637,7 +1659,7 @@
   /* expose the shared surface (app.js is loaded in the same global scope and
      simply references these identifiers; window.Echos is a small debug hook) */
   window.Echos = {
-    version: '1.1.1',
+    version: '1.1.2',
     keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
     get networkMode() { return NET.mode; },
     resolveNetworkMode: resolveNetworkMode,

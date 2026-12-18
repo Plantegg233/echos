@@ -159,7 +159,7 @@ Response (`{source, album}`); sample values from album `21286`:
     "company": "",
     "description": "…plain text, HTML stripped, entities decoded, whitespace collapsed, ≤600 chars (ellipsis when cut)…",
     "tracks": [
-      { "id": "209228", "no": 1, "name": "旅行的意义", "artist": "陈绮贞", "durationMs": 257973 }
+      { "id": "209228", "disc": 1, "no": 1, "name": "旅行的意义", "artist": "陈绮贞", "durationMs": 257973 }
     ],
     "source": "netease",
     "fetchedAt": "2026-12-15T17:59:22.032Z"
@@ -167,7 +167,9 @@ Response (`{source, album}`); sample values from album `21286`:
 }
 ```
 
-`AlbumDetail`: same fields as `AlbumSummary` plus `description` (string, possibly `""`, max 600 chars), `tracks` and `fetchedAt` (ISO timestamp of normalization). Each track: `{id: string, no: number (1-based), name: string, artist: string ("A / B" for multiple), durationMs: number}`. Tracks keep upstream order when already ascending by `no`, otherwise they are stable-sorted by `no`. `trackCount` is the number of tracks returned when available, else the upstream `size`.
+`AlbumDetail`: same fields as `AlbumSummary` plus `description` (string, possibly `""`, max 600 chars), `tracks` and `fetchedAt` (ISO timestamp of normalization). Each track: `{id: string, disc: number (1-based), no: number (1-based), name: string, artist: string ("A / B" for multiple), durationMs: number}`. `disc` comes from NetEase's per-song `cd` field (`"1"`, `"2"`, `"01"`, `"1/2"`), defaulting to `1`. Tracks keep upstream order when already ascending by `(disc, no)`, otherwise they are stable-sorted by `disc` then `no`. `trackCount` is the number of tracks returned when available, else the upstream `size`.
+
+**Genre tags fallback (v1.1.2):** NetEase's public album API returns an empty `tags` array for most albums. When an album has no tags, the server samples up to 10 songs (round-robin across discs), fetches `POST https://music.163.com/api/song/play/about/block/page` (`songId=<id>`) and reads the `songTag` creative's `melody_style` resources (`uiElement.mainTitle.title`, e.g. `"流行-华语流行"`), collecting up to 6 unique labels into `album.tags`. Bounded and best-effort: 4 concurrent requests, 3 s per song, 5 s overall budget; failures never fail the album and are retried on a later read. Per-song results are cached 30 days (`cache/songtag`). The album cache key was bumped (`NORMALIZATION_VERSION = 4`) so old disc-less/tag-less entries are ignored.
 
 Pre-2001 albums work: `publishTime` is **milliseconds** and is always interpreted as ms (seconds only tolerated below 1e11), then converted to UTC+8 before formatting. Example: `29748` 浮躁 → `1996-06-03`. A regression test for this is included in the probe (`--deep`).
 

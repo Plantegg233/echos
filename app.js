@@ -403,7 +403,7 @@
           '<span class="case-fallback">' + esc(letterOf(album.name)) + '</span>' +
           (cover ? '<img class="cover-img" src="' + esc(cover) + '" alt="" draggable="false"' + loading + ' onerror="this.closest(\'.lf-front\').classList.add(\'img-broken\')">' : '') +
         '</div>' +
-        '<div class="lid-face lf-back"></div>' +
+        '<div class="lid-face lf-back">' + bookletMarkup(album, { lazy: !!opts.lazy }) + '</div>' +
         '<div class="lid-face lf-left"></div><div class="lid-face lf-right"></div>' +
         '<div class="lid-face lf-top"></div><div class="lid-face lf-bottom"></div>' +
       '</div>' +
@@ -425,6 +425,7 @@
   function rebuildShelf(entrance) {
     shelfEntranceToken++;
     cancelShelfAnimations();
+    cancelShelfSettle();
     dom.hoverCard.classList.remove('is-visible');
     dom.hoverCard.setAttribute('aria-hidden', 'true');
     activeSlot = null; hoveredId = null;
@@ -694,11 +695,18 @@
       rec.el.style.setProperty('--base-rz', s.rz + 'deg');
       rec.el.style.setProperty('--base-ry', s.ry + 'deg');
       rec.el.style.setProperty('--base-rx', s.rx + 'deg');
-      /* the slot's jewel case is the 340×300 inspect model, scaled to the slot;
-         hover/pressed lift is defined in model px so the lift stays ~46/18 CSS px */
+      /* the slot's jewel case is the 340×300 inspect model, scaled to the slot.
+         --slot-lift / --slot-lift-press are world px inside the shelf lens:
+         .slot-stage scales x/y only (scale() = scale3d(s, s, 1)), so the
+         child .inspect-case translateZ is not multiplied by --slot-scale.
+         Centre lift is kept modest; it falls off toward the row ends so the
+         hovered case barely moves and raised neighbours never collide. */
+      const edge = Math.abs(slotEdgeU(s, i, n, m));
+      const liftCss = 28 * (1 - 0.6 * edge);
+      const pressCss = 14 * (1 - 0.6 * edge);
       rec.el.style.setProperty('--slot-scale', (s.cw / 340).toFixed(5));
-      rec.el.style.setProperty('--slot-lift', (46 * 340 / s.cw).toFixed(1) + 'px');
-      rec.el.style.setProperty('--slot-lift-press', (18 * 340 / s.cw).toFixed(1) + 'px');
+      rec.el.style.setProperty('--slot-lift', liftCss.toFixed(1) + 'px');
+      rec.el.style.setProperty('--slot-lift-press', pressCss.toFixed(1) + 'px');
       rec.el.style.zIndex = String(s.z || '');
       s.el = rec.el;
     });
@@ -1050,15 +1058,21 @@
     return 'none';
   }
 
-  function computeSlotTransform(rec, i, n) {
+  /* Edge weight of a slot: 1 at the centre of the row / ring, 0 at the ends.
+     Hover lift and the pointer lens fall off toward the edges so a wide spread
+     never pulls the outer cases into each other. */
+  function slotEdgeU(s, i, n, m) {
+    if (m.layout === 'ring') return clamp((s.x - m.cx) / Math.max(1, m.vw * 0.3), -1, 1);
+    return n > 1 ? (i - (n - 1) / 2) / ((n - 1) / 2) : 0;
+  }
+
+  function slotTransformPose(rec, i, n) {
     const m = shelfMetrics;
     const s = m && m.slots[i];
-    if (!s) return 'none';
+    if (!s) return null;
     const layout = m.layout;
     const base = { x: s.x, y: s.y };
-    const u = layout === 'ring'
-      ? clamp((s.x - m.cx) / Math.max(1, m.vw * 0.3), -1, 1)
-      : (n > 1 ? (i - (n - 1) / 2) / ((n - 1) / 2) : 0);
+    const u = slotEdgeU(s, i, n, m);
     let hoverIdx = -1;
     if (hoveredId) hoverIdx = shelfSlots.findIndex((x) => x.id === hoveredId);
     const dxp = pointer.x - base.x;
@@ -1077,7 +1091,9 @@
     if (pointer.active) {
       ry += clamp(dxp / Math.max(120, sizeW * 2.4), -1, 1) * (layout === 'ring' ? 4 : 7) * local;
       rx += -clamp(dyp / Math.max(100, sizeH * 2.4), -1, 1) * (layout === 'ring' ? 4 : 6) * local;
-      dz += local * (layout === 'ring' ? 14 : 10);
+      /* the lens also falls off toward the row ends: a full-strength z push on
+         outer cases is what made neighbours overlap at the edges */
+      dz += local * (layout === 'ring' ? 7 : 5) * (1 - 0.6 * Math.abs(u));
       dy += -local * 3;
     }
     if (hoverIdx !== -1 && hoverIdx !== i) {
@@ -1087,18 +1103,95 @@
       dx += Math.sign(d) * spreadPx * spread;
       ry += Math.sign(d) * (layout === 'ring' ? 1.3 : 2.2) * spread;
     }
+    return { x: dx, y: dy, z: dz, ry: ry, rx: rx };
+  }
+
+  function formatSlotPose(p) {
+    if (!p) return 'none';
     /* one shared lens lives on .shelf (2100px @ 50% 46%), exactly like the
        inspect layer — no per-slot perspective anymore */
-    return 'translate3d(' + dx.toFixed(2) + 'px, ' + dy.toFixed(2) + 'px, ' + dz.toFixed(2) + 'px) rotateY(' + ry.toFixed(2) + 'deg) rotateX(' + rx.toFixed(2) + 'deg)';
+    return 'translate3d(' + p.x.toFixed(2) + 'px, ' + p.y.toFixed(2) + 'px, ' + p.z.toFixed(2) + 'px) rotateY(' + p.ry.toFixed(2) + 'deg) rotateX(' + p.rx.toFixed(2) + 'deg)';
+  }
+
+  function parseSlotPose(str) {
+    const m = /translate3d\(([-\d.]+)px,\s*([-\d.]+)px,\s*([-\d.]+)px\)\s*rotateY\(([-\d.]+)deg\)\s*rotateX\(([-\d.]+)deg\)/.exec(String(str || ''));
+    if (!m) return { x: 0, y: 0, z: 0, ry: 0, rx: 0 };
+    return { x: +m[1], y: +m[2], z: +m[3], ry: +m[4], rx: +m[5] };
+  }
+
+  function computeSlotTransform(rec, i, n) {
+    return formatSlotPose(slotTransformPose(rec, i, n));
   }
 
   /* true while a fly clone has taken over from a slot / the inspect rig, so the
      live slots keep the exact pose the clone starts from / lands on */
   let shelfFlightActive = false;
 
+  /* After a case lands back in the rack the pointer may have moved while the
+     return flight was in the air. Ease every slot from its landing pose to the
+     pose the current pointer asks for instead of snapping on the next tick. */
+  const SHELF_SETTLE_MS = 600;
+  let shelfSettle = null;
+
+  function cancelShelfSettle() {
+    if (!shelfSettle) return;
+    window.cancelAnimationFrame(shelfSettle.raf);
+    shelfSettle = null;
+  }
+
+  function startShelfSettle() {
+    cancelShelfSettle();
+    if (reduceMotion.matches || !entranceDone || scene !== 'shelf') return;
+    if (!shelfSlots.length || shelfFlightActive) return;
+    if (dom.shelf.classList.contains('is-shelving') || dom.shelf.classList.contains('is-layout-animating')) return;
+    if (parallaxRaf) { window.cancelAnimationFrame(parallaxRaf); parallaxRaf = 0; }
+    pointer.nx = pointer.tx;
+    pointer.ny = pointer.ty;
+    const from = shelfSlots.map((rec) => parseSlotPose(rec.el.style.transform));
+    const state = { start: performance.now(), from: from, raf: 0 };
+    shelfSettle = state;
+    const step = (now) => {
+      state.raf = 0;
+      if (shelfSettle !== state) return;
+      if (reduceMotion.matches || !entranceDone || scene !== 'shelf' || shelfFlightActive || !shelfSlots.length ||
+          dom.shelf.classList.contains('is-shelving') || dom.shelf.classList.contains('is-layout-animating') ||
+          shelfSlots.length !== from.length) {
+        shelfSettle = null;
+        return;
+      }
+      pointer.nx = pointer.tx;
+      pointer.ny = pointer.ty;
+      const t = clamp((now - state.start) / SHELF_SETTLE_MS, 0, 1);
+      const k = 1 - Math.pow(1 - t, 3);
+      const n = shelfSlots.length;
+      shelfSlots.forEach((rec, i) => {
+        const target = slotTransformPose(rec, i, n);
+        if (!target) return;
+        const a = from[i];
+        const pose = {
+          x: a.x + (target.x - a.x) * k,
+          y: a.y + (target.y - a.y) * k,
+          z: a.z + (target.z - a.z) * k,
+          ry: a.ry + (target.ry - a.ry) * k,
+          rx: a.rx + (target.rx - a.rx) * k,
+        };
+        rec.el.style.transform = formatSlotPose(pose);
+      });
+      if (activeSlot && dom.hoverCard.classList.contains('is-visible')) positionHoverCard(activeSlot.el);
+      if (t >= 1) {
+        shelfSettle = null;
+        applyParallaxToAll();
+        return;
+      }
+      state.raf = window.requestAnimationFrame(step);
+    };
+    state.raf = window.requestAnimationFrame(step);
+  }
+
   function applyParallaxToAll() {
     if (!shelfSlots.length) return;
     if (shelfFlightActive) return;
+    if (shelfSettle) return;
     if (!entranceDone || reduceMotion.matches || dom.shelf.classList.contains('is-shelving') || dom.shelf.classList.contains('is-layout-animating')) return;
     if (scene !== 'shelf') return;
     const n = shelfSlots.length;
@@ -1135,6 +1228,8 @@
   }
   function requestParallax() {
     if (!entranceDone || reduceMotion.matches) return;
+    /* the landing settle drives the slots itself and follows pointer.tx/ty */
+    if (shelfSettle) return;
     if (!parallaxRaf) startParallaxLoop();
   }
 
@@ -1421,10 +1516,14 @@
     };
   }
 
-  function inspectMarkup(album) {
-    const p = album.palette;
-    const cover = album.cover ? coverUrl(album, 700) : '';
+  /* The printed inside of the lid: artwork, title, tags, palette. Shared by the
+     inspect rig and the closed shelf / flight models so the design is already
+     there when the lid swings open during a return flight. */
+  function bookletMarkup(album, opts) {
+    opts = opts || {};
+    const p = album.palette || {};
     const back = album.cover ? coverUrl(album, 520) : '';
+    const loading = opts.lazy ? ' loading="lazy" decoding="async"' : '';
     const sw = (p.swatch || []).slice(0, 4);
     const tags = (album.tags || []).slice(0, 5).join(' · ');
     const fitBookletTitle = window.EchosProtection && window.EchosProtection.bookletTitle;
@@ -1433,6 +1532,25 @@
     const bookletClass = bookletChars > 17 ? ' is-xlong' : bookletChars > 12 ? ' is-long' : '';
     const paletteEn = String(p.nameEn || '').trim();
     const paletteStacked = paletteEn.split(/\s+/).filter(Boolean).length > 3;
+    return '<div class="booklet">' +
+      (back ? '<img class="booklet-art" src="' + esc(back) + '" alt="" draggable="false"' + loading + ' onerror="this.style.opacity=0">' : '') +
+      '<span class="booklet-veil"></span><span class="booklet-grain"></span>' +
+      '<div class="booklet-copy">' +
+        '<p class="booklet-kicker">' + esc(album.catalog + ' · ' + (album.releaseYear || '—')) + '</p>' +
+        '<p class="booklet-title' + bookletClass + '">' + esc(bookletName) + '</p>' +
+        '<p class="booklet-artist">' + esc(album.artist) + '</p>' +
+        '<span class="booklet-rule"></span>' +
+        (tags ? '<p class="booklet-tags">' + esc(tags) + '</p>' : '') +
+        '<div class="booklet-palette' + (paletteStacked ? ' is-stacked' : '') + '"><span class="booklet-palette-label">Palette</span><span class="booklet-palette-name">' + esc(p.name) + ' <em>' + esc(p.nameEn || '') + '</em></span><span class="booklet-dots">' +
+          sw.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('') +
+        '</span></div>' +
+        '<div class="booklet-foot"><span>Echos</span><span>' + esc(album.catalog) + '</span></div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function inspectMarkup(album) {
+    const cover = album.cover ? coverUrl(album, 700) : '';
     return '<div class="inspect-case" id="inspectCase">' +
       '<div class="insp-base" aria-hidden="true">' +
         '<div class="ib-face ib-front"></div>' +
@@ -1446,23 +1564,7 @@
           '<span class="case-fallback">' + esc(letterOf(album.name)) + '</span>' +
           (cover ? '<img class="cover-img" src="' + esc(cover) + '" alt="" draggable="false" onerror="this.closest(\'.lf-front\').classList.add(\'img-broken\')">' : '') +
         '</div>' +
-        '<div class="lid-face lf-back">' +
-          '<div class="booklet">' +
-            (back ? '<img class="booklet-art" src="' + esc(back) + '" alt="" draggable="false" onerror="this.style.opacity=0">' : '') +
-            '<span class="booklet-veil"></span><span class="booklet-grain"></span>' +
-            '<div class="booklet-copy">' +
-              '<p class="booklet-kicker">' + esc(album.catalog + ' · ' + (album.releaseYear || '—')) + '</p>' +
-              '<p class="booklet-title' + bookletClass + '">' + esc(bookletName) + '</p>' +
-              '<p class="booklet-artist">' + esc(album.artist) + '</p>' +
-              '<span class="booklet-rule"></span>' +
-              (tags ? '<p class="booklet-tags">' + esc(tags) + '</p>' : '') +
-              '<div class="booklet-palette' + (paletteStacked ? ' is-stacked' : '') + '"><span class="booklet-palette-label">Palette</span><span class="booklet-palette-name">' + esc(p.name) + ' <em>' + esc(p.nameEn || '') + '</em></span><span class="booklet-dots">' +
-                sw.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('') +
-              '</span></div>' +
-              '<div class="booklet-foot"><span>Echos</span><span>' + esc(album.catalog) + '</span></div>' +
-            '</div>' +
-          '</div>' +
-        '</div>' +
+        '<div class="lid-face lf-back">' + bookletMarkup(album) + '</div>' +
         '<div class="lid-face lf-left"></div><div class="lid-face lf-right"></div>' +
         '<div class="lid-face lf-top"></div><div class="lid-face lf-bottom"></div>' +
       '</div>' +
@@ -2219,6 +2321,7 @@
     if (!album) return;
     const origin = opts.origin === 'recommend' ? 'recommend' : (opts.origin === 'wall' ? 'wall' : 'shelf');
     hideHoverCard();
+    cancelShelfSettle();
     closeMenus();
     busy = true;
     let source = null;
@@ -3252,6 +3355,24 @@
       : '<span>Read the full story</span><em>完整介绍</em><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5L13 17.5"/></svg>';
   }
 
+  /* v1.1.2: group the panel track list by disc. `disc` is a 1-based integer
+     produced by the album normalizers; older records without it count as
+     disc 1. Groups are ordered by disc, each disc keeps the album's own track
+     order, and only multi-disc albums get a heading row. */
+  function panelDiscGroups(album) {
+    const groups = [];
+    const byDisc = new Map();
+    (album && Array.isArray(album.tracks) ? album.tracks : []).forEach(function (t, i) {
+      const d = Number(t && t.disc);
+      const disc = Number.isFinite(d) && d > 0 ? Math.trunc(d) : 1;
+      let group = byDisc.get(disc);
+      if (!group) { group = { disc: disc, items: [] }; byDisc.set(disc, group); groups.push(group); }
+      group.items.push({ track: t, index: i });
+    });
+    groups.sort(function (a, b) { return a.disc - b.disc; });
+    return groups;
+  }
+
   function renderPanel(album) {
     setVars(dom.infoPanel, paletteVars(album.palette, album.focal));
     /* Long names: protection.js clamps the title to fit the panel (` …`);
@@ -3273,14 +3394,28 @@
     const recNote = recommendationForAlbum(album);
     dom.panelDesc.textContent = recNote ? (recNote.reason || '') : (album.description || '');
     syncPanelReaderLabel(!!recNote);
-    dom.panelTracks.innerHTML = album.tracks.map(function (t, i) {
-      return '<li class="track-item" data-item-index="' + i + '">' +
-        '<button class="panel-track" type="button" data-track-index="' + i + '">' +
-          '<span class="track-no">' + pad2(i + 1) + '</span>' +
-          '<span class="track-name">' + esc(t.name) + '</span>' +
-          '<span class="track-dur">' + esc(fmtDuration(t.durationMs, '—')) + '</span>' +
-        '</button></li>';
-    }).join('');
+    const discGroups = panelDiscGroups(album);
+    const multiDisc = discGroups.length > 1;
+    const trackRows = [];
+    discGroups.forEach(function (group) {
+      if (multiDisc) {
+        trackRows.push('<li class="panel-disc-item" data-disc="' + group.disc + '">' +
+          '<span class="panel-disc-head">Disc ' + group.disc + '</span></li>');
+      }
+      group.items.forEach(function (item, pos) {
+        const t = item.track || {};
+        const i = item.index;
+        const noRaw = Number(t.no);
+        const no = Number.isFinite(noRaw) && noRaw > 0 ? Math.trunc(noRaw) : pos + 1;
+        trackRows.push('<li class="track-item" data-item-index="' + i + '" data-disc="' + group.disc + '">' +
+          '<button class="panel-track" type="button" data-track-index="' + i + '">' +
+            '<span class="track-no">' + pad2(no) + '</span>' +
+            '<span class="track-name">' + esc(t.name) + '</span>' +
+            '<span class="track-dur">' + esc(fmtDuration(t.durationMs, '—')) + '</span>' +
+          '</button></li>');
+      });
+    });
+    dom.panelTracks.innerHTML = trackRows.join('');
   }
   function hidePanel() {
     dom.infoPanel.classList.remove('is-visible');
@@ -3390,15 +3525,17 @@
       dom.panelKicker.textContent = kicker;
       dom.nowTitle.textContent = info && onDeck ? info.track.name : '—';
       dom.nowIndex.textContent = info && onDeck ? 'TRACK ' + pad2(player.trackIndex + 1) + ' / ' + pad2(info.album.tracks.length) : (info ? 'IN THE CASE' : '');
-      Array.prototype.forEach.call(dom.panelTracks.children, function (li, i) {
-        const on = onDeck && i === player.trackIndex;
+      /* v1.1.2: multi-disc lists include heading rows, so match rows by their
+         album index instead of relying on child position. */
+      var actLi = null;
+      Array.prototype.forEach.call(dom.panelTracks.querySelectorAll('.track-item[data-item-index]'), function (li) {
+        const idx = Number(li.getAttribute('data-item-index'));
+        const on = onDeck && idx === player.trackIndex;
         li.classList.toggle('is-active', on);
         li.classList.toggle('is-paused', on && st !== 'playing' && st !== 'loading');
+        if (on) actLi = li;
       });
-      if (onDeck) {
-        const actLi = dom.panelTracks.children[player.trackIndex];
-        if (actLi && actLi.scrollIntoView) { try { actLi.scrollIntoView({ block: 'nearest' }); } catch (err) { /* ignore */ } }
-      }
+      if (onDeck && actLi && actLi.scrollIntoView) { try { actLi.scrollIntoView({ block: 'nearest' }); } catch (err) { /* ignore */ } }
     }
     if (onDeck) {
       updateProgressUI(elapsedNow(), plainDuration());
@@ -3518,10 +3655,14 @@
       return;
     }
     updateProgressUI(clamp(elapsed, 0, dur), dur);
+    /* v1.1.2: entering the final five seconds warms the next track's cache entry. */
+    maybePrefetchNextTrack();
     tickRaf = window.requestAnimationFrame(tickLoop);
   }
 
   function stopAudioHard() {
+    /* v1.1.2: stopping or switching abandons any in-flight next-track preload. */
+    resetNextTrackPrefetch();
     try {
       AUDIO.pause();
       AUDIO.loop = false;
@@ -3589,6 +3730,133 @@
     audioCache.set(key, entry);
     evictAudioCache(key);
     return entry;
+  }
+
+  /* ---- v1.1.2: warm the next track during the final five seconds ----------
+     When the current track enters its last five seconds, the next track in
+     album order gets its own cache entry loaded in the background. Resolution
+     and media loading run on that entry's own <audio> node (never on the
+     global AUDIO and never touching player.gen); when the current track ends,
+     prepareCurrentTrack finds entry.url already set and tryCachedAudio starts
+     it immediately. One attempt per track: a failed preload stays quiet and
+     the normal resolver path handles the switch. */
+  const NEXT_TRACK_PREFETCH_LEAD = 5;
+  const nextPrefetch = { gen: -1, key: '', state: 'idle' }; /* idle | loading | ready | failed */
+  let nextPrefetchSeq = 0;
+
+  function resetNextTrackPrefetch() {
+    nextPrefetch.gen = -1;
+    nextPrefetch.key = '';
+    nextPrefetch.state = 'idle';
+    nextPrefetchSeq++;
+  }
+
+  function preloadEntryMedia(entry, url) {
+    return new Promise(function (resolve) {
+      const el = entry && entry.el;
+      if (!el) { resolve({ ok: false, error: new Error('No audio entry') }); return; }
+      let settled = false;
+      let timer = 0;
+      const finish = function (result) {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        el.removeEventListener('error', onErr);
+        el.removeEventListener('canplay', onReady);
+        el.removeEventListener('canplaythrough', onReady);
+        if (!result.ok) {
+          try { el.removeAttribute('src'); el.load(); } catch (err) { /* ignore */ }
+        }
+        resolve(result);
+      };
+      const onErr = function () { finish({ ok: false, error: el.error || new Error('The preloaded audio failed') }); };
+      const onReady = function () { finish({ ok: true }); };
+      el.addEventListener('error', onErr);
+      el.addEventListener('canplay', onReady);
+      el.addEventListener('canplaythrough', onReady);
+      try {
+        el.pause();
+        el.loop = false;
+        el.preload = 'auto';
+        el.src = url;
+        el.load();
+        if (el.readyState >= 3) finish({ ok: true });
+      } catch (err) { finish({ ok: false, error: err }); }
+      timer = window.setTimeout(function () { finish({ ok: false, error: new Error('The preload timed out') }); }, 15000);
+    });
+  }
+
+  async function prefetchNextTrack(gen, key, track) {
+    const token = nextPrefetchSeq;
+    const isCurrent = function () {
+      return token === nextPrefetchSeq && gen === player.gen && nextPrefetch.key === key;
+    };
+    /* Keep the playing entry newest so acquiring the next one cannot evict it. */
+    const currentEntry = audioCache.get(audioCacheKey(player.albumId, player.trackIndex));
+    if (currentEntry) touchAudioEntry(currentEntry);
+    const entry = acquireAudioEntry(key);
+    if (entry.url) {
+      if (isCurrent()) nextPrefetch.state = 'ready';
+      return;
+    }
+    let skip = [];
+    for (let attempt = 0; attempt < 4; attempt++) {
+      let resolved = null;
+      try {
+        resolved = await resolveAudioUrl(track.id, skip);
+      } catch (err) { break; }
+      if (!isCurrent()) return;
+      if (!resolved || !resolved.url) break;
+      /* Playback may have taken the entry over while the resolver was in flight. */
+      if (entry.url) { if (isCurrent()) nextPrefetch.state = 'ready'; return; }
+      const loaded = await preloadEntryMedia(entry, resolved.url);
+      if (!isCurrent()) return;
+      if (loaded.ok) {
+        entry.url = resolved.url;
+        entry.source = resolved.source || '';
+        entry.quality = resolved.quality || '';
+        entry.trial = !!resolved.trial;
+        touchAudioEntry(entry);
+        nextPrefetch.state = 'ready';
+        return;
+      }
+      if (resolved.source) skip = skip.concat(resolved.source);
+    }
+    if (isCurrent()) nextPrefetch.state = 'failed';
+  }
+
+  /* Called from tickLoop (every frame while playing) and right after a seek. */
+  function maybePrefetchNextTrack() {
+    if (!player.isPlaying || player.state !== 'playing') return;
+    if (!player.deckActive || !player.discOnDeck || packing.active) return;
+    const info = currentTrackInfo();
+    if (!info) return;
+    const remaining = plainDuration() - elapsedRaw();
+    if (!(remaining > 0 && remaining <= NEXT_TRACK_PREFETCH_LEAD)) return;
+    const album = info.album;
+    const nextIndex = player.trackIndex + 1;
+    if (nextIndex >= album.tracks.length) return;
+    const nextTrack = album.tracks[nextIndex];
+    if (!nextTrack || !nextTrack.id) return;
+    const key = audioCacheKey(album.id, nextIndex);
+    if (nextPrefetch.gen === player.gen && nextPrefetch.key === key) return;
+    const cached = audioCache.get(key);
+    if (cached && cached.url) {
+      /* already buffered (e.g. the listener bounced back): nothing to fetch */
+      nextPrefetch.gen = player.gen;
+      nextPrefetch.key = key;
+      nextPrefetch.state = 'ready';
+      return;
+    }
+    nextPrefetch.gen = player.gen;
+    nextPrefetch.key = key;
+    nextPrefetch.state = 'loading';
+    nextPrefetchSeq++;
+    prefetchNextTrack(player.gen, key, nextTrack).catch(function () {
+      if (nextPrefetch.gen === player.gen && nextPrefetch.key === key && nextPrefetch.state === 'loading') {
+        nextPrefetch.state = 'failed';
+      }
+    });
   }
 
   function tryAudioUrl(gen, url, loop, defer) {
@@ -3982,6 +4250,8 @@
     const title = activeTitlePrefix() + (info ? info.track.name + ' — ' + info.album.artist + ' · Echos' : '');
     if (activeTitlePrefix() && info) document.title = title;
     updateProgressUI(target, dur);
+    /* v1.1.2: seeking into the final five seconds also warms the next track. */
+    maybePrefetchNextTrack();
   }
   function activeTitlePrefix() {
     if (!player.deckActive || !player.albumId || !player.discOnDeck) return '';
@@ -4794,6 +5064,9 @@
       if (els && els.trayWrap) els.trayWrap.classList.remove('is-away');
       applyDiscPoseToTray();
     }
+    /* Capture the pose while the lid is still open: the return flight clone
+       starts from this exact orientation and carries the printed booklet. */
+    const returnOrigin = els && els.caseEl ? shelfReturnOrigin(els.caseEl) : null;
     if (els && els.caseEl) {
       els.caseEl.classList.remove('is-closing-fast');
       els.caseEl.classList.remove('is-open');
@@ -4946,11 +5219,12 @@
        same camera, no ghost of a second box */
     if (targetEl && rec && metric && els && els.caseEl && !reduceMotion.matches) {
       const album = getAlbum(albumId);
-      const flightOrigin = album ? shelfReturnOrigin(els.caseEl) : null;
+      const flightOrigin = album ? (returnOrigin || shelfReturnOrigin(els.caseEl)) : null;
       if (flightOrigin && flyShelfReturn(album, rec, flightOrigin, function () {
         targetEl.style.visibility = '';
         targetEl.classList.add('is-ready');
         dom.inspectLayer.style.visibility = '';
+        startShelfSettle();
         finishReturn();
       })) {
         /* the rig is hidden the instant the clone takes over the case + tray;
@@ -4982,6 +5256,7 @@
         targetEl.style.visibility = '';
         targetEl.classList.add('is-ready');
       }
+      startShelfSettle();
       finishReturn();
     };
     if (reduceMotion.matches) { window.setTimeout(landShelf, 20); return; }

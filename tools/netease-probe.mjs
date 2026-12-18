@@ -103,8 +103,8 @@ async function test(name, fn) {
 
 // ---- schema validators (mirror the contract in docs/netease-api.md) --------
 const SUMMARY_KEYS = 'artist,artistIds,artists,company,cover,id,name,releaseDate,source,trackCount,year';
-const ALBUM_KEYS = 'artist,artistIds,artists,company,cover,description,fetchedAt,id,name,releaseDate,source,trackCount,tracks,year';
-const TRACK_KEYS = 'artist,durationMs,id,name,no';
+const ALBUM_KEYS = 'artist,artistIds,artists,company,cover,description,fetchedAt,id,name,releaseDate,source,tags,trackCount,tracks,year';
+const TRACK_KEYS = 'artist,disc,durationMs,id,name,no';
 
 function assertSummary(a, where) {
   check(a && typeof a === 'object', `${where}: not an object`);
@@ -138,6 +138,7 @@ function assertAlbumDetail(al, expectedId) {
   check(isStr(al.company), 'album: company must be a string');
   check(isStr(al.description) && al.description.length <= 600, `album: description must be a string <= 600 chars (got ${al.description && al.description.length})`);
   check(!/<[a-z/][^>]*>/i.test(al.description), 'album: description must be plain text (no tags)');
+  check(Array.isArray(al.tags) && al.tags.length <= 6 && al.tags.every(isStr), 'album: tags must be a string array of <= 6 items');
   check(Array.isArray(al.tracks) && al.tracks.length > 0, 'album: tracks must be a non-empty array');
   check(al.tracks.length === al.trackCount, `album: trackCount ${al.trackCount} !== tracks.length ${al.tracks.length}`);
   const seen = new Set();
@@ -147,11 +148,15 @@ function assertAlbumDetail(al, expectedId) {
     check(isStr(t.id) && t.id.length > 0, `${where}: id empty`);
     check(!seen.has(t.id), `${where}: duplicate track id ${t.id}`);
     seen.add(t.id);
+    check(Number.isInteger(t.disc) && t.disc >= 1, `${where}: disc must be a positive integer`);
     check(Number.isInteger(t.no) && t.no >= 1, `${where}: no must be a positive integer`);
     check(isStr(t.name) && t.name.length > 0, `${where}: name empty`);
     check(isStr(t.artist) && t.artist.length > 0, `${where}: artist empty`);
     check(Number.isInteger(t.durationMs) && t.durationMs >= 0, `${where}: durationMs must be a non-negative integer`);
-    if (i > 0) check(al.tracks[i - 1].no <= t.no, `tracks not ordered by no at index ${i}`);
+    if (i > 0) {
+      const prev = al.tracks[i - 1];
+      check(prev.disc < t.disc || (prev.disc === t.disc && prev.no <= t.no), `tracks not ordered by disc then no at index ${i}`);
+    }
   });
   check(isStr(al.fetchedAt) && !Number.isNaN(Date.parse(al.fetchedAt)), 'album: fetchedAt must be an ISO date string');
   check(al.source === 'netease', 'album: source must be "netease"');
