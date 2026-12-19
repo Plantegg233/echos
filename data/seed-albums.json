@@ -286,311 +286,355 @@
       "tracks": [
         {
           "id": "2743481009",
+          "disc": 1,
           "no": 1,
           "name": "SPEED DEMON",
           "artist": "Justin Bieber",
           "durationMs": 211960
         },
         {
-          "id": "2743486308",
-          "no": 2,
-          "name": "ALL I CAN TAKE",
-          "artist": "Justin Bieber",
-          "durationMs": 247546
-        },
-        {
           "id": "2743486296",
-          "no": 3,
+          "disc": 1,
+          "no": 2,
           "name": "BETTER MAN",
           "artist": "Justin Bieber",
           "durationMs": 169000
         },
         {
-          "id": "2743486309",
-          "no": 4,
-          "name": "DAISIES",
-          "artist": "Justin Bieber",
-          "durationMs": 176453
-        },
-        {
           "id": "2743481010",
-          "no": 5,
+          "disc": 1,
+          "no": 3,
           "name": "LOVE SONG",
           "artist": "Justin Bieber",
           "durationMs": 172306
         },
         {
-          "id": "2743481020",
-          "no": 6,
-          "name": "YUKON",
-          "artist": "Justin Bieber",
-          "durationMs": 163866
-        },
-        {
           "id": "2743481011",
-          "no": 7,
+          "disc": 1,
+          "no": 4,
           "name": "I DO",
           "artist": "Justin Bieber",
           "durationMs": 223906
         },
         {
-          "id": "2743481021",
-          "no": 8,
-          "name": "GO BABY",
-          "artist": "Justin Bieber",
-          "durationMs": 194760
-        },
-        {
           "id": "2743486297",
-          "no": 9,
+          "disc": 1,
+          "no": 5,
           "name": "I THINK YOU'RE SPECIAL",
           "artist": "Justin Bieber / Tems",
           "durationMs": 165586
         },
         {
-          "id": "2743486310",
-          "no": 10,
-          "name": "THINGS YOU DO",
-          "artist": "Justin Bieber",
-          "durationMs": 108386
-        },
-        {
           "id": "2743481012",
-          "no": 11,
+          "disc": 1,
+          "no": 6,
           "name": "MOTHER IN YOU",
           "artist": "Justin Bieber",
           "durationMs": 205853
         },
         {
-          "id": "2743481022",
-          "no": 12,
-          "name": "BUTTERFLIES",
-          "artist": "Justin Bieber",
-          "durationMs": 193525
-        },
-        {
           "id": "2743486298",
-          "no": 13,
+          "disc": 1,
+          "no": 7,
           "name": "WITCHYA",
           "artist": "Justin Bieber",
           "durationMs": 163320
         },
         {
-          "id": "2743486311",
-          "no": 14,
-          "name": "WAY IT IS",
-          "artist": "Justin Bieber / Gunna",
-          "durationMs": 195319
-        },
-        {
           "id": "2743486299",
-          "no": 15,
+          "disc": 1,
+          "no": 8,
           "name": "EYE CANDY",
           "artist": "Justin Bieber",
           "durationMs": 237653
         },
         {
-          "id": "2743481023",
-          "no": 16,
-          "name": "FIRST PLACE",
-          "artist": "Justin Bieber",
-          "durationMs": 200400
-        },
-        {
           "id": "2743481013",
-          "no": 17,
+          "disc": 1,
+          "no": 9,
           "name": "DON'T WANNA",
           "artist": "Justin Bieber / Bakar",
           "durationMs": 165733
         },
         {
-          "id": "2743481024",
-          "no": 18,
-          "name": "SOULFUL",
-          "artist": "Justin Bieber / Druski",
-          "durationMs": 36666
-        },
-        {
           "id": "2743481014",
-          "no": 19,
+          "disc": 1,
+          "no": 10,
           "name": "BAD HONEY",
           "artist": "Justin Bieber",
           "durationMs": 156106
         },
         {
-          "id": "2743481025",
-          "no": 20,
-          "name": "WALKING AWAY",
-          "artist": "Justin Bieber",
-          "durationMs": 244013
-        },
-        {
           "id": "2743481015",
-          "no": 21,
+          "disc": 1,
+          "no": 11,
           "name": "NEED IT",
           "artist": "Justin Bieber",
           "durationMs": 219053
         },
         {
-          "id": "2743481026",
-          "no": 22,
-          "name": "GLORY VOICE MEMO",
-          "artist": "Justin Bieber",
-          "durationMs": 84506
-        },
-        {
           "id": "2743486300",
-          "no": 23,
+          "disc": 1,
+          "no": 12,
           "name": "OH MAN",
           "artist": "Justin Bieber",
           "durationMs": 192306
         },
         {
-          "id": "2743486312",
-          "no": 24,
-          "name": "DEVOTION",
-          "artist": "Justin Bieber / Dijon",
-          "durationMs": 234400
-        },
-        {
           "id": "2743481016",
-          "no": 25,
+          "disc": 1,
+          "no": 13,
           "name": "POPPIN’ MY S***",
           "artist": "Justin Bieber / Hurricane Chris",
           "durationMs": 126746
         },
         {
-          "id": "2743481027",
-          "no": 26,
-          "name": "DADZ LOVE",
-          "artist": "Justin Bieber / Lil B",
-          "durationMs": 145133
-        },
-        {
           "id": "2743481017",
-          "no": 27,
+          "disc": 1,
+          "no": 14,
           "name": "ALL THE WAY",
           "artist": "Justin Bieber",
           "durationMs": 201119
         },
         {
-          "id": "2743486313",
-          "no": 28,
-          "name": "THERAPY SESSION",
-          "artist": "Justin Bieber / Druski",
-          "durationMs": 78840
-        },
-        {
           "id": "2743486301",
-          "no": 29,
+          "disc": 1,
+          "no": 15,
           "name": "PETTING ZOO",
           "artist": "Justin Bieber",
           "durationMs": 196977
         },
         {
-          "id": "2743481028",
-          "no": 30,
-          "name": "SWEET SPOT",
-          "artist": "Justin Bieber / Sexyy Red",
-          "durationMs": 185213
-        },
-        {
           "id": "2743486302",
-          "no": 31,
+          "disc": 1,
+          "no": 16,
           "name": "MOVING FAST",
           "artist": "Justin Bieber",
           "durationMs": 201893
         },
         {
-          "id": "2743486314",
-          "no": 32,
-          "name": "STANDING ON BUSINESS",
-          "artist": "Justin Bieber / Druski",
-          "durationMs": 50329
-        },
-        {
           "id": "2743486303",
-          "no": 33,
+          "disc": 1,
+          "no": 17,
           "name": "SAFE SPACE",
           "artist": "Justin Bieber / Lil B",
           "durationMs": 194160
         },
         {
-          "id": "2743481029",
-          "no": 34,
-          "name": "405",
-          "artist": "Justin Bieber",
-          "durationMs": 212960
-        },
-        {
           "id": "2743486304",
-          "no": 35,
+          "disc": 1,
+          "no": 18,
           "name": "LYIN'",
           "artist": "Justin Bieber",
           "durationMs": 186773
         },
         {
-          "id": "2743481030",
-          "no": 36,
-          "name": "SWAG",
-          "artist": "Justin Bieber / Cash Cobain / Eddie Benjamin",
-          "durationMs": 150239
-        },
-        {
           "id": "2743486305",
-          "no": 37,
+          "disc": 1,
+          "no": 19,
           "name": "DOTTED LINE",
           "artist": "Justin Bieber",
           "durationMs": 147666
         },
         {
-          "id": "2743486315",
-          "no": 38,
-          "name": "ZUMA HOUSE",
-          "artist": "Justin Bieber",
-          "durationMs": 83226
-        },
-        {
           "id": "2743486306",
-          "no": 39,
+          "disc": 1,
+          "no": 20,
           "name": "OPEN UP YOUR HEART",
           "artist": "Justin Bieber / Eddie Benjamin",
           "durationMs": 214120
         },
         {
-          "id": "2743481031",
-          "no": 40,
-          "name": "TOO LONG",
-          "artist": "Justin Bieber",
-          "durationMs": 184573
-        },
-        {
           "id": "2743481018",
-          "no": 41,
+          "disc": 1,
+          "no": 21,
           "name": "WHEN IT'S OVER",
           "artist": "Justin Bieber",
           "durationMs": 154800
         },
         {
-          "id": "2743481032",
-          "no": 42,
-          "name": "FORGIVENESS",
-          "artist": "Marvin Winans",
-          "durationMs": 90600
-        },
-        {
           "id": "2743481019",
-          "no": 43,
+          "disc": 1,
+          "no": 22,
           "name": "EVERYTHING HALLELUJAH",
           "artist": "Justin Bieber",
           "durationMs": 248902
         },
         {
           "id": "2743486307",
-          "no": 44,
+          "disc": 1,
+          "no": 23,
           "name": "STORY OF GOD",
           "artist": "Justin Bieber",
           "durationMs": 466146
+        },
+        {
+          "id": "2743486308",
+          "disc": 2,
+          "no": 1,
+          "name": "ALL I CAN TAKE",
+          "artist": "Justin Bieber",
+          "durationMs": 247546
+        },
+        {
+          "id": "2743486309",
+          "disc": 2,
+          "no": 2,
+          "name": "DAISIES",
+          "artist": "Justin Bieber",
+          "durationMs": 176453
+        },
+        {
+          "id": "2743481020",
+          "disc": 2,
+          "no": 3,
+          "name": "YUKON",
+          "artist": "Justin Bieber",
+          "durationMs": 163866
+        },
+        {
+          "id": "2743481021",
+          "disc": 2,
+          "no": 4,
+          "name": "GO BABY",
+          "artist": "Justin Bieber",
+          "durationMs": 194760
+        },
+        {
+          "id": "2743486310",
+          "disc": 2,
+          "no": 5,
+          "name": "THINGS YOU DO",
+          "artist": "Justin Bieber",
+          "durationMs": 108386
+        },
+        {
+          "id": "2743481022",
+          "disc": 2,
+          "no": 6,
+          "name": "BUTTERFLIES",
+          "artist": "Justin Bieber",
+          "durationMs": 193525
+        },
+        {
+          "id": "2743486311",
+          "disc": 2,
+          "no": 7,
+          "name": "WAY IT IS",
+          "artist": "Justin Bieber / Gunna",
+          "durationMs": 195319
+        },
+        {
+          "id": "2743481023",
+          "disc": 2,
+          "no": 8,
+          "name": "FIRST PLACE",
+          "artist": "Justin Bieber",
+          "durationMs": 200400
+        },
+        {
+          "id": "2743481024",
+          "disc": 2,
+          "no": 9,
+          "name": "SOULFUL",
+          "artist": "Justin Bieber / Druski",
+          "durationMs": 36666
+        },
+        {
+          "id": "2743481025",
+          "disc": 2,
+          "no": 10,
+          "name": "WALKING AWAY",
+          "artist": "Justin Bieber",
+          "durationMs": 244013
+        },
+        {
+          "id": "2743481026",
+          "disc": 2,
+          "no": 11,
+          "name": "GLORY VOICE MEMO",
+          "artist": "Justin Bieber",
+          "durationMs": 84506
+        },
+        {
+          "id": "2743486312",
+          "disc": 2,
+          "no": 12,
+          "name": "DEVOTION",
+          "artist": "Justin Bieber / Dijon",
+          "durationMs": 234400
+        },
+        {
+          "id": "2743481027",
+          "disc": 2,
+          "no": 13,
+          "name": "DADZ LOVE",
+          "artist": "Justin Bieber / Lil B",
+          "durationMs": 145133
+        },
+        {
+          "id": "2743486313",
+          "disc": 2,
+          "no": 14,
+          "name": "THERAPY SESSION",
+          "artist": "Justin Bieber / Druski",
+          "durationMs": 78840
+        },
+        {
+          "id": "2743481028",
+          "disc": 2,
+          "no": 15,
+          "name": "SWEET SPOT",
+          "artist": "Justin Bieber / Sexyy Red",
+          "durationMs": 185213
+        },
+        {
+          "id": "2743486314",
+          "disc": 2,
+          "no": 16,
+          "name": "STANDING ON BUSINESS",
+          "artist": "Justin Bieber / Druski",
+          "durationMs": 50329
+        },
+        {
+          "id": "2743481029",
+          "disc": 2,
+          "no": 17,
+          "name": "405",
+          "artist": "Justin Bieber",
+          "durationMs": 212960
+        },
+        {
+          "id": "2743481030",
+          "disc": 2,
+          "no": 18,
+          "name": "SWAG",
+          "artist": "Justin Bieber / Cash Cobain / Eddie Benjamin",
+          "durationMs": 150239
+        },
+        {
+          "id": "2743486315",
+          "disc": 2,
+          "no": 19,
+          "name": "ZUMA HOUSE",
+          "artist": "Justin Bieber",
+          "durationMs": 83226
+        },
+        {
+          "id": "2743481031",
+          "disc": 2,
+          "no": 20,
+          "name": "TOO LONG",
+          "artist": "Justin Bieber",
+          "durationMs": 184573
+        },
+        {
+          "id": "2743481032",
+          "disc": 2,
+          "no": 21,
+          "name": "FORGIVENESS",
+          "artist": "Marvin Winans",
+          "durationMs": 90600
         }
       ]
     }

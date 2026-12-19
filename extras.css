@@ -568,6 +568,8 @@ html[data-theme="night"] .liner-wash {
 
 /* --- story ----------------------------------------------------------------- */
 .liner-story { max-width: 68ch; }
+/* The fallback facts table needs more room than running prose. */
+.liner-story:has(.liner-facts .liner-fact) { max-width: 760px; }
 .liner-label {
   display: flex;
   align-items: center;
@@ -616,7 +618,7 @@ html[data-theme="night"] .liner-wash {
   flex-direction: column;
   align-items: flex-start;
   gap: 17px;
-  max-width: 68ch;
+  max-width: 760px;
 }
 .liner-empty[hidden] { display: none !important; }
 .liner-empty-title {
@@ -656,7 +658,7 @@ html[data-theme="night"] .liner-wash {
   grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: 0;
   width: 100%;
-  max-width: 600px;
+  max-width: 720px;
   margin: 2px 0 0;
   overflow: hidden;
   border: 0;
@@ -670,7 +672,7 @@ html[data-theme="night"] .liner-wash {
   flex-direction: column;
   gap: 5px;
   min-width: 0;
-  padding: 12px 14px;
+  padding: 12px 12px;
   background: color-mix(in srgb, var(--paper) 90%, transparent);
   border-right: 1px solid var(--line);
   border-bottom: 1px solid var(--line);

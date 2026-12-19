@@ -388,12 +388,16 @@
   }
 
   /* ---- fallback facts table: merged, diagonally hatched leftover cell --------
-     .liner-facts is a CSS grid of auto-fit columns at least 96px wide.  When
-     the fact count does not fill the last row, a single filler cell spans the
-     leftover columns so the panel itself shows through (with fine diagonal
-     lines) instead of a large block of the old line-colour background.
-     The column count mirrors `repeat(auto-fit, minmax(96px, 1fr))`, gap 0. */
+     On wide panels five compact facts share the first row and the Style (or
+     Label) cell gets a ~1.9x wide column, so three long genre tags wrap to at
+     most two lines and the whole row is not stretched by one tall cell.  On
+     narrow panels the grid falls back to uniform auto-fit columns at least
+     96px wide.  When the fact count does not fill the last row, a single
+     filler cell spans the leftover columns so the panel itself shows through
+     (with fine diagonal lines) instead of a large block of the old line-colour
+     background.  The column count mirrors the template set below, gap 0. */
   var LINER_FACT_MIN = 96;
+  var LINER_FACT_WIDE_MIN = 540;
 
   function syncLinerFactsFill() {
     var factsEl = byId('linerFacts');
@@ -403,10 +407,23 @@
     var count = Number(factsEl.dataset.factCount) || 0;
     var width = factsEl.clientWidth || 0;
     if (!count || !width) return;
-    /* auto-fit collapses columns when there are fewer facts than columns, so
-       the effective column count is capped by the fact count */
-    var auto = Math.max(1, Math.floor(width / LINER_FACT_MIN));
-    var cols = Math.max(1, Math.min(auto, count));
+    var cols;
+    if (width >= LINER_FACT_WIDE_MIN && count >= 5) {
+      /* five compact cells; the last column is wide enough for the Style cell
+         (or the Label when a style is missing).  A seventh fact (Label) wraps
+         to row two and the hatch covers the rest of that row. */
+      var wideCol = count >= 6;
+      factsEl.style.gridTemplateColumns = wideCol
+        ? 'repeat(5, minmax(0, 1fr)) minmax(150px, 1.9fr)'
+        : 'repeat(5, minmax(0, 1fr))';
+      cols = wideCol ? 6 : 5;
+    } else {
+      factsEl.style.gridTemplateColumns = '';
+      /* auto-fit collapses columns when there are fewer facts than columns, so
+         the effective column count is capped by the fact count */
+      var auto = Math.max(1, Math.floor(width / LINER_FACT_MIN));
+      cols = Math.max(1, Math.min(auto, count));
+    }
     var rest = count % cols;
     var span = rest ? cols - rest : 0;
     if (span) {
@@ -459,9 +476,13 @@
     if (year) chips.push('Year <b>' + escHtml(year) + '</b>');
     chips.push('Tracks <b>' + tracks.length + '</b>');
     chips.push('Total <b>' + escHtml(total) + '</b>');
-    var style = (Array.isArray(album.tags) ? album.tags : [])
+    var styleTags = (Array.isArray(album.tags) ? album.tags : [])
       .map(function (tag) { return String(tag == null ? '' : tag).trim(); })
-      .filter(Boolean).join(' · ');
+      .filter(Boolean);
+    var style = styleTags.join(' · ');
+    /* the fallback facts table only has room for three genre tags; the chips
+       above still list every tag */
+    var styleFacts = styleTags.slice(0, 3).join(' · ');
     if (style) chips.push('Style <b>' + escHtml(style) + '</b>');
     if (album.company) chips.push('Label <b>' + escHtml(album.company) + '</b>');
     var metaEl = byId('linerMeta');
@@ -491,11 +512,11 @@
           ['Tracks', String(tracks.length)],
           ['Total time', total]
         ];
-        if (style) facts.push(['Style', style]);
-        if (album.company) facts.push(['Label', album.company]);
+        if (styleFacts) facts.push(['Style', styleFacts, 'is-style']);
+        if (album.company) facts.push(['Label', album.company, 'is-label']);
         factsEl.dataset.factCount = String(facts.length);
         factsEl.innerHTML = facts.map(function (f) {
-          return '<div class="liner-fact"><dt>' + escHtml(f[0]) + '</dt><dd>' + escHtml(f[1]) + '</dd></div>';
+          return '<div class="liner-fact' + (f[2] ? ' ' + f[2] : '') + '"><dt>' + escHtml(f[0]) + '</dt><dd>' + escHtml(f[1]) + '</dd></div>';
         }).join('') + '<div class="liner-fact-fill" aria-hidden="true" hidden></div>';
         syncLinerFactsFill();
       }

@@ -830,18 +830,30 @@
       if (!song || typeof song !== 'object') return;
       const noRaw = Number(song.no);
       const no = Number.isFinite(noRaw) && noRaw > 0 ? Math.trunc(noRaw) : index + 1;
+      /* NetEase returns the disc number as `cd: "1" | "2"`; old data without it
+         stays on disc 1. */
+      const discRaw = song.cd != null ? song.cd : song.disc;
+      const disc = Math.max(1, parseInt(String(discRaw != null && String(discRaw).trim() !== '' ? discRaw : '1').split('/')[0], 10) || 1);
       const durRaw = Number(song.dt != null ? song.dt : (song.duration != null ? song.duration : 0));
       tracks.push({
         id: netToId(song.id) || albumId + '-t' + (index + 1),
+        disc: disc,
         no: no,
         name: netCleanText(song.name) || '未知曲目',
         artist: netTrackArtist(song, artists.artist),
         durationMs: Number.isFinite(durRaw) && durRaw > 0 ? Math.trunc(durRaw) : 0
       });
     });
-    const ascending = tracks.every(function (t, i) { return i === 0 || tracks[i - 1].no <= t.no; });
+    /* Keep upstream order when already ascending by (disc, no); otherwise
+       stable-sort by disc then track number so multi-disc albums never
+       interleave their two track-number sequences. */
+    const ascending = tracks.every(function (t, i) {
+      return i === 0
+        || tracks[i - 1].disc < t.disc
+        || (tracks[i - 1].disc === t.disc && tracks[i - 1].no <= t.no);
+    });
     const ordered = ascending ? tracks : tracks.map(function (t, i) { return { t: t, i: i }; })
-      .sort(function (x, y) { return x.t.no - y.t.no || x.i - y.i; })
+      .sort(function (x, y) { return x.t.disc - y.t.disc || x.t.no - y.t.no || x.i - y.i; })
       .map(function (x) { return x.t; });
     const declared = Number(al.size);
     return {
