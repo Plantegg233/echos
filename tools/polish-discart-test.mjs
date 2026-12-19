@@ -90,68 +90,76 @@ check('no url() / @import in markup', !/url\(|@import/i.test(h1));
 check('no title attributes', !/\stitle="/.test(h1));
 check('svg has explicit viewBox 0 0 340 300', /<svg[^>]*viewBox="0 0 340 300"/.test(h1));
 
-/* --- content ------------------------------------------------------------- */
-check('title text present', h1.includes('SWAG II') || h1.includes('SWAG<br>II'));
-check('artist present', h1.includes('Justin Bieber'));
+/* --- content: top-right stamp + arcs; no duplicate title / palette ------- */
 check('DISC 01 / SIDE A on disc 1', /cda-disc">DISC 01</.test(h1) && /cda-side">SIDE A</.test(h1));
 check('DISC 02 / SIDE B on disc 2', /cda-disc">DISC 02</.test(h2) && /cda-side">SIDE B</.test(h2));
 check('catalog present', h1.includes('CAT. ECH-003'));
 check('year present', h1.includes('2025'));
-check('palette name present', h1.includes('CORAL DAYLIGHT') || h1.includes('Coral Daylight'));
-check('4 palette swatches', (h1.match(/class="cda-sw /g) || []).length === 4);
 check('disc beyond 26 -> SIDE AA', pageArt(cake, 27).includes('SIDE AA'));
 check('disc 0/undefined -> DISC 01', pageArt(cake, 0).includes('DISC 01') && pageArt(cake, undefined).includes('DISC 01'));
 check('album without palette/fields does not throw', typeof pageArt({ name: 'X' }, 1) === 'string' && typeof pageArt(null, 1) === 'string');
-check('empty album name falls back to Untitled', pageArt({}, 1).includes('Untitled'));
+check('empty album still renders the stamp and prints no Untitled title', /cda-disc">DISC 01</.test(pageArt({}, 1)) && !pageArt({}, 1).includes('Untitled'));
+
+/* --- slot-page redesign: title/artist and palette blocks are gone -------- */
+const hb = pageArt(bbc, 1);
+const himok = pageArt(imok, 1);
+check('no album title text on the slot page', !h1.includes('SWAG II') && !hb.includes('The Complete BBC Sessions') && !himok.includes("I'm OK"));
+check('no artist text on the slot page', !h1.includes('Justin Bieber') && !hb.includes('Led Zeppelin') && !himok.includes('陶喆'));
+check('no palette name text on the slot page', !/coral daylight/i.test(h1) && !/delicate snow clear sky/i.test(hb) && !/amber afternoon/i.test(himok));
+check('no palette swatch / title / palette / kicker elements', !/cda-(title|pal|palname|swatches|sw|kicker|name)\b/.test(h1) && !/cda-(title|pal|palname|swatches|sw|kicker|name)\b/.test(hb));
+check('only HTML block inside the layer is the top-right stamp', (h1.match(/<div class="cda-(?!layer)/g) || []).length === 1 && /<div class="cda-id">/.test(h1));
+
+/* --- artSeed (item 15): deterministic, varies the art, old calls intact -- */
+const seeded = { ...seedSwag, artSeed: 12345 };
+const seededHtml = pageArt(seeded, 1);
+check('artSeed: deterministic for same album+disc+seed', seededHtml === pageArt(seeded, 1) && seededHtml !== h1);
+check('artSeed: a different seed changes the art', pageArt({ ...seedSwag, artSeed: 54321 }, 1) !== seededHtml);
+check('artSeed: 0 is honoured (not treated as absent)', pageArt({ ...seedSwag, artSeed: 0 }, 1) !== h1);
+check('artSeed: null / undefined behave like an old caller', pageArt({ ...seedSwag, artSeed: null }, 1) === h1 && pageArt({ ...seedSwag, artSeed: undefined }, 1) === h1);
+check('artSeed: still differs between disc 1 and disc 2', pageArt(seeded, 1) !== pageArt(seeded, 2));
+const seedDiffAlbums = [seedSwag, wallReal, bbc, bad, imok, neon, vinyl];
+check('artSeed: changes every fixture album\'s page', seedDiffAlbums.every((a, i) => pageArt({ ...a, artSeed: 1000 + i }, 1) !== pageArt(a, 1)));
+check('artSeed: varies the motif order too for at least one album', seedDiffAlbums.some((a) => api.motifOf({ ...a, artSeed: 7 }, 1) !== api.motifOf({ ...a, artSeed: 8 }, 1)));
 
 /* --- escaping ------------------------------------------------------------ */
-const evil = { id: 9, name: '<b>"Wall" & </b>', artist: '<img src=x onerror=1>', releaseYear: '<i>1980</i>', catalog: '<script>', palette: { nameEn: '<u>P</u>' } };
+const evil = { id: 9, name: '<b>"Wall" & </b>', artist: '<img src=x onerror=1>', releaseYear: '<i>1980</i>', catalog: '<&"\'', palette: { nameEn: '<u>P</u>' } };
 const he = pageArt(evil, 1);
 check('no raw markup from album fields', !/<b>|<img|<i>|<script>|<u>/.test(he), he.slice(0, 200));
-check('escaped markup entities present', he.includes('&lt;') && he.includes('&quot;') && he.includes('&amp;'));
+/* only the stamp prints album data now: catalogue + year must be escaped */
+check('escaped markup entities present in the stamp', he.includes('&lt;') && he.includes('&gt;') && he.includes('&amp;') && he.includes('&quot;') && he.includes('&#39;'), he.slice(0, 300));
+check('album name / artist / palette name are never printed (even malicious)', !he.includes('&lt;b&gt;') && !he.includes('img') && !he.includes('&lt;u&gt;'));
 check('no unescaped quote-in-attribute style injection', !/onerror=/.test(he));
 
-/* --- title fitting ------------------------------------------------------- */
-const serifEm = ch => {
-  const c = ch.codePointAt(0);
-  if (ch === ' ') return 0.27;
-  if (c >= 0x2e80 && c <= 0x9fff) return 1;
-  if (ch === 'm' || ch === 'w' || ch === 'M' || ch === 'W') return 0.74;
-  if ("ilI.,:;'!|`".includes(ch)) return 0.25; /* narrow glyphs: must come before the a-z range */
-  if (ch >= 'A' && ch <= 'Z') return 0.6;
-  if (ch >= 'a' && ch <= 'z') return 0.45;
-  if (ch >= '0' && ch <= '9') return 0.54;
-  if ('-–—'.includes(ch)) return 0.34;
-  if (ch === '…') return 0.8;
-  return 0.42;
-};
-function titleInfo(html) {
-  const m = html.match(/class="cda-title cda-title--(\d+)"><p class="cda-kicker">[\s\S]*?<\/p><p class="cda-name">([\s\S]*?)<\/p>/) ||
-    html.match(/class="cda-title cda-title--(\d+)"><p class="cda-name">([\s\S]*?)<\/p>/);
-  if (!m) return null;
-  const lines = m[2].split('<br>').map(s => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"));
-  const size = Number(m[1]);
-  return { size, lines, width: lines.map(l => [...l].reduce((a, ch) => a + serifEm(ch), 0) * size) };
+/* --- tray lettering: lower arc is a motif motto, never the stamp --------- */
+const TOP_ARC = 'ECHOS RECORDINGS \u00b7 COMPACT DISC \u00b7 STEREO \u00b7 44.1 KHZ';
+function arcChars(html) {
+  return [...html.matchAll(/<text class="cda-arc"[^>]*>([^<]*)<\/text>/g)].map(m => m[1]).join('');
 }
-const longFixtures = [
-  { name: '七', label: '1 CJK' },
-  { name: '一二三四五六七八九十'.repeat(3), label: '30 CJK' },
-  { name: '一二三四五六七八九十'.repeat(6), label: '60 CJK' },
-  { name: '一二三四五六七八九十'.repeat(12), label: '120 CJK' },
-  { name: 'The Complete BBC Sessions', label: '21 latin' },
-  { name: 'A Very Long Album Title That Goes On And On And On Forever', label: 'long latin' },
-  { name: 'Supercalifragilisticexpialidocious', label: 'single long word' },
-  { name: 'https://music.example.com/album/1234567890?utm_source=very-long-url', label: 'URL-like' }
+const noSpace = s => String(s).replace(/\s+/g, '');
+const arcCases = [
+  ['SWAG II d1', seedSwag, 1], ['SWAG II d2', seedSwag, 2],
+  ['The Wall d1', wallReal, 1], ['BBC d1', bbc, 1], ['BBC d3', bbc, 3],
+  ['Bad d1', bad, 1], ["I'm OK d1", imok, 1], ['Vinyl d1', vinyl, 1], ['Neon d2', neon, 2]
 ];
-for (const fx of longFixtures) {
-  const t = titleInfo(pageArt({ id: 1, name: fx.name, artist: 'Artist', releaseYear: 2024 }, 1));
-  check('fit [' + fx.label + ']: 1-3 lines, max 72px at its size',
-    !!t && t.lines.length >= 1 && t.lines.length <= 3 && t.width.every(w => w <= 72.5) && t.lines.every(l => l.length > 0),
-    t ? `size ${t.size}, lines ${t.lines.length}, widths ${t.width.map(w => w.toFixed(1)).join('/')}` : 'no title block');
-  const cjk = /[\u2e80-\u9fff]/.test(fx.name);
-  if (t && [...fx.name].length > 72 && cjk) check('fit [' + fx.label + ']: truncated with ellipsis', t.lines.join('').includes('…'));
-  if (t && fx.name.length > 60 && !cjk) check('fit [' + fx.label + ']: truncated with ellipsis', t.lines.join('').includes('…'));
+const arcMottos = new Set();
+for (const [label, album, disc] of arcCases) {
+  const html = pageArt(album, disc);
+  const chars = arcChars(html);
+  const top = noSpace(TOP_ARC);
+  check(`arc [${label}]: top band lettering present`, chars.startsWith(top), chars.slice(0, 60));
+  const bottom = chars.slice(top.length);
+  arcMottos.add(bottom);
+  check(`arc [${label}]: bottom band carries a short motto (10..40 chars)`, bottom.length >= 10 && bottom.length <= 40, bottom);
+  check(`arc [${label}]: bottom band is upper-case lettering only`, /^[A-Z\u00b7,]+$/.test(bottom) && /[A-Z]{3}/.test(bottom), bottom);
+  check(`arc [${label}]: bottom band never repeats the top-right stamp (disc/side/year/catalogue)`, !/DISC|SIDE|CAT|ECH|\d/.test(bottom), bottom);
+  check(`arc [${label}]: bottom band does not repeat album title or artist`,
+    !bottom.includes(noSpace(album.name).toUpperCase()) && (!album.artist || !bottom.includes(noSpace(album.artist).toUpperCase())), bottom);
 }
+check('arc: mottos are not identical across every page', arcMottos.size >= 2, [...arcMottos].join(' | '));
+check('arc: whole album title / artist never rendered anywhere on the page', arcCases.every(([, album, disc]) => {
+  const html = pageArt(album, disc);
+  return !html.includes(album.name) && !html.includes(album.artist || '\u0000');
+}));
 
 /* --- palette-driven motif selection ------------------------------------- */
 const motifCases = [
@@ -262,7 +270,8 @@ check('css: palette-driven via --p-bg/--p-text/--p-accent/--p-alt', ['--p-bg', '
 check('css: no hard-coded colours outside palette fallbacks', !/#[0-9a-fA-F]{3,8}\b/.test(cssClean.replace(/var\(--p-[a-z-]+,\s*#[0-9a-fA-F]{3,8}\)/g, '')));
 check('css: prefers-reduced-motion handled', /prefers-reduced-motion:\s*reduce/.test(cssClean));
 check('css: no position fixed', !/position:\s*fixed/.test(cssClean));
-check('css: title sizes 17..10 present', [17, 16, 15, 14, 13, 12, 11, 10].every(s => cssClean.includes('.cda-title--' + s + ' .cda-name')));
+check('css: removed title / palette blocks are gone', !/\.cda-(title|pal|palname|swatches|sw|kicker|name)\b/.test(cssClean));
+check('css: top-right stamp + paper + arc still styled', ['.cda-layer', '.cda-paper', '.cda-svg', '.cda-id', '.cda-disc', '.cda-side', '.cda-year', '.cda-cat', '.cda-arc'].every(s => cssClean.includes(s)));
 check('css: keyframes are cda- prefixed', [...cssClean.matchAll(/@keyframes\s+([\w-]+)/g)].every(m => m[1].startsWith('cda-')));
 check('css: motif primitives styled (orb/ringlet/chip/const/moon/ray/fan/wave/note/vinyl/bar)',
   ['.cda-orb', '.cda-ringlet', '.cda-chip', '.cda-const-line', '.cda-moon', '.cda-ray', '.cda-fanarc', '.cda-wave', '.cda-note', '.cda-vinyl', '.cda-bar', '.cda-deco'].every(s => cssClean.includes(s)));

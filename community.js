@@ -1,10 +1,11 @@
 /* Echos — community panel.
  *
  * Hidden entry: long-press the "Echos." brand wordmark (2s, mouse / touch / pen).
- * Tabs: 数据统计 (GET/POST /api/community/stats) and 更新日志 (GET/POST/PATCH /api/changelog).
+ * Tabs: 数据统计 (GET/POST /api/community/stats), 更新日志 (GET/POST/PATCH /api/changelog)
+ * and 数据管理 (local-only: window.EchosInfo.refresh / resetSite, then location.reload()).
  * Admin controls are only ever unlocked by the server-verified GET /api/community/admin
  * reply (Bearer token in online mode, local server session in local mode). Nothing here
- * compares a client-supplied account id to anything.
+ * compares a client-supplied identity to anything.
  *
  * Public surface: window.EchosCommunity
  *   .open(tab?) .close() .reportVisit() .recordAlbumAdded(albumOrName, albumId?)
@@ -24,6 +25,7 @@
   var API_ROOT = '/community';
   var CHANGELOG_API = '/changelog';
   var MAX_ALBUM_ID = 160;
+  var TAB_KEYS = ['stats', 'log', 'data'];
 
   var ICON = {
     close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
@@ -43,6 +45,16 @@
     editorOpen: false,
     editor: null, // { mode: 'create'|'edit', id: string, busy: boolean }
     editorTrigger: null,
+    data: {
+      // status: idle | refreshing | reloading | resetting | error
+      status: 'idle',
+      done: 0,
+      total: 0,
+      current: '',
+      failed: 0,
+      resetConfirm: false,
+      message: ''
+    },
     visitDay: '',
     visitorId: ''
   };
@@ -62,6 +74,9 @@
   var statsSeq = 0;
   var logSeq = 0;
   var adminSeq = 0;
+  var dataSeq = 0;
+  var dataReloadTimer = 0;
+  var reloadPending = false;
   var visitPromise = null;
   var albumPosts = Object.create(null);
 
@@ -384,6 +399,233 @@
     }, 3600);
   }
 
+  /* --------------------------------------------------------- data management */
+
+  // 数据管理 only touches this browser's own data through window.EchosInfo (core.js):
+  //   refresh({ onProgress }) -> { ok, count, failed } then location.reload()
+  //   resetSite() (synchronous, clears every `echos.*` key) then location.reload()
+  // Nothing here is admin-gated: every visitor may clear their own local data.
+
+  function dataInfoApi() {
+    var info = window.EchosInfo;
+    return info && typeof info === 'object' ? info : null;
+  }
+
+  function dataAvailability() {
+    var info = dataInfoApi();
+    return {
+      refresh: !!(info && typeof info.refresh === 'function'),
+      reset: !!(info && typeof info.resetSite === 'function')
+    };
+  }
+
+  function dataBusy() {
+    var st = state.data;
+    return st.status === 'refreshing' || st.status === 'reloading' || st.status === 'resetting';
+  }
+
+  function scheduleReload(delay) {
+    if (dataReloadTimer) { window.clearTimeout(dataReloadTimer); dataReloadTimer = 0; }
+    dataReloadTimer = window.setTimeout(function () {
+      dataReloadTimer = 0;
+      try { window.location.reload(); } catch (e) {}
+    }, Math.max(0, delay || 0));
+  }
+
+  function renderData() {
+    if (!els.refreshBtn || !els.data) return;
+    var st = state.data;
+    var avail = dataAvailability();
+    var busy = dataBusy();
+    var unavailable = !avail.refresh && !avail.reset;
+    var confirm = st.resetConfirm === true && st.status !== 'resetting' && st.status !== 'reloading';
+    var refreshing = st.status === 'refreshing';
+    var reloading = st.status === 'reloading';
+    var resetting = st.status === 'resetting';
+
+    els.data.classList.toggle('is-busy', busy);
+    if (busy) els.data.setAttribute('aria-busy', 'true');
+    else els.data.removeAttribute('aria-busy');
+
+    els.dataUnavailable.hidden = !unavailable;
+    if (unavailable) {
+      els.refreshBtn.setAttribute('aria-describedby', 'communityDataUnavailable');
+      els.resetBtn.setAttribute('aria-describedby', 'communityDataUnavailable');
+    } else {
+      els.refreshBtn.removeAttribute('aria-describedby');
+      els.resetBtn.removeAttribute('aria-describedby');
+    }
+
+    els.refreshBtn.disabled = busy || !avail.refresh || confirm;
+    els.refreshBtn.classList.toggle('is-busy', refreshing || reloading);
+    els.resetBtn.disabled = busy || !avail.reset || confirm;
+    els.resetBtn.hidden = confirm;
+    els.resetCancel.disabled = busy || !avail.reset;
+    els.resetOk.disabled = busy || !avail.reset;
+    els.resetConfirm.hidden = !confirm;
+
+    els.refreshStatus.hidden = !(refreshing || reloading);
+    if (refreshing) {
+      els.refreshLabel.textContent = st.total > 0 ? '正在刷新 ' + st.done + '/' + st.total + '…' : '正在刷新…';
+      var detail = [];
+      if (st.current) detail.push('当前：' + st.current);
+      if (st.failed > 0) detail.push(st.failed + ' 张未能更新配色，将沿用原配色');
+      els.refreshDetail.textContent = detail.join(' · ');
+      els.refreshDetail.hidden = !detail.length;
+    } else if (reloading) {
+      els.refreshLabel.textContent = st.failed > 0
+        ? '有 ' + st.failed + ' 张专辑未能更新配色，正在刷新页面…'
+        : '正在刷新页面…';
+      els.refreshDetail.hidden = true;
+      els.refreshDetail.textContent = '';
+    }
+
+    els.resetStatus.hidden = !resetting;
+    if (resetting) els.resetLabel.textContent = '正在重置并刷新页面…';
+
+    els.dataError.hidden = !st.message;
+    els.dataError.textContent = st.message || '';
+  }
+
+  function startInfoRefresh() {
+    var st = state.data;
+    var info = dataInfoApi();
+    if (dataBusy() || st.resetConfirm) return;
+    if (!info || typeof info.refresh !== 'function') {
+      st.status = 'error';
+      st.message = '数据管理不可用，请刷新页面后再试。';
+      renderData();
+      return;
+    }
+    var seq = ++dataSeq;
+    st.status = 'refreshing';
+    st.done = 0;
+    st.total = 0;
+    st.current = '';
+    st.failed = 0;
+    st.message = '';
+    renderData();
+    focusSafely(els.refreshStatus);
+
+    var onProgress = function (progress, totalArg) {
+      if (seq !== dataSeq || state.data.status !== 'refreshing') return;
+      var d = 0, t = 0, cur = '', f = 0;
+      if (progress && typeof progress === 'object') {
+        d = Number(progress.done);
+        t = Number(progress.total);
+        cur = toStr(progress.current).slice(0, 120);
+        f = Number(progress.failed);
+      } else {
+        d = Number(progress);
+        t = Number(totalArg);
+      }
+      if (!isFinite(d) || d < 0) d = 0;
+      if (!isFinite(t) || t < 0) t = 0;
+      if (!isFinite(f) || f < 0) f = 0;
+      d = Math.floor(d);
+      t = Math.floor(t);
+      f = Math.floor(f);
+      if (t > 0) d = Math.min(d, t);
+      state.data.done = d;
+      state.data.total = t;
+      state.data.current = cur;
+      state.data.failed = f;
+      renderData();
+    };
+
+    var finish = function (result) {
+      if (seq !== dataSeq || state.data.status !== 'refreshing') return;
+      var failed = state.data.failed;
+      if (result && typeof result === 'object' && isFinite(Number(result.failed))) {
+        failed = Math.max(0, Math.floor(Number(result.failed)));
+      }
+      if (result && typeof result === 'object' && isFinite(Number(result.count)) && !(state.data.total > 0)) {
+        state.data.done = Math.max(0, Math.floor(Number(result.count)));
+        state.data.total = state.data.done;
+      }
+      state.data.failed = failed;
+      state.data.status = 'reloading';
+      state.data.message = '';
+      reloadPending = true;
+      renderData();
+      scheduleReload(failed > 0 ? 1400 : 450);
+    };
+
+    var fail = function (err) {
+      if (seq !== dataSeq || state.data.status !== 'refreshing') return;
+      state.data.status = 'error';
+      state.data.message = (err && typeof err.message === 'string' && err.message)
+        ? err.message
+        : '刷新失败，请稍后再试。';
+      renderData();
+      // The status box is hidden again in the error state; return focus to the
+      // action so keyboard users stay inside the panel (the alert is announced).
+      focusSafely(els.refreshBtn);
+    };
+
+    try {
+      var pending = info.refresh({ onProgress: onProgress });
+      Promise.resolve(pending).then(finish).catch(fail);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  function askResetSite(show) {
+    var st = state.data;
+    var info = dataInfoApi();
+    if (dataBusy()) return;
+    if (show) {
+      if (!info || typeof info.resetSite !== 'function') {
+        st.resetConfirm = false;
+        st.status = 'error';
+        st.message = '数据管理不可用，请刷新页面后再试。';
+        renderData();
+        return;
+      }
+      st.resetConfirm = true;
+      st.message = '';
+      if (st.status === 'error') st.status = 'idle';
+      renderData();
+      focusSafely(els.resetCancel);
+    } else {
+      st.resetConfirm = false;
+      renderData();
+      focusSafely(els.resetBtn);
+    }
+  }
+
+  function confirmResetSite() {
+    var st = state.data;
+    if (dataBusy() || !st.resetConfirm) return;
+    var info = dataInfoApi();
+    if (!info || typeof info.resetSite !== 'function') {
+      st.resetConfirm = false;
+      st.status = 'error';
+      st.message = '数据管理不可用，请刷新页面后再试。';
+      renderData();
+      return;
+    }
+    st.resetConfirm = false;
+    st.status = 'resetting';
+    st.message = '';
+    reloadPending = true;
+    dataSeq++; // ignore callbacks from any request started before the reset
+    renderData();
+    focusSafely(els.resetStatus);
+    try {
+      info.resetSite();
+    } catch (err) {
+      reloadPending = false;
+      st.status = 'error';
+      st.message = '重置失败，请稍后再试。';
+      renderData();
+      focusSafely(els.resetBtn);
+      return;
+    }
+    scheduleReload(350);
+  }
+
   /* ------------------------------------------------------------- admin state */
 
   // Server-verified admin state ONLY. The endpoint decides using the Bearer token
@@ -424,6 +666,9 @@
       visitPromise = api(API_ROOT + '/stats', {
         method: 'POST', timeout: REQUEST_TIMEOUT, body: { event: 'visit', visitorId: visitorId }
       }).then(function (data) {
+        // A reset/refresh is about to reload. Never write `echos.*` keys back after
+        // resetSite() cleared them (the tab's sessionStorage survives the reload).
+        if (reloadPending) return true;
         state.visitDay = today;
         try { sessionStorage.setItem(VISIT_SESSION_KEY, today); } catch (e) {}
         var applied = applyStatsPayload(data, { invalidateGet: true });
@@ -498,7 +743,8 @@
   function buildTabs() {
     var defs = [
       { key: 'stats', label: '数据统计', idx: '01', id: 'communityTabStats', pane: 'communityPaneStats', ref: 'tabStats' },
-      { key: 'log', label: '更新日志', idx: '02', id: 'communityTabLog', pane: 'communityPaneLog', ref: 'tabLog' }
+      { key: 'log', label: '更新日志', idx: '02', id: 'communityTabLog', pane: 'communityPaneLog', ref: 'tabLog' },
+      { key: 'data', label: '数据管理', idx: '03', id: 'communityTabData', pane: 'communityPaneData', ref: 'tabData' }
     ];
     var tablist = h('div', { class: 'community-tabs', role: 'tablist', 'aria-label': '社区内容' });
     defs.forEach(function (d) {
@@ -531,6 +777,84 @@
       els.logList
     ]);
     return h('div', { class: 'community-pane community-pane--log', id: 'communityPaneLog', role: 'tabpanel', 'aria-labelledby': 'communityTabLog', tabindex: '-1', hidden: true }, [section]);
+  }
+
+  function buildDataPane() {
+    els.dataUnavailable = h('p', {
+      class: 'community-data-unavailable', id: 'communityDataUnavailable', role: 'status', hidden: true, text: '数据管理不可用'
+    });
+    els.dataError = h('p', { class: 'community-data-error', id: 'communityDataError', role: 'alert', hidden: true });
+
+    els.refreshBtn = h('button', {
+      type: 'button', class: 'pill-btn pill-btn--solid community-data-action-btn', id: 'communityRefreshInfo',
+      'aria-label': '清除信息缓存（刷新专辑配色与内页随机美术设计）', text: '清除信息缓存'
+    });
+    els.refreshBtn.addEventListener('click', startInfoRefresh);
+
+    els.refreshLabel = h('span', { class: 'community-data-progress-label' });
+    els.refreshDetail = h('p', { class: 'community-data-progress-detail', 'aria-hidden': 'true', hidden: true });
+    els.refreshStatus = h('div', {
+      class: 'community-data-progress', id: 'communityRefreshStatus', role: 'status', 'aria-live': 'polite', tabindex: '-1', hidden: true
+    }, [
+      h('p', { class: 'community-data-progress-main' }, [
+        h('span', { class: 'community-spinner', 'aria-hidden': 'true' }),
+        els.refreshLabel
+      ]),
+      els.refreshDetail
+    ]);
+
+    var refreshCard = h('article', { class: 'community-data-card', id: 'communityDataRefresh' }, [
+      h('div', { class: 'community-data-copy' }, [
+        h('h3', { class: 'community-data-title', text: '清除信息缓存' }),
+        h('p', { class: 'community-data-desc', text: '刷新专辑的配色描述与内页随机美术设计。' }),
+        h('p', { class: 'community-data-note', text: '只重置本地的信息缓存，不会影响登录状态与唱片库。' })
+      ]),
+      h('div', { class: 'community-data-action' }, [els.refreshBtn]),
+      els.refreshStatus
+    ]);
+
+    els.resetBtn = h('button', {
+      type: 'button', class: 'pill-btn community-data-reset', id: 'communityResetSite',
+      'aria-label': '重置网页（清除此网站本地保存的全部数据）', text: '重置网页'
+    });
+    els.resetBtn.addEventListener('click', function () { askResetSite(true); });
+
+    els.resetCancel = h('button', { type: 'button', class: 'pill-btn community-reset-cancel', id: 'communityResetCancel', text: '取消' });
+    els.resetOk = h('button', { type: 'button', class: 'pill-btn community-reset-ok', id: 'communityResetOk', text: '确认重置' });
+    els.resetCancel.addEventListener('click', function () { askResetSite(false); });
+    els.resetOk.addEventListener('click', confirmResetSite);
+    els.resetConfirm = h('div', { class: 'community-reset-confirm', id: 'communityResetConfirm', hidden: true }, [
+      h('span', { class: 'community-reset-text', text: '将清除此网站本地保存的全部数据（唱片库、自定义专辑、登录状态等），且无法恢复。' }),
+      els.resetCancel,
+      els.resetOk
+    ]);
+
+    els.resetLabel = h('span', { class: 'community-data-progress-label' });
+    els.resetStatus = h('div', {
+      class: 'community-data-progress', id: 'communityResetStatus', role: 'status', 'aria-live': 'polite', tabindex: '-1', hidden: true
+    }, [
+      h('p', { class: 'community-data-progress-main' }, [
+        h('span', { class: 'community-spinner', 'aria-hidden': 'true' }),
+        els.resetLabel
+      ])
+    ]);
+
+    var resetCard = h('article', { class: 'community-data-card', id: 'communityDataReset' }, [
+      h('div', { class: 'community-data-copy' }, [
+        h('h3', { class: 'community-data-title', text: '重置网页' }),
+        h('p', { class: 'community-data-desc', text: '清除此网站本地保存的全部数据（唱片库、自定义专辑、登录状态等），恢复初次加载状态。' }),
+        h('p', { class: 'community-data-note', text: '重置后页面会自动刷新，所有本地改动都会丢失。' })
+      ]),
+      h('div', { class: 'community-data-action' }, [els.resetBtn]),
+      els.resetConfirm,
+      els.resetStatus
+    ]);
+
+    els.data = h('div', { class: 'community-data', id: 'communityData' }, [els.dataUnavailable, els.dataError, refreshCard, resetCard]);
+    return h('div', {
+      class: 'community-pane community-pane--data', id: 'communityPaneData', role: 'tabpanel',
+      'aria-labelledby': 'communityTabData', tabindex: '-1', hidden: true
+    }, [els.data]);
   }
 
   function buildEditorForm() {
@@ -608,7 +932,8 @@
 
     els.paneStats = buildStatsPane();
     els.paneLog = buildLogPane();
-    els.viewport = h('div', { class: 'community-viewport', id: 'communityViewport' }, [els.paneStats, els.paneLog]);
+    els.paneData = buildDataPane();
+    els.viewport = h('div', { class: 'community-viewport', id: 'communityViewport' }, [els.paneStats, els.paneLog, els.paneData]);
     els.panel = h('section', {
       class: 'community-panel', id: 'communityPanel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'communityTitle', tabindex: '-1'
     }, [
@@ -678,22 +1003,38 @@
     v.classList.remove('is-height-lock');
   }
 
+  function normalizeTab(tab) {
+    return tab === 'log' || tab === 'data' ? tab : 'stats';
+  }
+
+  function tabElement(key) {
+    if (key === 'log') return els.tabLog;
+    if (key === 'data') return els.tabData;
+    return els.tabStats;
+  }
+
+  function paneElement(key) {
+    if (key === 'log') return els.paneLog;
+    if (key === 'data') return els.paneData;
+    return els.paneStats;
+  }
+
   function updateTabA11y() {
-    var stats = state.tab === 'stats';
-    if (!els.tabStats || !els.tabLog) return;
-    els.tabStats.classList.toggle('is-active', stats);
-    els.tabStats.setAttribute('aria-selected', stats ? 'true' : 'false');
-    els.tabStats.tabIndex = stats ? 0 : -1;
-    els.tabLog.classList.toggle('is-active', !stats);
-    els.tabLog.setAttribute('aria-selected', !stats ? 'true' : 'false');
-    els.tabLog.tabIndex = !stats ? 0 : -1;
-    els.paneStats.hidden = !stats;
-    els.paneLog.hidden = stats;
+    if (!els.tabStats || !els.tabLog || !els.tabData) return;
+    TAB_KEYS.forEach(function (key) {
+      var tabEl = tabElement(key);
+      var paneEl = paneElement(key);
+      var active = state.tab === key;
+      tabEl.classList.toggle('is-active', active);
+      tabEl.setAttribute('aria-selected', active ? 'true' : 'false');
+      tabEl.tabIndex = active ? 0 : -1;
+      if (paneEl) paneEl.hidden = !active;
+    });
   }
 
   function applyTabState(tab) {
     clearHeightAnimation();
-    state.tab = tab === 'log' ? 'log' : 'stats';
+    state.tab = normalizeTab(tab);
     updateTabA11y();
     if (els.viewport) {
       els.viewport.classList.add('is-height-lock');
@@ -701,29 +1042,30 @@
       void els.viewport.offsetHeight;
       els.viewport.classList.remove('is-height-lock');
     }
-    var activePane = state.tab === 'stats' ? els.paneStats : els.paneLog;
+    var activePane = paneElement(state.tab);
     if (activePane) activePane.classList.remove('is-entering');
   }
 
   function focusActiveTab() {
     if (!state.open || state.editorOpen) return;
-    focusSafely(state.tab === 'log' ? els.tabLog : els.tabStats);
+    focusSafely(tabElement(state.tab));
   }
 
   // Switch tabs with a smooth height transition (old height -> new pane's height),
   // then release the viewport back to auto height once settled.
   function setTab(nextTab, opts) {
     opts = opts || {};
-    nextTab = nextTab === 'log' ? 'log' : 'stats';
+    nextTab = normalizeTab(nextTab);
     if (!buildIfNeeded()) return;
     if (state.tab === nextTab) {
+      if (nextTab === 'data') renderData();
       if (opts.focus) focusActiveTab();
       return;
     }
     var v = els.viewport;
     var reduce = prefersReducedMotion();
-    var prevPane = state.tab === 'stats' ? els.paneStats : els.paneLog;
-    var nextPane = nextTab === 'stats' ? els.paneStats : els.paneLog;
+    var prevPane = paneElement(state.tab);
+    var nextPane = paneElement(nextTab);
     clearHeightAnimation();
     var oldHeight = v.getBoundingClientRect().height;
     v.classList.add('is-height-lock');
@@ -737,6 +1079,7 @@
     void nextPane.offsetWidth;
     if (!reduce) nextPane.classList.add('is-entering');
     updateTabA11y();
+    if (nextTab === 'data') renderData();
     if (nextTab === 'log' && state.log.status !== 'loading' && !state.log.entries.length) loadChangelog();
     var newHeight = nextPane.getBoundingClientRect().height;
     var animate = state.open && !reduce && Math.abs(newHeight - oldHeight) >= 1.5;
@@ -770,7 +1113,7 @@
     }
     if (!buildIfNeeded()) return;
     if (state.open) {
-      if (!state.editorOpen) setTab(tab === 'log' ? 'log' : 'stats', { focus: true });
+      if (!state.editorOpen) setTab(normalizeTab(tab), { focus: true });
       return;
     }
     if (state.editorOpen) forceHideEditor();
@@ -778,7 +1121,8 @@
     var active = document.activeElement;
     state.lastFocus = active && active !== document.body && active !== document.documentElement ? active : null;
     state.open = true;
-    applyTabState(tab === 'log' ? 'log' : 'stats');
+    applyTabState(normalizeTab(tab));
+    if (state.tab === 'data') renderData();
     var layer = els.layer;
     layer.hidden = false;
     layer.classList.remove('is-open');
@@ -878,7 +1222,7 @@
       flashLogStatus('已删除');
       window.setTimeout(function () {
         if (!state.open || state.editorOpen) return;
-        var target = state.isAdmin === true && els.addBtn && !els.addBtn.hidden ? els.addBtn : (state.tab === 'log' ? els.tabLog : els.tabStats);
+        var target = state.isAdmin === true && els.addBtn && !els.addBtn.hidden ? els.addBtn : tabElement(state.tab);
         focusSafely(target);
       }, 0);
       loadChangelog();
@@ -963,7 +1307,7 @@
         if (state.editorOpen || !state.open) return;
         var target = trigger && trigger.isConnected ? trigger : null;
         if (!target && state.isAdmin === true && els.addBtn && !els.addBtn.hidden) target = els.addBtn;
-        if (!target) target = state.tab === 'log' ? els.tabLog : els.tabStats;
+        if (!target) target = tabElement(state.tab);
         focusSafely(target);
       }, 0);
     }
@@ -1046,7 +1390,7 @@
       flashLogStatus('已保存');
       window.setTimeout(function () {
         if (!state.open || state.editorOpen) return;
-        var target = state.isAdmin === true && els.addBtn && !els.addBtn.hidden ? els.addBtn : (state.tab === 'log' ? els.tabLog : els.tabStats);
+        var target = state.isAdmin === true && els.addBtn && !els.addBtn.hidden ? els.addBtn : tabElement(state.tab);
         focusSafely(target);
       }, 0);
       loadChangelog();
@@ -1144,9 +1488,14 @@
       if (key === 'ArrowRight' || key === 'ArrowLeft' || key === 'Home' || key === 'End') {
         e.preventDefault();
         e.stopPropagation();
-        if (key === 'Home') setTab('stats', { focus: true });
-        else if (key === 'End') setTab('log', { focus: true });
-        else setTab(state.tab === 'stats' ? 'log' : 'stats', { focus: true });
+        var currentIdx = TAB_KEYS.indexOf(state.tab);
+        if (currentIdx < 0) currentIdx = 0;
+        var nextIdx = currentIdx;
+        if (key === 'Home') nextIdx = 0;
+        else if (key === 'End') nextIdx = TAB_KEYS.length - 1;
+        else if (key === 'ArrowRight') nextIdx = (currentIdx + 1) % TAB_KEYS.length;
+        else if (key === 'ArrowLeft') nextIdx = (currentIdx - 1 + TAB_KEYS.length) % TAB_KEYS.length;
+        setTab(TAB_KEYS[nextIdx], { focus: true });
         return;
       }
       if (key === ' ' || key === 'Enter') {
@@ -1260,7 +1609,7 @@
     window.addEventListener('resize', function () {
       cancelPress();
       if (state.open && !state.editorOpen) {
-        var activePane = state.tab === 'stats' ? els.paneStats : els.paneLog;
+        var activePane = paneElement(state.tab);
         if (activePane && !prefersReducedMotion()) {
           // Keep the viewport from sticking at an old fixed height across relayouts.
           clearHeightAnimation();

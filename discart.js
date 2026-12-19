@@ -3,10 +3,16 @@
    window.EchosDiscArt.pageArt(album, discNumber) -> HTML string.
 
    Pure, deterministic, dependency-free. One 340 x 300 "page": a frame, arc
-   lettering and a seeded botanical illustration that hug the rim of the
-   232px tray well (centre 170,150), leaving the disc, the hub and the right
-   notch untouched. Text blocks live in the four corners. All styling is in
-   discart.css; every class is prefixed "cda-".
+   lettering (brand line on top, a short motif motto below), a compact
+   DISC/SIDE/year/catalogue stamp in the top-right corner, and a seeded
+   illustration — one of six palette-driven motifs (flora / celestial /
+   geometric / tide / confetti / sound) — that hugs the rim of the 232px
+   tray well (centre 170,150), leaving the disc, the hub and the right notch
+   untouched. The album title, artist and palette are not printed here (they
+   repeat the cover/booklet); the lower corners belong to the decoration.
+   album.artSeed (optional) re-rolls the seeded art without touching the
+   palette-driven motif ranking. All styling is in discart.css; every class
+   is prefixed "cda-".
    ========================================================================== */
 (function (global) {
   'use strict';
@@ -58,161 +64,8 @@
       (c >= 0xff00 && c <= 0xffef) || (c >= 0xac00 && c <= 0xd7af);
   }
 
-  function glyphEm(ch) {
-    if (ch === ' ' || ch === '\u00a0' || ch === '\u2009') return 0.27;
-    if (isCJK(ch)) return 1;
-    if (ch === 'm' || ch === 'w' || ch === 'M' || ch === 'W') return 0.74;
-    if ("ilI.,:;'!|`".indexOf(ch) >= 0) return 0.25;
-    if (ch >= 'A' && ch <= 'Z') return 0.6;
-    if (ch >= 'a' && ch <= 'z') return 0.45;
-    if (ch >= '0' && ch <= '9') return 0.54;
-    if (ch === '-' || ch === '\u2013' || ch === '\u2014') return 0.34;
-    if (ch === '\u2026') return 0.8;
-    return 0.42;
-  }
-
-  function measureEm(text) {
-    var chars = Array.from(String(text));
-    var total = 0;
-    for (var i = 0; i < chars.length; i++) total += glyphEm(chars[i]);
-    return total;
-  }
-
-  /* Word-aware line breaker: dynamic programming over (lines, chars). It
-     breaks between words (or at hyphens / slashes / CJK boundaries) whenever
-     a clean layout exists; splitting inside a word costs so much that it only
-     happens when no clean layout fits at all. Returns { lines, splits }. */
-  function layoutText(text, maxEm, size, maxLines) {
-    var chars = Array.from(text);
-    var n = chars.length;
-    if (!n) return { lines: [''], splits: 0 };
-    var widths = new Array(n + 1);
-    widths[0] = 0;
-    for (var i = 0; i < n; i++) widths[i + 1] = widths[i] + glyphEm(chars[i]) * size;
-
-    var INF = 1e12;
-    var SPLIT = 1e6;
-    var cost = [], from = [], splits = [];
-    for (var l = 0; l <= maxLines; l++) {
-      cost.push(new Array(n + 1));
-      from.push(new Array(n + 1));
-      splits.push(new Array(n + 1));
-      for (var k = 0; k <= n; k++) { cost[l][k] = INF; from[l][k] = -1; splits[l][k] = 0; }
-    }
-    cost[0][0] = 0;
-
-    function widthOf(start, end) {
-      var w = widths[end] - widths[start];
-      var k2 = end - 1;
-      while (k2 >= start && chars[k2] === ' ') { w -= glyphEm(' ') * size; k2--; }
-      return w;
-    }
-    function breakPenalty(start) {
-      if (start <= 0 || start >= n) return { cost: 0, split: 0 };
-      if (chars[start] === ' ') return { cost: INF, split: 0 };
-      var a = chars[start - 1], b = chars[start];
-      if (a === ' ' || a === '-' || a === '\u2013' || a === '\u2014' || a === '/' || a === '&' || a === '\u00b7' || a === '\u2022') return { cost: 0, split: 0 };
-      if (isCJK(a) || isCJK(b)) return { cost: 0, split: 0 };
-      return { cost: SPLIT, split: 1 };
-    }
-
-    for (var lines = 1; lines <= maxLines; lines++) {
-      for (var end = 1; end <= n; end++) {
-        var best = INF, bestStart = -1, bestSplits = 0;
-        for (var start = 0; start < end; start++) {
-          if (cost[lines - 1][start] >= INF) continue;
-          var bp = lines === 1 ? (start === 0 ? { cost: 0, split: 0 } : { cost: INF, split: 0 }) : breakPenalty(start);
-          if (bp.cost >= INF) continue;
-          var w = widthOf(start, end);
-          if (w > maxEm + 0.01 && end - start > 1) continue;
-          var ragged = Math.max(0, maxEm - w);
-          var c = cost[lines - 1][start] + bp.cost + ragged * ragged + 20;
-          if (c < best) { best = c; bestStart = start; bestSplits = splits[lines - 1][start] + bp.split; }
-        }
-        cost[lines][end] = best;
-        from[lines][end] = bestStart;
-        splits[lines][end] = bestSplits;
-      }
-    }
-
-    var bestLines = -1, bestCost = INF;
-    for (var l2 = 1; l2 <= maxLines; l2++) {
-      if (cost[l2][n] < bestCost) { bestCost = cost[l2][n]; bestLines = l2; }
-    }
-    if (bestLines < 0) return null;
-    var out = [];
-    var end2 = n;
-    for (var l3 = bestLines; l3 >= 1; l3--) {
-      var st = from[l3][end2];
-      out.unshift(chars.slice(st, end2).join('').replace(/\s+$/, ''));
-      end2 = st;
-    }
-    return { lines: out, splits: splits[bestLines][n] };
-  }
-
-  function ellipsizeLine(line, maxEm, size) {
-    var chars = Array.from(String(line == null ? '' : line).replace(/\s+$/, ''));
-    var reserve = glyphEm('\u2026') * size;
-    while (chars.length && measureEm(chars.join('')) * size + reserve > maxEm) chars.pop();
-    while (chars.length && chars[chars.length - 1] === ' ') chars.pop();
-    return chars.join('') + '\u2026';
-  }
-
-  /* Last-resort word-aware wrap at the smallest size: words stay whole when
-     they fit a line, oversized words are chunked, and overflow past maxLines
-     ends the last line with an ellipsis. */
-  function greedyWrap(text, maxEm, size, maxLines) {
-    var words = String(text).split(' ');
-    var units = [];
-    for (var wi = 0; wi < words.length; wi++) {
-      var w = words[wi];
-      if (!w) continue;
-      if (measureEm(w) * size <= maxEm + 0.01) { units.push(w); continue; }
-      var chars = Array.from(w), chunk = '';
-      for (var ci = 0; ci < chars.length; ci++) {
-        if (chunk && measureEm(chunk + chars[ci]) * size > maxEm + 0.01) { units.push(chunk); chunk = ''; }
-        chunk += chars[ci];
-      }
-      if (chunk) units.push(chunk);
-    }
-    var lines = [], cur = '';
-    for (var ui = 0; ui < units.length; ui++) {
-      var u = units[ui];
-      if (!cur) { cur = u; continue; }
-      if (measureEm(cur + ' ' + u) * size <= maxEm + 0.01) { cur += ' ' + u; continue; }
-      lines.push(cur);
-      cur = u;
-    }
-    if (cur) lines.push(cur);
-    var clipped = lines.length > maxLines;
-    if (clipped) lines = lines.slice(0, maxLines);
-    if (clipped) lines[maxLines - 1] = ellipsizeLine(lines[maxLines - 1], maxEm, size);
-    return lines;
-  }
-
-  /* Fit an album name into <= maxLines lines, shrinking 17 -> 10px. A three
-     line title is capped at 13px so the block never reaches the tray rim.
-     Clean (word-boundary) layouts win over mid-word breaks; among clean sizes
-     the largest one whose non-last lines are at least 55% full is used. Only
-     when nothing fits cleanly is the text wrapped and ellipsized at 10px. */
-  function fitTitle(name, maxEm, maxLines) {
-    var text = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
-    if (!text) text = 'Untitled';
-    var largest = null;
-    for (var size = 17; size >= 10; size--) {
-      var res = layoutText(text, maxEm, size, maxLines);
-      if (!res || res.splits > 0) continue;
-      if (res.lines.length >= 3 && size > 13) continue;
-      if (!largest) largest = { lines: res.lines, size: size };
-      var fits = true;
-      for (var li = 0; li < res.lines.length - 1; li++) {
-        if (measureEm(res.lines[li]) * size < maxEm * 0.55) { fits = false; break; }
-      }
-      if (fits) return { lines: res.lines, size: size };
-    }
-    if (largest) return largest;
-    return { lines: greedyWrap(text, maxEm, 10, maxLines), size: 10 };
-  }
+  /* (The former album-title / artist block was removed from the slot page:
+     it repeated the cover and booklet. Only the mono label helper remains.) */
 
   /* Single-line mono label: width = per-char (0.6 + tracking) em; CJK 1em. */
   function clipMono(value, maxEm, size, track) {
@@ -342,6 +195,7 @@
       var d = bezTangent(a, c, t, f);
       var base = Math.atan2(d[1], d[0]) * 180 / Math.PI;
       var side = (i % 2 === 0) ? 1 : -1;
+      if (o.leafSide) side = o.leafSide;
       var ang = base + side * (50 + rnd() * 16);
       var len = o.leafLen * (0.82 + rnd() * 0.32);
       out += leaf(pos[0], pos[1], ang, len, o.leafW || 0.33);
@@ -445,6 +299,24 @@
     sound: /(sound|song|vinyl|record|groove|echo|beat|tune|melody|music|rhythm|jazz|rock|blues|soul|folk|classic|broadcast|live|session|bbc|concert|radio|symphony|orchestra)/
   };
 
+  /* The lower arc carries a short mood line instead of the old disc / side /
+     year stamp (that lives in the top-right block and must not be repeated
+     around the tray). Picked per motif from the page seed. */
+  var MOTTOS = {
+    flora: ['IN FULL BLOOM \u00b7 PLAY IT SLOW', 'SOFT LIGHT \u00b7 LONG AFTERNOON', 'A GARDEN IN EVERY NOTE', 'PRESSED LIKE A PETAL'],
+    celestial: ['UNDER THE STARS \u00b7 ALL NIGHT', 'A SKY OF QUIET SIGNALS', 'NIGHT BLOOMS \u00b7 TURN IT UP', 'CHARTED BY HEART'],
+    geometric: ['FORM FOLLOWS FEELING', 'LINES IN PERFECT ORDER', 'LESS, BUT BETTER', 'MEASURE TWICE \u00b7 PLAY ONCE'],
+    tide: ['LIKE WATER \u00b7 LIKE SOUND', 'DRIFTING ON A SLOW WAVE', 'SALT AIR \u00b7 SOFT STATIC', 'TIDES KEEP TIME'],
+    confetti: ['CONFETTI IN THE SPEAKERS', 'SUGAR \u00b7 STATIC \u00b7 SUNSHINE', 'LET IT SPILL \u00b7 LET IT SPIN', 'COLOR ON FULL BLAST'],
+    sound: ['TURN IT UP \u00b7 LET IT STAY', 'THE RECORD REMEMBERS', 'ONE MORE SONG, PLEASE', 'PRESS PLAY \u00b7 CLOSE YOUR EYES'],
+    other: ['KEEP THE MUSIC CLOSE', 'A QUIET MOMENT \u00b7 A LASTING SOUND', 'PLAY IT AGAIN \u00b7 KEEP IT NEAR']
+  };
+
+  function mottoFor(motif, rnd) {
+    var pool = MOTTOS[motif] || MOTTOS.other;
+    return pool[Math.floor(rnd() * pool.length)];
+  }
+
   function hexRgb(hex) {
     var h = String(hex == null ? '' : hex).trim().replace(/^#/, '');
     if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
@@ -502,9 +374,13 @@
      palette still decides the family. */
   function motifOrder(album, pal) {
     var scores = motifScores(album, pal);
-    var key = [(album && album.id != null ? album.id : ''), (album && album.neteaseId != null ? album.neteaseId : ''),
+    var keyParts = [(album && album.id != null ? album.id : ''), (album && album.neteaseId != null ? album.neteaseId : ''),
       (album && album.name != null ? album.name : ''), (album && album.artist != null ? album.artist : ''),
-      pal.nameEn, pal.bg || '', pal.accent || '', pal.alt || ''].join('|');
+      pal.nameEn, pal.bg || '', pal.accent || '', pal.alt || ''];
+    /* artSeed is appended only when present, so callers without it keep the
+       exact pre-artSeed key (and therefore the same motif order). */
+    if (album && album.artSeed != null) keyParts.push(String(album.artSeed));
+    var key = keyParts.join('|');
     var rnd = mulberry32(hashString('motif|' + key));
     var left = MOTIFS.slice(), order = [];
     while (left.length) {
@@ -660,6 +536,20 @@
       bloom: { R: 7.4 + rnd() * 1.7, petals: 6 + (rnd() < 0.5 ? 1 : 0), rot: rnd() * 360 },
       buds: 1
     }, rnd));
+    /* a smaller third sprig fills the lower-left corner (the old title block),
+       leaves forced to the upper side so nothing dips under the frame */
+    out.push(sprig({
+      anchor: [13.5, 283.5],
+      ctrl: [33 + rnd() * 3, 291],
+      tip: [55 + rnd() * 4, 266 + rnd() * 3],
+      leaves: 2,
+      leafSide: -1,
+      leafLen: 8.2 + rnd() * 1.6,
+      leafW: 0.3,
+      sideBloom: { t: 0.5, side: -1, off: 7.4 + rnd() * 2, R: 3.4 + rnd() * 0.7, petals: 5 },
+      bloom: { R: 6.2 + rnd() * 1.3, petals: 6 + (rnd() < 0.5 ? 1 : 0), rot: rnd() * 360 },
+      buds: 1
+    }, rnd));
     out.push('<g class="cda-stars">' + starField(rnd, 2 + Math.floor(rnd() * 2)) + '</g>');
     return out.join('');
   }
@@ -692,8 +582,17 @@
       out.push(orb(br[i][0], br[i][1], i === 2 ? 1.85 : 1.3, i === 1 ? 'accent' : 'ink'));
     }
     out.push('<path class="cda-const-line" d="' + d2 + '"/>');
-    /* stardust in the corners */
-    var dust = [[16, 60], [66, 20], [80, 36], [34, 74], [274, 286], [322, 262], [262, 262], [320, 66], [48, 24], [300, 290]];
+    /* short constellation tucked into the lower-left corner */
+    var bl = [[22, 256], [30 + rnd() * 2, 268 + rnd() * 2], [40 + rnd() * 2, 262 + rnd() * 2], [49 + rnd() * 2, 276 + rnd() * 2], [34 + rnd() * 2, 282 + rnd() * 2]];
+    var d3 = '';
+    for (i = 0; i < bl.length; i++) {
+      d3 += (i ? ' L' : 'M') + n2(bl[i][0]) + ' ' + n2(bl[i][1]);
+      out.push(orb(bl[i][0], bl[i][1], i === 0 || i === 3 ? 1.75 : 1.22, i === 2 || i === 4 ? 'accent' : 'ink'));
+    }
+    out.push('<path class="cda-const-line" d="' + d3 + '"/>');
+    /* stardust in the corners (kept >= 3px inside the frame so the jitter
+       and orb radius can never push a bead over the border) */
+    var dust = [[16, 60], [66, 20], [80, 36], [34, 74], [30, 250], [56, 280], [16, 284], [64, 252], [274, 282], [322, 262], [262, 262], [320, 66], [48, 24], [300, 284]];
     for (i = 0; i < 6; i++) {
       var sp = dust[(i * 3 + Math.floor(rnd() * 2)) % dust.length];
       out.push(orb(sp[0] + (rnd() - 0.5) * 4, sp[1] + (rnd() - 0.5) * 4, 0.7 + rnd() * 0.5, i % 2 ? 'ink' : 'accent'));
@@ -748,6 +647,12 @@
     }
     /* a thin accent bar on the right edge */
     out.push('<rect class="cda-bar" x="' + n2(323) + '" y="' + n2(72) + '" width="1.6" height="' + n2(10 + rnd() * 10) + '" rx=".8"/>');
+    /* quarter fan tucked into the lower-left corner */
+    var cx2 = 13.5 + rnd() * 1.5, cy2 = 289 - rnd() * 1.5;
+    var crs = [15 + rnd() * 3, 24 + rnd() * 3, 33 + rnd() * 3];
+    for (i = 0; i < crs.length; i++) out.push('<path class="cda-fanarc' + (i === 1 ? ' cda-fanarc--accent' : '') + '" d="' + arcAt(cx2, cy2, crs[i], -84, -6) + '"/>');
+    out.push('<path class="cda-ray cda-ray--accent" d="M' + n2(cx2) + ' ' + n2(cy2) + ' L' + n2(cx2 + 46 * Math.cos(-45 * Math.PI / 180)) + ' ' + n2(cy2 + 46 * Math.sin(-45 * Math.PI / 180)) + '"/>');
+    out.push(orb(cx2 + 34, cy2 - 20, 1.2, 'accent'));
     out.push('<g class="cda-stars">' + starField(rnd, 2 + Math.floor(rnd() * 2)) + '</g>');
     return out.join('');
   }
@@ -775,6 +680,11 @@
     out.push(ringlet(288, 272, 2.0, ''));
     out.push(orb(303, 262, 1.3, 'alt'));
     out.push(ringlet(314, 268, 1.4, 'ink'));
+    /* two wavelets + beads in the lower-left corner */
+    out.push('<path class="cda-wave cda-wave--accent" d="' + wavePath(14, 262 + rnd() * 2, 44, 1.7, 2) + '"/>');
+    out.push('<path class="cda-wave" d="' + wavePath(18 + rnd() * 3, 273 + rnd() * 2, 34, 1.3, 2) + '"/>');
+    out.push(ringlet(52, 279, 1.9, ''));
+    out.push(orb(40, 254, 1.2, 'alt'));
     out.push('<g class="cda-stars">' + starField(rnd, 2 + Math.floor(rnd() * 2)) + '</g>');
     return out.join('');
   }
@@ -784,7 +694,7 @@
     var out = [];
     var tones = ['accent', 'alt', 'ink'];
     function noise(x, y) {
-      return Math.hypot(x - 170, y - 150) < 139 || (x > 262 && y > 228 && y < 252) || (x > 268 && y < 68) || (x > 284 && x < 322 && y > 120 && y < 180);
+      return Math.hypot(x - 170, y - 150) < 139 || (x > 268 && y < 68) || (x > 284 && x < 322 && y > 120 && y < 180);
     }
     function scatter(box, count) {
       for (var i = 0; i < count; i++) {
@@ -799,6 +709,7 @@
     }
     scatter([14, 14, 84, 58], 8);
     scatter([13, 102, 30, 204], 5);
+    scatter([14, 242, 80, 286], 6);
     scatter([270, 254, 326, 288], 7);
     scatter([319, 74, 327, 112], 4);
     out.push('<g class="cda-stars">' + starField(rnd, 2 + Math.floor(rnd() * 2)) + '</g>');
@@ -831,6 +742,10 @@
     /* two tiny notes in the right band above the notch */
     out.push(note(321.5, 86, 0.66, 4, ''));
     out.push(note(322.5, 103, 0.58, -6, 'accent'));
+    /* a pair of notes + a short wavelet in the lower-left corner */
+    out.push(note(33 + rnd() * 3, 275 + rnd() * 2, 0.82, -6 + rnd() * 8, 'accent'));
+    out.push(note(48 + rnd() * 3, 262 + rnd() * 3, 0.66, 5 + rnd() * 6, ''));
+    out.push('<path class="cda-wave" d="' + wavePath(15, 283.5, 30, 1.0, 2) + '"/>');
     out.push('<g class="cda-stars">' + starField(rnd, 2 + Math.floor(rnd() * 2)) + '</g>');
     return out.join('');
   }
@@ -853,54 +768,48 @@
     var pal = paletteOf(a);
     var motif = motifFor(a, pal, disc);
     var name = String(a.name == null ? '' : a.name).trim();
-    var artist = String(a.artist == null ? '' : a.artist).trim();
     var year = a.releaseYear != null && a.releaseYear !== '' ? String(a.releaseYear) : (a.year != null ? String(a.year) : '');
     var catalog = a.catalog ? String(a.catalog).replace(/\s+/g, ' ').trim() : '';
     var side = sideLetter(disc);
 
-    var seedText = [(a.id != null ? a.id : ''), (a.neteaseId != null ? a.neteaseId : ''), name].join('|') + '#' + disc;
+    /* The info-cache "refresh art" action stores a new artSeed on the album;
+       adding it to the seed changes the decoration (and, among near-tied
+       palette families, the drawn motif). Callers without artSeed keep the
+       exact old seed. */
+    var seedText = [(a.id != null ? a.id : ''), (a.neteaseId != null ? a.neteaseId : ''), name,
+      (a.artSeed != null ? String(a.artSeed) : '')].join('|') + '#' + disc;
     var rnd = mulberry32(hashString(seedText));
+    var motto = mottoFor(motif, mulberry32(hashString(seedText + '|motto')));
 
-    var title = fitTitle(name, 72, 3);
-
-    /* ---- SVG: frame, arcs, lettering, botanicals, stars ---- */
+    /* ---- SVG: frame, arcs, lettering, decoration ---- */
     var svg = [];
     svg.push('<rect class="cda-frame cda-frame--outer" x="5.5" y="5.5" width="329" height="289" rx="10"/>');
     svg.push('<rect class="cda-frame cda-frame--inner" x="8.5" y="8.5" width="323" height="283" rx="7"/>');
 
-    /* top band: 198deg .. 342deg */
+    /* top band: 198deg .. 342deg - label + format lettering */
     svg.push('<path class="cda-ring" d="' + arcPath(119.5, 198, 342) + '"/>');
     svg.push('<path class="cda-ring" d="' + arcPath(134.5, 198, 342) + '"/>');
     svg.push(tick(120.5, 133.5, 198) + tick(120.5, 133.5, 342));
-    svg.push(arcText('ECHOS RECORDINGS \u00b7 COMPACT DISC \u00b7 STEREO \u00b7 33\u2153 RPM', 5.9, 1.1, 127, 270, 1, 136));
+    svg.push(arcText('ECHOS RECORDINGS \u00b7 COMPACT DISC \u00b7 STEREO \u00b7 44.1 KHZ', 5.9, 1.1, 127, 270, 1, 136));
 
-    /* bottom band: 18deg .. 162deg */
+    /* bottom band: 18deg .. 162deg - a short motto only. The disc / side /
+       year / catalogue stamp lives at the top-right and is never repeated
+       around the tray. */
     svg.push('<path class="cda-ring" d="' + arcPath(119.5, 18, 162) + '"/>');
     svg.push('<path class="cda-ring" d="' + arcPath(134.5, 18, 162) + '"/>');
     svg.push(tick(120.5, 133.5, 18) + tick(120.5, 133.5, 162));
-    svg.push(arcText('DISC ' + pad2(disc) + ' \u00b7 SIDE ' + side + ' \u00b7 ' + (year || 'ECHOS'), 5.9, 1.1, 127, 90, -1, 136));
+    svg.push(arcText(motto, 5.9, 1.1, 127, 90, -1, 136));
 
     /* decoration family: chosen from the palette (name + colour statistics)
        and the album, balanced by the seed; discNumber rotates the order. */
     svg.push('<g class="cda-deco cda-deco--' + motif + '">' + motifArt(motif, rnd) + '</g>');
 
-    /* ---- HTML text blocks ---- */
-    var artistLabel = artist ? clipMono(artist, 72, 5.9, 0.14) : '';
-    var palLabel = clipMono(pal.nameEn, 64, 5.8, 0.16);
+    /* ---- HTML: the top-right disc stamp is the only text block. The old
+       bottom-left title / artist (duplicated on the cover + booklet) and the
+       palette swatches / palette name are gone; the lower corners now carry
+       decoration instead. ---- */
     var catLabel = catalog ? 'CAT. ' + clipMono(catalog, 50, 5.8, 0.2) : '';
     var yearLabel = year ? clipMono(year, 34, 5.8, 0.2) : '';
-
-    var swatchKeys = ['bg', 'accent', 'alt', 'text'];
-    var swatches = '';
-    for (var swi = 0; swi < 4; swi++) {
-      swatches += '<i class="cda-sw cda-sw--' + swatchKeys[swi] + '"></i>';
-    }
-
-    var titleHtml = '';
-    for (var li = 0; li < title.lines.length; li++) {
-      titleHtml += (li ? '<br>' : '') + esc(title.lines[li]);
-    }
-
     var html = '';
     html += '<div class="cda-layer" data-disc="' + disc + '" data-motif="' + motif + '">';
     html += '<span class="cda-paper"></span>';
@@ -911,14 +820,6 @@
       '<span class="cda-id-rule"></span>' +
       (yearLabel ? '<span class="cda-year">' + esc(yearLabel) + '</span>' : '') +
       (catLabel ? '<span class="cda-cat">' + esc(catLabel) + '</span>' : '') +
-      '</div>';
-    html += '<div class="cda-title cda-title--' + title.size + '">' +
-      (artistLabel ? '<p class="cda-kicker">' + esc(artistLabel) + '</p>' : '') +
-      '<p class="cda-name">' + titleHtml + '</p>' +
-      '</div>';
-    html += '<div class="cda-pal">' +
-      '<span class="cda-swatches" aria-hidden="true">' + swatches + '</span>' +
-      (palLabel ? '<span class="cda-palname">' + esc(palLabel) + '</span>' : '') +
       '</div>';
     html += '</div>';
     return html;

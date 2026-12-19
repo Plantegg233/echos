@@ -226,80 +226,10 @@
   color: color-mix(in srgb, var(--cda-ink) 70%, transparent);
 }
 
-/* ---- bottom-left block: artist + fitted title ---------------------------- */
-.cda-title {
-  position: absolute;
-  left: 13px;
-  bottom: 12px;
-  z-index: 2;
-  width: 76px;
-  text-align: left;
-  color: var(--cda-ink);
-}
-.cda-kicker {
-  margin: 0 0 3px;
-  font-family: var(--font-mono, 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace);
-  font-size: 5.9px;
-  line-height: 1.3;
-  letter-spacing: .14em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: color-mix(in srgb, var(--cda-ink) 72%, transparent);
-}
-.cda-name {
-  margin: 0;
-  font-family: var(--font-serif, 'Instrument Serif', 'Noto Serif SC', 'Songti SC', 'SimSun', serif);
-  font-weight: 400;
-  line-height: 1.06;
-  letter-spacing: .005em;
-  font-feature-settings: 'liga' 1, 'kern' 1;
-  overflow-wrap: normal;
-  word-break: normal;
-  color: var(--cda-ink);
-}
-.cda-title--17 .cda-name { font-size: 17px; }
-.cda-title--16 .cda-name { font-size: 16px; }
-.cda-title--15 .cda-name { font-size: 15px; }
-.cda-title--14 .cda-name { font-size: 14px; }
-.cda-title--13 .cda-name { font-size: 13px; }
-.cda-title--12 .cda-name { font-size: 12px; }
-.cda-title--11 .cda-name { font-size: 11px; }
-.cda-title--10 .cda-name { font-size: 10px; }
-
-/* ---- bottom-right block: palette swatches + name ------------------------- */
-.cda-pal {
-  position: absolute;
-  right: 14px;
-  bottom: 52px;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-}
-.cda-swatches { display: flex; gap: 3px; }
-.cda-sw {
-  display: block;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--cda-accent);
-  box-shadow: 0 0 0 .5px color-mix(in srgb, var(--cda-ink) 30%, transparent);
-}
-.cda-sw--bg { background: var(--cda-paper); }
-.cda-sw--accent { background: var(--cda-accent); }
-.cda-sw--alt { background: var(--cda-alt); }
-.cda-sw--text { background: var(--cda-ink); }
-.cda-palname {
-  font-size: 5.8px;
-  letter-spacing: .16em;
-  margin-right: -.16em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  color: color-mix(in srgb, var(--cda-ink) 68%, transparent);
-}
+/* (The bottom-left album title + artist block and the bottom-right palette
+   swatches + name were removed in the slot-page redesign: the title and
+   artist repeat the cover and booklet, and the palette is felt through the
+   page's own colours. The lower corners now belong to the decoration.) */
 
 /* ---- motion: a quiet fade-in and a slow star twinkle --------------------- */
 @keyframes cda-fade {

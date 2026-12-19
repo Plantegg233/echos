@@ -419,8 +419,12 @@
   }
 
   // Deterministic name for a palette's colours. Accepts { bg, accent, alt }.
+  // Optional `salt` (1.1.2 batch 3, 清除信息缓存) re-rolls which noun / mood /
+  // tone are picked from the same sleeve-derived pools, so refreshing the info
+  // cache gives a visibly different poetic name while keeping the old,
+  // salt-less calls byte-for-byte compatible.
   // Returns the display name plus the chosen parts (handy for audits/tests).
-  function namePalette(palette) {
+  function namePalette(palette, salt) {
     const p = palette || {};
     const bgHsl = hexToHsl(typeof p.bg === 'string' ? p.bg : '#221E1A');
     const accentHsl = hexToHsl(typeof p.accent === 'string' ? p.accent : '#E39B67');
@@ -430,15 +434,16 @@
     let nouns = eligibleNouns(family, bgHsl[2], bgHsl[1]);
     if (!nouns.length) nouns = family.nouns;
     const key = paletteKey(bgHsl, accentHsl, altHsl);
-    const noun = pickFrom(nouns, key, 'noun');
+    const saltKey = (salt === undefined || salt === null || salt === '') ? '' : '|' + String(salt);
+    const noun = pickFrom(nouns, key, 'noun' + saltKey);
     // Mood must not echo a word from the noun ("Afterglow Afterglow").
     let moods = band.moods.filter(function (m) { return wordsDisjoint(noun.en, m.en); });
     if (!moods.length) moods = band.moods;
-    const mood = pickFrom(moods, key, 'mood');
+    const mood = pickFrom(moods, key, 'mood' + saltKey);
     const toneClass = toneClassFor(bgHsl[2], bgHsl[1]);
     let tones = toneClass.tones.filter(function (t) { return toneFits(t, noun, mood); });
     if (!tones.length) tones = toneClass.tones;
-    const tone = pickFrom(tones, key, 'tone');
+    const tone = pickFrom(tones, key, 'tone' + saltKey);
     return {
       name: tone.zh + noun.zh + mood.zh,
       nameEn: tone.en + ' ' + noun.en + ' ' + mood.en,
@@ -512,7 +517,19 @@
   };
 
   /* ---------- Palette extraction ---------- */
-  function buildPaletteFromClusters(clusters) {
+  // Pick one of the top sleeve-derived candidates. Without a salt this is
+  // always index 0 (legacy behaviour); a salt shifts accent / alt within the
+  // strongest candidates, so the refreshed palette still comes straight from
+  // the cover but reads differently after "清除信息缓存".
+  function saltedPick(pool, salt, key) {
+    if (!pool.length) return null;
+    if (salt === undefined || salt === null || salt === '') return pool[0];
+    const top = pool.slice(0, Math.min(3, pool.length));
+    const h = hashString(String(salt) + '|' + key);
+    return top[((h ^ (h >>> 15)) >>> 0) % top.length];
+  }
+
+  function buildPaletteFromClusters(clusters, salt) {
     const withHsl = clusters.map((c) => {
       const hsl = rgbToHsl(c.r, c.g, c.b);
       const hex = rgbToHex(c.r, c.g, c.b);
@@ -539,7 +556,8 @@
       .sort((a, b) => b.score - a.score);
     let accent;
     if (accentCandidates.length) {
-      const c = accentCandidates[0].c;
+      const pickedAccent = saltedPick(accentCandidates, salt, 'accent');
+      const c = pickedAccent.c;
       const s = clamp(Math.max(c.s, 0.48), 0.45, 0.88);
       const l = clamp(c.l, 0.36, 0.62);
       accent = hslToHex(c.h, s, l);
@@ -555,14 +573,14 @@
       .sort((a, b) => (b.count * (0.5 + b.s)) - (a.count * (0.5 + a.s)));
     let alt;
     if (altPool.length) {
-      const c = altPool[0];
+      const c = saltedPick(altPool, salt, 'alt');
       alt = hslToHex(c.h, clamp(Math.max(c.s, 0.26), 0.22, 0.8), clamp(c.l, 0.28, 0.8));
     } else {
       alt = hslToHex(bgH - 38, clamp(bgS + 0.12, 0.24, 0.66), clamp(bgHsl[2] > 0.5 ? bgHsl[2] - 0.14 : bgHsl[2] + 0.2, 0.26, 0.76));
     }
 
     const text = pickText(bg);
-    const naming = namePalette({ bg: bg, accent: accent, alt: alt });
+    const naming = namePalette({ bg: bg, accent: accent, alt: alt }, salt);
 
     return {
       name: naming.name,
@@ -575,7 +593,7 @@
     };
   }
 
-  function paletteFromImage(img) {
+  function paletteFromImage(img, salt) {
     try {
       const size = 52;
       const canvas = document.createElement('canvas');
@@ -622,13 +640,16 @@
         }
       }
       clusters = merged.slice(0, 12);
-      return buildPaletteFromClusters(clusters);
+      return buildPaletteFromClusters(clusters, salt);
     } catch (err) {
       return null;
     }
   }
 
-  function extractFromUrl(url, timeoutMs = 6000) {
+  // extractFromUrl(url, timeoutMs = 6000, salt?) — the optional third argument
+  // re-rolls the palette variant for the same cover; older two-argument calls
+  // keep their exact previous behaviour.
+  function extractFromUrl(url, timeoutMs = 6000, salt) {
     return new Promise((resolve) => {
       if (!url) { resolve(null); return; }
       let settled = false;
@@ -639,7 +660,7 @@
       const timer = setTimeout(() => finish(null), timeoutMs);
       img.onload = () => {
         clearTimeout(timer);
-        try { finish(paletteFromImage(img)); } catch (err) { finish(null); }
+        try { finish(paletteFromImage(img, salt)); } catch (err) { finish(null); }
       };
       img.onerror = () => { clearTimeout(timer); finish(null); };
       img.src = url;

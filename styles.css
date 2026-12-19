@@ -525,6 +525,10 @@ html[data-theme="night"] .slot-shadow { background: radial-gradient(ellipse at 5
 
 .in-tray { position: absolute; left: 50%; top: 50%; width: 178px; height: 178px; transform: translate(-50%, -50%); z-index: 3; transition: opacity .3s ease, visibility .3s; cursor: pointer; }
 .in-tray.is-away { opacity: 0; visibility: hidden; pointer-events: none; }
+/* v112 batch3 #7: the slot a disc was just pulled out of empties AT ONCE —
+   no fading "ghost CD", no opacity ramp: the disc simply is not there. */
+.in-tray.slot-ghost { opacity: 0; visibility: hidden; pointer-events: none; transition: none !important; }
+.in-tray.slot-ghost .disc { transition: none !important; }
 .inspect-case:not(.is-open) .in-tray { pointer-events: none; }
 /* no filter on .disc: a filter flattens its preserve-3d faces and turns the
    disc's 3D rotation into an orthographic squash */
@@ -1394,7 +1398,7 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .68; }
 }
 /* the open book turns around the hinge seam, not the base centre */
 .inspect-case.is-open { transform-origin: 0% 50%; }
-.inspect-case.is-open .insp-lid { --lid-angle: -152deg; }
+.inspect-case.is-open .insp-lid { --lid-angle: -112deg; }
 .inspect-case.is-open .insp-lid .lf-back { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); }
 .inspect-rig.is-arriving .inspect-case { opacity: 0; }
 /* The recommendation switcher rebuilds the case and immediately opens it.
@@ -4127,7 +4131,10 @@ html[data-theme="night"] .deck .deck-console {
    4px in front of the lid's inside face: --page-z rises to 23px in
    caseSyncPages so the turned page paints and hit-tests above the lid, and
    the registered @property lets the depth ease back as the page returns. */
-.inspect-case.is-multi .cd-page.is-flipped { --page-rot: -112deg; --page-z: 23px; }
+/* v112 batch3 #1: a turned page rests just in front of the open lid (-112deg)
+   with a ~3° wedge gap (page at -109deg + translateZ 23px over the lid's 17px),
+   so it hugs the cover instead of poking up into the air. */
+.inspect-case.is-multi .cd-page.is-flipped { --page-rot: -109deg; --page-z: 23px; }
 /* one-frame snap used when the lid closes fast or the case is cloned for a
    return flight: no page may stay folded over the lid */
 .inspect-case.is-multi .cd-page.is-page-snap { transition: none !important; }

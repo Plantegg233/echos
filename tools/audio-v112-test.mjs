@@ -332,10 +332,14 @@ const PAGE_SETUP = `(() => {
       { id: 'nope1', no: 1, name: 'Nope 1', durationMs: 6000 },
       { id: 'nope2', no: 2, name: 'Nope 2', durationMs: 6000 }
     ]),
+    /* B7 auto-advance runs with the default state (autoChangeDisc off): at a
+       disc's last track playback loops back to that disc's first track, so the
+       linear t1 -> t2 -> t3 walk below must stay on one disc. Cross-disc
+       auto-change is covered by the multi-disc e2e tool instead. */
     e2e: A.make('test-e2e', [
       { id: 't1', disc: 1, no: 1, name: 'E2E 1', durationMs: 6000 },
       { id: 't2', disc: 1, no: 2, name: 'E2E 2', durationMs: 6000 },
-      { id: 't3', disc: 2, no: 1, name: 'E2E 3', durationMs: 6000 }
+      { id: 't3', disc: 1, no: 3, name: 'E2E 3', durationMs: 6000 }
     ])
   };
 
@@ -390,6 +394,9 @@ const PAGE_SETUP = `(() => {
     player.discOnDeck = false;
     player.albumId = null;
     player.trackIndex = 0;
+    player.disc = 1;
+    player.deckRx = 16;
+    player.deckRy = -18;
     player.clockBase = 0;
     player.clockStart = 0;
     player.duration = 0;

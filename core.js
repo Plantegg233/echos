@@ -9,6 +9,8 @@
   const PAL = window.EchosPalette || null;
   const STORAGE_KEY = 'echos.v2';
   const LEGACY_KEY = 'echos.v1';
+  /* 1.1.2 batch 3 「清除信息缓存」: per-album artSeed + palette overrides */
+  const INFO_KEY = STORAGE_KEY + '.info';
   const IS_FILE = location.protocol === 'file:';
   /* The standalone build is marked in its <head>. Treat it as remote-capable
      no matter how it is opened: file://, an HTTP preview, a chat app's
@@ -293,6 +295,7 @@
   }
 
   function loadStoredState() {
+    loadInfoCache();
     const stored = readStore(STORAGE_KEY);
     const legacy = stored ? null : readStore(LEGACY_KEY);
     const src = stored || legacy || {};
@@ -325,6 +328,188 @@
         removedSeeds: Array.from(removedSeeds), customAlbums: customAlbums.map(serializeAlbum)
       }));
     } catch (err) { /* storage can be full or blocked — the session still works */ }
+  }
+
+  /* --------------------------------------------------------------------------
+     album info cache (echos.v2.info) — 1.1.2 batch 3 「清除信息缓存」
+     Written by window.EchosInfo.refresh(): a per-album random artSeed plus a
+     palette override re-extracted from the cover with a salted pick. The base
+     seed / custom album records are never modified: overrides are merged onto
+     the album views produced by buildCatalog()/getAlbum(), so clear() falls
+     back to the default palette + artSeed without touching saved library data.
+     -------------------------------------------------------------------------- */
+  let infoCache = null;
+  let libraryLoaded = false;
+
+  function readInfoCache() {
+    const raw = readStore(INFO_KEY);
+    if (raw && raw.version === 1 && raw.albums && typeof raw.albums === 'object' && !Array.isArray(raw.albums)) {
+      return { version: 1, albums: raw.albums };
+    }
+    return { version: 1, albums: {} };
+  }
+
+  function loadInfoCache() {
+    infoCache = readInfoCache();
+    return infoCache;
+  }
+
+  function infoEntryFor(albumId) {
+    if (!infoCache) infoCache = readInfoCache();
+    const albums = infoCache && infoCache.albums;
+    const entry = albums ? albums[String(albumId)] : null;
+    return entry && typeof entry === 'object' ? entry : null;
+  }
+
+  /* Override-merged shallow copy of an album (base record stays untouched). */
+  function applyAlbumInfo(album) {
+    if (!album || album.id == null) return album;
+    const info = infoEntryFor(album.id);
+    if (!info) return album;
+    const out = Object.assign({}, album);
+    const seed = Number(info.artSeed);
+    if (isFinite(seed) && seed >= 0) out.artSeed = Math.floor(seed) >>> 0;
+    if (info.palette && typeof info.palette === 'object') out.palette = makePalette(info.palette, album.name);
+    return out;
+  }
+
+  function randomUint32() {
+    try {
+      const c = window.crypto || (typeof crypto !== 'undefined' ? crypto : null);
+      if (c && typeof c.getRandomValues === 'function') {
+        const buf = new Uint32Array(1);
+        c.getRandomValues(buf);
+        return buf[0] >>> 0;
+      }
+    } catch (err) { /* fall through to Math.random */ }
+    return Math.floor(Math.random() * 0x100000000) >>> 0;
+  }
+
+  /* Albums eligible for info overrides: active seeds + custom albums, deduped. */
+  function infoEligibleAlbums() {
+    const list = [];
+    const seen = new Set();
+    seedAlbums.forEach(function (a) {
+      if (!a || removedSeeds.has(a.id) || seen.has(a.id)) return;
+      seen.add(a.id); list.push(a);
+    });
+    customAlbums.forEach(function (a) {
+      if (!a || seen.has(a.id)) return;
+      seen.add(a.id); list.push(a);
+    });
+    return list;
+  }
+
+  /* Cover URL for palette extraction: relative bundled covers load directly
+     (coverUrl), remote sleeves go through the same proxy as the UI. */
+  function infoCoverUrl(album) {
+    const c = album && album.cover ? String(album.cover) : '';
+    if (!c) return '';
+    return coverUrl(album, 600);
+  }
+
+  /* Re-roll artSeed + paletteSalt for every active seed / custom album and
+     re-extract the palette from the sleeve with that salt. Resolves only after
+     echos.v2.info + echos.v2 state are persisted (safe to reload on resolve).
+     Palette extraction failures keep the previous colours (seed/salt still
+     refresh) and are counted in `failed`; the promise rejects only when the
+     library is not loaded or the info cache cannot be written. */
+  async function refreshInfo(options) {
+    options = options || {};
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+    const notify = function (done, total, current, failedCount) {
+      if (!onProgress) return;
+      try {
+        onProgress({ done: done, total: total, current: current || '', failed: failedCount || 0 });
+      } catch (err) { /* a progress listener must never break the refresh */ }
+    };
+    if (!libraryLoaded) throw new Error('专辑数据尚未加载，请稍后再试。');
+    const albums = infoEligibleAlbums();
+    const total = albums.length;
+    const paletteApi = window.EchosPalette || PAL;
+    const currentInfo = readInfoCache();
+    const nextAlbums = Object.assign({}, currentInfo.albums);
+    let failedCount = 0;
+    let done = 0;
+    let cursor = 0;
+    notify(0, total, '', 0);
+    const runAlbum = async function (album) {
+      const artSeed = randomUint32();
+      const paletteSalt = randomUint32();
+      let palette = null;
+      try {
+        if (paletteApi && typeof paletteApi.extractFromUrl === 'function') {
+          const url = infoCoverUrl(album);
+          if (url) {
+            const found = await paletteApi.extractFromUrl(url, 5500, paletteSalt);
+            if (found && typeof found === 'object') {
+              palette = typeof paletteApi.normalizePalette === 'function'
+                ? paletteApi.normalizePalette(found, album.name)
+                : found;
+            }
+          }
+        }
+      } catch (err) { palette = null; }
+      if (!palette) {
+        /* Extraction failed (offline / CORS / timeout): keep the album's
+           current colours (previous override if any, else the base palette)
+           and still refresh artSeed + salt so the inner art changes. */
+        failedCount += 1;
+        const prev = nextAlbums[album.id];
+        palette = makePalette(prev && prev.palette ? prev.palette : album.palette, album.name);
+      }
+      nextAlbums[album.id] = { artSeed: artSeed, paletteSalt: paletteSalt, palette: palette };
+      done += 1;
+      notify(done, total, album.name, failedCount);
+    };
+    const worker = async function () {
+      while (cursor < albums.length) {
+        const album = albums[cursor];
+        cursor += 1;
+        await runAlbum(album);
+      }
+    };
+    const workers = [];
+    for (let w = 0; w < Math.min(3, total); w++) workers.push(worker());
+    await Promise.all(workers);
+    const next = { version: 1, albums: nextAlbums };
+    try {
+      localStorage.setItem(INFO_KEY, JSON.stringify(next));
+    } catch (err) {
+      throw new Error('无法写入本地缓存，刷新失败。');
+    }
+    infoCache = next;
+    saveState();
+    buildCatalog();
+    return { ok: true, count: done, failed: failedCount };
+  }
+
+  /* Drop the info cache only (palettes fall back to the base records). */
+  function clearInfo() {
+    try { localStorage.removeItem(INFO_KEY); } catch (err) { /* ignore */ }
+    infoCache = { version: 1, albums: {} };
+    if (libraryLoaded || seedAlbums.length || customAlbums.length) buildCatalog();
+  }
+
+  /* 重置网页: delete every `echos.*` key from localStorage + sessionStorage,
+     leaving any other origin data untouched. Does not reload — the caller
+     (community) does that after this returns. */
+  function resetSite() {
+    const removePrefixed = function (storage) {
+      if (!storage) return;
+      try {
+        const keys = [];
+        const n = Number(storage.length) || 0;
+        for (let i = 0; i < n; i++) {
+          const key = storage.key(i);
+          if (typeof key === 'string' && key.indexOf('echos.') === 0) keys.push(key);
+        }
+        keys.forEach(function (k) { storage.removeItem(k); });
+      } catch (err) { /* blocked storage — nothing else we can do */ }
+    };
+    removePrefixed(window.localStorage);
+    removePrefixed(window.sessionStorage);
+    infoCache = { version: 1, albums: {} };
   }
 
   /* --------------------------------------------------------------------------
@@ -685,6 +870,7 @@
     customAlbums.forEach(function (a) {
       if (!a.catalog) { maxCode += 1; a.catalog = 'ECH-' + pad3(maxCode); usedCodes.add(a.catalog); }
     });
+    libraryLoaded = true;
   }
 
   function nextCatalogCode() {
@@ -736,7 +922,10 @@
 
   function buildCatalog() {
     const active = seedAlbums.filter(function (s) { return !removedSeeds.has(s.id); });
-    allCatalog = sortCatalog(active.concat(customAlbums));
+    /* Merge echos.v2.info overrides (artSeed + palette) onto fresh copies so
+       the base seed/custom records — and what saveState() persists — stay
+       untouched and clear() falls back to the default look. */
+    allCatalog = sortCatalog(active.concat(customAlbums)).map(applyAlbumInfo);
     const libs = window.EchosLibraries;
     const visible = (libs && typeof libs.applyFilter === 'function') ? libs.applyFilter(allCatalog) : allCatalog.slice();
     /* Catalog numbers are scoped to the active library: ECH-001… follow the
@@ -755,14 +944,15 @@
   function getAlbum(id) {
     const key = String(id);
     for (let i = 0; i < catalog.length; i++) if (catalog[i].id === key) return catalog[i];
-    return recommendationAlbums.get(key) || null;
+    const rec = recommendationAlbums.get(key);
+    return rec ? applyAlbumInfo(rec) : null;
   }
 
   function registerRecommendationAlbum(album) {
     if (!album || album.id == null) return null;
     const key = String(album.id);
     recommendationAlbums.set(key, album);
-    return album;
+    return applyAlbumInfo(album);
   }
 
   function clearRecommendationAlbums() {
@@ -1903,7 +2093,7 @@
      simply references these identifiers; window.Echos is a small debug hook) */
   window.Echos = {
     version: '1.1.2',
-    keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
+    keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, INFO_KEY: INFO_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
     get networkMode() { return NET.mode; },
     resolveNetworkMode: resolveNetworkMode,
     state: state, get catalog() { return catalog; }, get player() { return player; },
@@ -1923,6 +2113,15 @@
     repairStaleDiscs: repairStaleDiscs,
     saveState: saveState,
     fmtTime: fmtTime, shortError: shortError
+  };
+  /* 1.1.2 batch 3 data management (long-press logo → 数据管理). Community calls
+     refresh() then location.reload(); resetSite() only clears `echos.*` data and
+     returns, then community reloads. */
+  window.EchosInfo = {
+    refresh: refreshInfo,
+    clear: clearInfo,
+    resetSite: resetSite,
+    key: INFO_KEY
   };
   /* extras.js's liner reader resolves albums through window.getAlbum; keep
      recommendation snapshots and library records reachable from there. */

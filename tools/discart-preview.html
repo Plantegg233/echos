@@ -119,7 +119,7 @@
 <body>
 <header>
   <h1>CD 内页装饰 · EchosDiscArt.pageArt()</h1>
-  <p>340 × 300 页面 · 托盘直径 232px · 盘 178px · 右中缺口 30×54px。装饰母题由调色板与专辑决定（flora 花卉 / celestial 星月 / geometric 几何 / tide 潮汐 / confetti 彩纸 / sound 声纹），每碟轮换。<br>每张专辑：带托盘（日 / 夜）+ 裸页（日 / 夜），每碟各一页。</p>
+  <p>340 × 300 页面 · 托盘直径 232px · 盘 178px · 右中缺口 30×54px。装饰母题由调色板与专辑决定（flora 花卉 / celestial 星月 / geometric 几何 / tide 潮汐 / confetti 彩纸 / sound 声纹），每碟轮换；整页只有右上的 DISC/SIDE/年份/编号印章与弧形文字，不再印专辑名、歌手与色板。<br>每张专辑：带托盘（日 / 夜）+ 裸页（日 / 夜），每碟各一页。末尾两张是同一张 SWAG II 换 artSeed 的对照页。</p>
   <div id="status">正在加载专辑…</div>
 </header>
 <main id="albums"></main>
@@ -163,6 +163,15 @@
     { id: 'synth:vinyl', catalog: 'SYN-02', synth: {
       name: 'Sessions at the Roundhouse', artist: 'The Echos', releaseYear: 2023, discs: [6, 5],
       palette: { nameZh: '唱片律动', nameEn: 'Vinyl Groove', bg: '#4A3428', text: '#F2E7D8', accent: '#C98B4B', alt: '#8C6A4F', swatch: ['#4A3428', '#C98B4B', '#8C6A4F', '#F2E7D8'] }
+    } },
+    /* artSeed pairing: same album + palette, two seeds -> two different pages */
+    { id: 'synth:swag-a', catalog: 'ECH-003', synth: {
+      name: 'SWAG II', artist: 'Justin Bieber', releaseYear: 2025, discs: [4, 4], artSeed: 11,
+      palette: { nameZh: '珊瑚晴昼', nameEn: 'Coral Daylight', bg: '#F4BAC8', text: '#1B1612', accent: '#CD7085', alt: '#B88794', swatch: ['#F4BAC8', '#CD7085', '#B88794', '#1B1612'] }
+    } },
+    { id: 'synth:swag-b', catalog: 'ECH-003', synth: {
+      name: 'SWAG II', artist: 'Justin Bieber', releaseYear: 2025, discs: [4, 4], artSeed: 29,
+      palette: { nameZh: '珊瑚晴昼', nameEn: 'Coral Daylight', bg: '#F4BAC8', text: '#1B1612', accent: '#CD7085', alt: '#B88794', swatch: ['#F4BAC8', '#CD7085', '#B88794', '#1B1612'] }
     } }
   ];
 
@@ -179,6 +188,7 @@
       });
       return {
         id: id, name: s.name, artist: s.artist, releaseYear: s.releaseYear, catalog: target.catalog, tracks: st,
+        artSeed: s.artSeed != null ? s.artSeed : undefined,
         palette: window.EchosPalette.normalizePalette(s.palette, s.name)
       };
     }
@@ -271,7 +281,7 @@
     var head = document.createElement('div');
     head.className = 'album-head';
     head.innerHTML = '<h2>' + esc(album.name) + '</h2>' +
-      '<span class="meta">' + esc(album.artist) + ' · ' + esc(album.releaseYear || '—') + ' · ' + discs.length + ' 碟 · ' + esc(album.catalog || '') + ' · ' + (album.tracks ? album.tracks.length : 0) + ' 首</span>' +
+      '<span class="meta">' + esc(album.artist) + ' · ' + esc(album.releaseYear || '—') + ' · ' + discs.length + ' 碟 · ' + esc(album.catalog || '') + ' · ' + (album.tracks ? album.tracks.length : 0) + ' 首' + (album.artSeed != null ? ' · artSeed ' + esc(album.artSeed) : '') + '</span>' +
       '<span class="pal">' + sw + ' ' + esc(pal.nameEn || '') + ' <span style="opacity:.55">' + esc(pal.nameZh || '') + '</span></span>';
     section.appendChild(head);
 

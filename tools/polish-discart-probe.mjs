@@ -1,13 +1,15 @@
 /* ECHOS — CD inner-page art visual probe (discart.js / discart.css).
    Attaches to an already running Chromium/Edge with remote debugging, opens
-   tools/discart-preview.html, measures the text blocks against the tray well
-   and notch, and saves 2x section screenshots + a probe report.
+   tools/discart-preview.html, checks the redesign constraints (only the
+   top-right stamp + arc lettering are printed; no album title / artist /
+   palette swatches; the bottom arc never repeats the stamp), measures the
+   stamp against the tray well and notch, and saves section screenshots.
 
    Usage:
      node echos/tools/polish-discart-probe.mjs
    Env:
      DISCART_CDP_PORT  remote debugging port   (default 9351)
-     DISCART_URL       preview URL             (default http://127.0.0.1:4173/tools/discart-preview.html)
+     DISCART_URL       preview URL             (default http://127.0.0.1:4176/tools/discart-preview.html)
      DISCART_OUT       output directory        (default <workspace>/.tmp-frames)
    Requires Node 22+ (global WebSocket / fetch). Start the browser outside the
    sandbox, e.g.:
@@ -18,7 +20,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const PORT = process.env.DISCART_CDP_PORT || '9351';
-const TARGET_URL = process.env.DISCART_URL || 'http://127.0.0.1:4173/tools/discart-preview.html';
+const TARGET_URL = process.env.DISCART_URL || 'http://127.0.0.1:4176/tools/discart-preview.html';
 const OUT = process.env.DISCART_OUT || 'E:\\DSH\\Workspace\\ART\\.tmp-frames';
 mkdirSync(OUT, { recursive: true });
 
@@ -86,12 +88,18 @@ async function main() {
     process.exit(2);
   }
   await sleep(1400); // fonts, fade-in, stars
-  const info = await evaluate('({ results: window.__PREVIEW_RESULTS, fonts: { serif: document.fonts.check("12px \\"Instrument Serif\\""), mono: document.fonts.check("12px \\"DM Mono\\""), noto: document.fonts.check("12px \\"Noto Serif SC\\"") }, titleFont: getComputedStyle(document.querySelector(".cda-name")).fontFamily, arcFont: getComputedStyle(document.querySelector(".cda-arc")).fontFamily, scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth })');
+  const info = await evaluate('({ results: window.__PREVIEW_RESULTS, fonts: { serif: document.fonts.check("12px \\"Instrument Serif\\""), mono: document.fonts.check("12px \\"DM Mono\\""), noto: document.fonts.check("12px \\"Noto Serif SC\\"") }, stampFont: getComputedStyle(document.querySelector(".cda-year")).fontFamily, arcFont: getComputedStyle(document.querySelector(".cda-arc")).fontFamily, scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth })');
 
   const report = await evaluate(`(() => {
     const out = { problems: [], pages: [], overflow: [], layer: null, colors: [] };
     for (const al of document.querySelectorAll('.album')) {
       const name = al.getAttribute('data-album');
+      const head = al.querySelector('.album-head');
+      const titleText = head && head.querySelector('h2') ? head.querySelector('h2').textContent : '';
+      const metaParts = head && head.querySelector('.meta') ? head.querySelector('.meta').textContent.split(' · ') : [];
+      const artistText = metaParts[0] || '';
+      const pRes = (window.__PREVIEW_RESULTS || []).find(r => r.name === name);
+      const palName = (pRes && pRes.palette && pRes.palette.nameEn) || '';
       for (const cd of al.querySelectorAll('.cd')) {
         const bare = cd.classList.contains('bare');
         const cr = cd.getBoundingClientRect();
@@ -102,7 +110,30 @@ async function main() {
         if (Math.abs(lr.w - 340) > 0.6 || Math.abs(lr.h - 300) > 0.6 || Math.abs(lr.x) > 0.6 || Math.abs(lr.y) > 0.6) {
           out.problems.push(name + ' layer rect ' + JSON.stringify(lr));
         }
-        const blocks = [...cd.querySelectorAll('.cda-id, .cda-title, .cda-pal')].map(el => ({ cls: el.className, rect: rel(el.getBoundingClientRect()) }));
+        /* redesign: only the top-right stamp is HTML; the removed blocks must be gone */
+        for (const sel of ['.cda-title', '.cda-pal', '.cda-name', '.cda-palname', '.cda-kicker', '.cda-swatches', '.cda-sw']) {
+          if (cd.querySelector(sel)) out.problems.push(name + ' still contains ' + sel);
+        }
+        const text = (layer.textContent || '').replace(/\s+/g, ' ');
+        if (titleText && titleText.length >= 2 && text.includes(titleText)) out.problems.push(name + ' prints the album title');
+        if (artistText && artistText.length >= 2 && text.includes(artistText)) out.problems.push(name + ' prints the artist');
+        if (palName && palName.length >= 2 && text.includes(palName)) out.problems.push(name + ' prints the palette name');
+        /* arc lettering is one <text> per glyph; split the two bands by their baseline y */
+        const arcEls = [...cd.querySelectorAll('.cda-arc')];
+        const arcOf = (top) => arcEls.filter(t => (parseFloat(t.getAttribute('y')) < 150) === top).map(t => (t.textContent || '').replace(/\s+/g, '')).join('');
+        const arcs = [arcOf(true), arcOf(false)];
+        if (!arcs[0] || !arcs[1]) out.problems.push(name + ' missing arc band ' + JSON.stringify({ top: arcs[0].length, bottom: arcs[1].length }));
+        else {
+          if (!arcs[0].startsWith('ECHOSRECORDINGS')) out.problems.push(name + ' top arc unexpected: ' + arcs[0].slice(0, 48));
+          if (/DISC|SIDE|CAT|ECH|\d/.test(arcs[1])) out.problems.push(name + ' bottom arc repeats the stamp: ' + arcs[1]);
+        }
+        const stamp = {
+          disc: (cd.querySelector('.cda-disc') || {}).textContent || '', side: (cd.querySelector('.cda-side') || {}).textContent || '',
+          year: (cd.querySelector('.cda-year') || {}).textContent || '', cat: (cd.querySelector('.cda-cat') || {}).textContent || '',
+          arcTop: arcs[0] || '', arcBottom: arcs[1] || ''
+        };
+        if (!stamp.disc || !stamp.side || !stamp.year || !stamp.cat) out.problems.push(name + ' incomplete stamp ' + JSON.stringify(stamp));
+        const blocks = [...cd.querySelectorAll('.cda-id')].map(el => ({ cls: el.className, rect: rel(el.getBoundingClientRect()) }));
         for (const b of blocks) {
           const r = b.rect;
           const pts = [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h], [r.x + r.w / 2, r.y], [r.x + r.w / 2, r.y + r.h], [r.x, r.y + r.h / 2], [r.x + r.w, r.y + r.h / 2]];
@@ -114,7 +145,7 @@ async function main() {
           const hy = Math.max(0, Math.min(r.y + r.h, 177) - Math.max(r.y, 123));
           if (hx > 0 && hy > 0) out.problems.push(name + ' ' + b.cls + ' overlaps notch ' + JSON.stringify(r));
         }
-        for (const sel of ['.cda-name', '.cda-kicker', '.cda-palname', '.cda-disc', '.cda-side', '.cda-year', '.cda-cat']) {
+        for (const sel of ['.cda-disc', '.cda-side', '.cda-year', '.cda-cat']) {
           for (const el of cd.querySelectorAll(sel)) {
             if (el.scrollWidth > el.clientWidth + 1.5) out.overflow.push(name + ' ' + sel + ' ' + el.scrollWidth + '>' + el.clientWidth + (bare ? ' bare' : ''));
           }
@@ -124,20 +155,20 @@ async function main() {
         const motif = layer.getAttribute('data-motif');
         const flowers = cd.querySelectorAll('.cda-flower').length;
         if (motif !== 'flora' && flowers > 0) out.problems.push(name + ' disc ' + layer.getAttribute('data-disc') + ' motif ' + motif + ' contains ' + flowers + ' flowers');
-        out.pages.push({ album: name, disc: layer.getAttribute('data-disc'), bare, motif, flowers, blocks });
+        out.pages.push({ album: name, disc: layer.getAttribute('data-disc'), bare, motif, flowers, blocks, stamp });
       }
     }
-    // palette wiring: the ink of the title should equal the page text colour, the paper should use --p-bg
+    // palette wiring: the stamp ink must follow --p-text and the paper must paint --p-bg
     for (const al of document.querySelectorAll('.album')) {
       const cd = al.querySelector('.cd:not(.bare)');
       if (!cd) continue;
       const layer = cd.querySelector('.cda-layer');
-      const nameEl = cd.querySelector('.cda-name');
+      const stampEl = cd.querySelector('.cda-year');
       const paper = cd.querySelector('.cda-paper');
       out.colors.push({
         album: al.getAttribute('data-album'),
         pText: getComputedStyle(cd).getPropertyValue('--p-text').trim(),
-        ink: getComputedStyle(nameEl).color,
+        ink: getComputedStyle(stampEl).color,
         bgVar: getComputedStyle(cd).getPropertyValue('--p-bg').trim(),
         paperHasBg: paper ? getComputedStyle(paper).backgroundImage.slice(0, 80) : null,
         layerColor: getComputedStyle(layer).color
@@ -154,7 +185,7 @@ async function main() {
     await new Promise(r => setTimeout(r, 300));
     const cd = row.querySelector('.cd');
     const cr = cd.getBoundingClientRect();
-    const pts = [['centre', 170, 150], ['well-up', 170, 118], ['well-left', 112, 150], ['well-right', 228, 150], ['disc-upper', 170, 100], ['notch', 303, 150], ['page-corner', 20, 20], ['page-top', 170, 8], ['above-title', 40, 250], ['pal-area', 318, 270]];
+    const pts = [['centre', 170, 150], ['well-up', 170, 118], ['well-left', 112, 150], ['well-right', 228, 150], ['disc-upper', 170, 100], ['notch', 303, 150], ['page-corner', 20, 20], ['page-top', 170, 8], ['bottom-left', 40, 250], ['bottom-right', 318, 270]];
     return pts.map(([label, x, y]) => {
       const el = document.elementFromPoint(cr.left + x, cr.top + y);
       return { label, x, y, tag: el ? el.tagName : null, cls: el ? String(el.className.baseVal != null ? el.className.baseVal : el.className) : null, inLayer: !!(el && el.closest && el.closest('.cda-layer')) };
@@ -183,7 +214,7 @@ async function main() {
     return out;
   })()`);
 
-  const slugs = ['swag', 'wall', 'bbc', 'bad', 'imok', 'neon', 'vinyl'];
+  const slugs = ['swag', 'wall', 'bbc', 'bad', 'imok', 'neon', 'vinyl', 'swaga', 'swagb'];
   const written = [];
   for (const s of shots) {
     const slug = slugs[s.index] || ('album' + s.index);
@@ -193,7 +224,7 @@ async function main() {
       captureBeyondViewport: true,
       clip: { x: Math.max(0, s.x - pad), y: Math.max(0, s.y - pad), width: s.w + pad * 2, height: s.h + pad * 2, scale: s.scale }
     });
-    const file = join(OUT, `discart2-${slug}-${s.suffix}.png`);
+    const file = join(OUT, `discart3-${slug}-${s.suffix}.png`);
     writeFileSync(file, Buffer.from(res.data, 'base64'));
     written.push(file);
   }
@@ -210,9 +241,12 @@ async function main() {
   const motifLines = [];
   const seen = new Set();
   for (const p of report.pages) {
-    if (p.bare || seen.has(p.album + '#' + p.disc)) continue;
-    seen.add(p.album + '#' + p.disc);
-    motifLines.push(p.album + ' disc ' + p.disc + ': ' + p.motif + ' (flowers ' + p.flowers + ')');
+    if (p.bare) continue;
+    const key = p.album + '#' + p.disc + '#' + p.stamp.cat + '#' + p.stamp.year + '#' + p.stamp.arcBottom;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    motifLines.push(p.album + ' [' + p.stamp.cat + '] disc ' + p.disc + ': ' + p.motif + ' (flowers ' + p.flowers + ') | arc: ' + p.stamp.arcBottom +
+      ' | stamp: ' + p.stamp.disc + ' ' + p.stamp.side + ' ' + p.stamp.year + ' ' + p.stamp.cat);
   }
   console.log('motifs:\n' + motifLines.join('\n'));
   console.log('screenshots:');

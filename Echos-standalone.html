@@ -558,6 +558,10 @@ html[data-theme="night"] .slot-shadow { background: radial-gradient(ellipse at 5
 
 .in-tray { position: absolute; left: 50%; top: 50%; width: 178px; height: 178px; transform: translate(-50%, -50%); z-index: 3; transition: opacity .3s ease, visibility .3s; cursor: pointer; }
 .in-tray.is-away { opacity: 0; visibility: hidden; pointer-events: none; }
+/* v112 batch3 #7: the slot a disc was just pulled out of empties AT ONCE —
+   no fading "ghost CD", no opacity ramp: the disc simply is not there. */
+.in-tray.slot-ghost { opacity: 0; visibility: hidden; pointer-events: none; transition: none !important; }
+.in-tray.slot-ghost .disc { transition: none !important; }
 .inspect-case:not(.is-open) .in-tray { pointer-events: none; }
 /* no filter on .disc: a filter flattens its preserve-3d faces and turns the
    disc's 3D rotation into an orthographic squash */
@@ -1427,7 +1431,7 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .68; }
 }
 /* the open book turns around the hinge seam, not the base centre */
 .inspect-case.is-open { transform-origin: 0% 50%; }
-.inspect-case.is-open .insp-lid { --lid-angle: -152deg; }
+.inspect-case.is-open .insp-lid { --lid-angle: -112deg; }
 .inspect-case.is-open .insp-lid .lf-back { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); }
 .inspect-rig.is-arriving .inspect-case { opacity: 0; }
 /* The recommendation switcher rebuilds the case and immediately opens it.
@@ -4160,7 +4164,10 @@ html[data-theme="night"] .deck .deck-console {
    4px in front of the lid's inside face: --page-z rises to 23px in
    caseSyncPages so the turned page paints and hit-tests above the lid, and
    the registered @property lets the depth ease back as the page returns. */
-.inspect-case.is-multi .cd-page.is-flipped { --page-rot: -112deg; --page-z: 23px; }
+/* v112 batch3 #1: a turned page rests just in front of the open lid (-112deg)
+   with a ~3° wedge gap (page at -109deg + translateZ 23px over the lid's 17px),
+   so it hugs the cover instead of poking up into the air. */
+.inspect-case.is-multi .cd-page.is-flipped { --page-rot: -109deg; --page-z: 23px; }
 /* one-frame snap used when the lid closes fast or the case is cloned for a
    return flight: no page may stay folded over the lid */
 .inspect-case.is-multi .cd-page.is-page-snap { transition: none !important; }
@@ -8748,6 +8755,157 @@ html.community-modal-open body { overflow: hidden; }
   border-color: var(--accent);
 }
 
+/* ---------------------------------------------------------- data management */
+
+.community-pane--data { padding: clamp(24px, 4.6vh, 36px) 28px clamp(26px, 4.6vh, 38px); }
+.community-data {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.community-data-unavailable,
+.community-data-error {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+.community-data-unavailable {
+  padding: 9px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+}
+.community-data-error {
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--accent);
+}
+.community-data-unavailable[hidden],
+.community-data-error[hidden] { display: none !important; }
+.community-data-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px 20px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--paper) 58%, transparent);
+  transition: border-color .25s var(--ease-soft), background .25s var(--ease-soft);
+}
+.community-data-card:hover { border-color: var(--line-strong); }
+.community-data-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.community-data-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: 20px;
+  line-height: 1.25;
+  letter-spacing: .01em;
+  color: var(--ink);
+}
+.community-data-desc {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.7;
+  letter-spacing: .02em;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.community-data-note {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--ink-faint);
+  text-wrap: balance;
+}
+.community-data-action { display: flex; align-items: center; justify-content: flex-end; }
+.community-data .pill-btn { min-width: 0; white-space: nowrap; }
+.community-data .pill-btn[disabled] { opacity: .55; cursor: default; transform: none; }
+.community-data .community-data-action-btn { min-width: 118px; justify-content: center; }
+.community-data .community-data-action-btn.is-busy { opacity: .72; pointer-events: none; }
+.community-data .community-data-reset {
+  min-width: 104px;
+  justify-content: center;
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
+  color: var(--accent);
+}
+.community-data .community-data-reset:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.community-data-progress {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 2px;
+}
+.community-data-progress[hidden] { display: none !important; }
+.community-data-progress-main {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.6;
+  letter-spacing: .02em;
+  color: var(--ink-soft);
+}
+.community-data-progress-label { min-width: 0; overflow-wrap: anywhere; }
+.community-data-progress-detail {
+  margin: 0 0 0 22px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1.6;
+  letter-spacing: .06em;
+  color: var(--ink-faint);
+  overflow-wrap: anywhere;
+}
+.community-data-progress-detail[hidden] { display: none !important; }
+.community-reset-confirm {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.community-reset-confirm[hidden] { display: none !important; }
+.community-reset-text {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+.community-reset-confirm .pill-btn { min-width: 0; padding-inline: 14px; }
+.community-reset-confirm .community-reset-ok {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+.community-reset-confirm .community-reset-ok:hover {
+  opacity: .88;
+  border-color: var(--accent);
+}
+
 /* ---------------------------------------------------- input/pointer helpers */
 
 @media (hover: none) {
@@ -8765,6 +8923,10 @@ html.community-modal-open body { overflow: hidden; }
   .community-tabs { padding: 0 20px; gap: 18px; }
   .community-pane--stats { padding-left: 20px; padding-right: 20px; }
   .community-pane--log { padding-left: 20px; padding-right: 20px; }
+  .community-pane--data { padding: 20px 20px 22px; }
+  .community-data-card { grid-template-columns: 1fr; gap: 12px; padding: 16px; }
+  .community-data-action { justify-content: flex-start; }
+  .community-data-progress-detail { margin-left: 0; }
   .community-log-toolbar { margin-left: -20px; margin-right: -20px; padding-left: 20px; padding-right: 20px; }
   .community-editor-head { padding: 20px 20px 14px; }
   .community-editor-title { font-size: 26px; }
@@ -8788,6 +8950,7 @@ html.community-modal-open body { overflow: hidden; }
   .community-tab::after,
   .community-add,
   .community-log-edit,
+  .community-data-card,
   .community-input {
     transition: none !important;
   }
@@ -9028,80 +9191,10 @@ html.community-modal-open body { overflow: hidden; }
   color: color-mix(in srgb, var(--cda-ink) 70%, transparent);
 }
 
-/* ---- bottom-left block: artist + fitted title ---------------------------- */
-.cda-title {
-  position: absolute;
-  left: 13px;
-  bottom: 12px;
-  z-index: 2;
-  width: 76px;
-  text-align: left;
-  color: var(--cda-ink);
-}
-.cda-kicker {
-  margin: 0 0 3px;
-  font-family: var(--font-mono, 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace);
-  font-size: 5.9px;
-  line-height: 1.3;
-  letter-spacing: .14em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: color-mix(in srgb, var(--cda-ink) 72%, transparent);
-}
-.cda-name {
-  margin: 0;
-  font-family: var(--font-serif, 'Instrument Serif', 'Noto Serif SC', 'Songti SC', 'SimSun', serif);
-  font-weight: 400;
-  line-height: 1.06;
-  letter-spacing: .005em;
-  font-feature-settings: 'liga' 1, 'kern' 1;
-  overflow-wrap: normal;
-  word-break: normal;
-  color: var(--cda-ink);
-}
-.cda-title--17 .cda-name { font-size: 17px; }
-.cda-title--16 .cda-name { font-size: 16px; }
-.cda-title--15 .cda-name { font-size: 15px; }
-.cda-title--14 .cda-name { font-size: 14px; }
-.cda-title--13 .cda-name { font-size: 13px; }
-.cda-title--12 .cda-name { font-size: 12px; }
-.cda-title--11 .cda-name { font-size: 11px; }
-.cda-title--10 .cda-name { font-size: 10px; }
-
-/* ---- bottom-right block: palette swatches + name ------------------------- */
-.cda-pal {
-  position: absolute;
-  right: 14px;
-  bottom: 52px;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-}
-.cda-swatches { display: flex; gap: 3px; }
-.cda-sw {
-  display: block;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--cda-accent);
-  box-shadow: 0 0 0 .5px color-mix(in srgb, var(--cda-ink) 30%, transparent);
-}
-.cda-sw--bg { background: var(--cda-paper); }
-.cda-sw--accent { background: var(--cda-accent); }
-.cda-sw--alt { background: var(--cda-alt); }
-.cda-sw--text { background: var(--cda-ink); }
-.cda-palname {
-  font-size: 5.8px;
-  letter-spacing: .16em;
-  margin-right: -.16em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  color: color-mix(in srgb, var(--cda-ink) 68%, transparent);
-}
+/* (The bottom-left album title + artist block and the bottom-right palette
+   swatches + name were removed in the slot-page redesign: the title and
+   artist repeat the cover and booklet, and the palette is felt through the
+   page's own colours. The lower corners now belong to the decoration.) */
 
 /* ---- motion: a quiet fade-in and a slow star twinkle --------------------- */
 @keyframes cda-fade {
@@ -10021,8 +10114,12 @@ html.community-modal-open body { overflow: hidden; }
   }
 
   // Deterministic name for a palette's colours. Accepts { bg, accent, alt }.
+  // Optional `salt` (1.1.2 batch 3, 清除信息缓存) re-rolls which noun / mood /
+  // tone are picked from the same sleeve-derived pools, so refreshing the info
+  // cache gives a visibly different poetic name while keeping the old,
+  // salt-less calls byte-for-byte compatible.
   // Returns the display name plus the chosen parts (handy for audits/tests).
-  function namePalette(palette) {
+  function namePalette(palette, salt) {
     const p = palette || {};
     const bgHsl = hexToHsl(typeof p.bg === 'string' ? p.bg : '#221E1A');
     const accentHsl = hexToHsl(typeof p.accent === 'string' ? p.accent : '#E39B67');
@@ -10032,15 +10129,16 @@ html.community-modal-open body { overflow: hidden; }
     let nouns = eligibleNouns(family, bgHsl[2], bgHsl[1]);
     if (!nouns.length) nouns = family.nouns;
     const key = paletteKey(bgHsl, accentHsl, altHsl);
-    const noun = pickFrom(nouns, key, 'noun');
+    const saltKey = (salt === undefined || salt === null || salt === '') ? '' : '|' + String(salt);
+    const noun = pickFrom(nouns, key, 'noun' + saltKey);
     // Mood must not echo a word from the noun ("Afterglow Afterglow").
     let moods = band.moods.filter(function (m) { return wordsDisjoint(noun.en, m.en); });
     if (!moods.length) moods = band.moods;
-    const mood = pickFrom(moods, key, 'mood');
+    const mood = pickFrom(moods, key, 'mood' + saltKey);
     const toneClass = toneClassFor(bgHsl[2], bgHsl[1]);
     let tones = toneClass.tones.filter(function (t) { return toneFits(t, noun, mood); });
     if (!tones.length) tones = toneClass.tones;
-    const tone = pickFrom(tones, key, 'tone');
+    const tone = pickFrom(tones, key, 'tone' + saltKey);
     return {
       name: tone.zh + noun.zh + mood.zh,
       nameEn: tone.en + ' ' + noun.en + ' ' + mood.en,
@@ -10114,7 +10212,19 @@ html.community-modal-open body { overflow: hidden; }
   };
 
   /* ---------- Palette extraction ---------- */
-  function buildPaletteFromClusters(clusters) {
+  // Pick one of the top sleeve-derived candidates. Without a salt this is
+  // always index 0 (legacy behaviour); a salt shifts accent / alt within the
+  // strongest candidates, so the refreshed palette still comes straight from
+  // the cover but reads differently after "清除信息缓存".
+  function saltedPick(pool, salt, key) {
+    if (!pool.length) return null;
+    if (salt === undefined || salt === null || salt === '') return pool[0];
+    const top = pool.slice(0, Math.min(3, pool.length));
+    const h = hashString(String(salt) + '|' + key);
+    return top[((h ^ (h >>> 15)) >>> 0) % top.length];
+  }
+
+  function buildPaletteFromClusters(clusters, salt) {
     const withHsl = clusters.map((c) => {
       const hsl = rgbToHsl(c.r, c.g, c.b);
       const hex = rgbToHex(c.r, c.g, c.b);
@@ -10141,7 +10251,8 @@ html.community-modal-open body { overflow: hidden; }
       .sort((a, b) => b.score - a.score);
     let accent;
     if (accentCandidates.length) {
-      const c = accentCandidates[0].c;
+      const pickedAccent = saltedPick(accentCandidates, salt, 'accent');
+      const c = pickedAccent.c;
       const s = clamp(Math.max(c.s, 0.48), 0.45, 0.88);
       const l = clamp(c.l, 0.36, 0.62);
       accent = hslToHex(c.h, s, l);
@@ -10157,14 +10268,14 @@ html.community-modal-open body { overflow: hidden; }
       .sort((a, b) => (b.count * (0.5 + b.s)) - (a.count * (0.5 + a.s)));
     let alt;
     if (altPool.length) {
-      const c = altPool[0];
+      const c = saltedPick(altPool, salt, 'alt');
       alt = hslToHex(c.h, clamp(Math.max(c.s, 0.26), 0.22, 0.8), clamp(c.l, 0.28, 0.8));
     } else {
       alt = hslToHex(bgH - 38, clamp(bgS + 0.12, 0.24, 0.66), clamp(bgHsl[2] > 0.5 ? bgHsl[2] - 0.14 : bgHsl[2] + 0.2, 0.26, 0.76));
     }
 
     const text = pickText(bg);
-    const naming = namePalette({ bg: bg, accent: accent, alt: alt });
+    const naming = namePalette({ bg: bg, accent: accent, alt: alt }, salt);
 
     return {
       name: naming.name,
@@ -10177,7 +10288,7 @@ html.community-modal-open body { overflow: hidden; }
     };
   }
 
-  function paletteFromImage(img) {
+  function paletteFromImage(img, salt) {
     try {
       const size = 52;
       const canvas = document.createElement('canvas');
@@ -10224,13 +10335,16 @@ html.community-modal-open body { overflow: hidden; }
         }
       }
       clusters = merged.slice(0, 12);
-      return buildPaletteFromClusters(clusters);
+      return buildPaletteFromClusters(clusters, salt);
     } catch (err) {
       return null;
     }
   }
 
-  function extractFromUrl(url, timeoutMs = 6000) {
+  // extractFromUrl(url, timeoutMs = 6000, salt?) — the optional third argument
+  // re-rolls the palette variant for the same cover; older two-argument calls
+  // keep their exact previous behaviour.
+  function extractFromUrl(url, timeoutMs = 6000, salt) {
     return new Promise((resolve) => {
       if (!url) { resolve(null); return; }
       let settled = false;
@@ -10241,7 +10355,7 @@ html.community-modal-open body { overflow: hidden; }
       const timer = setTimeout(() => finish(null), timeoutMs);
       img.onload = () => {
         clearTimeout(timer);
-        try { finish(paletteFromImage(img)); } catch (err) { finish(null); }
+        try { finish(paletteFromImage(img, salt)); } catch (err) { finish(null); }
       };
       img.onerror = () => { clearTimeout(timer); finish(null); };
       img.src = url;
@@ -10293,6 +10407,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   const PAL = window.EchosPalette || null;
   const STORAGE_KEY = 'echos.v2';
   const LEGACY_KEY = 'echos.v1';
+  /* 1.1.2 batch 3 「清除信息缓存」: per-album artSeed + palette overrides */
+  const INFO_KEY = STORAGE_KEY + '.info';
   const IS_FILE = location.protocol === 'file:';
   /* The standalone build is marked in its <head>. Treat it as remote-capable
      no matter how it is opened: file://, an HTTP preview, a chat app's
@@ -10577,6 +10693,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   }
 
   function loadStoredState() {
+    loadInfoCache();
     const stored = readStore(STORAGE_KEY);
     const legacy = stored ? null : readStore(LEGACY_KEY);
     const src = stored || legacy || {};
@@ -10609,6 +10726,188 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         removedSeeds: Array.from(removedSeeds), customAlbums: customAlbums.map(serializeAlbum)
       }));
     } catch (err) { /* storage can be full or blocked — the session still works */ }
+  }
+
+  /* --------------------------------------------------------------------------
+     album info cache (echos.v2.info) — 1.1.2 batch 3 「清除信息缓存」
+     Written by window.EchosInfo.refresh(): a per-album random artSeed plus a
+     palette override re-extracted from the cover with a salted pick. The base
+     seed / custom album records are never modified: overrides are merged onto
+     the album views produced by buildCatalog()/getAlbum(), so clear() falls
+     back to the default palette + artSeed without touching saved library data.
+     -------------------------------------------------------------------------- */
+  let infoCache = null;
+  let libraryLoaded = false;
+
+  function readInfoCache() {
+    const raw = readStore(INFO_KEY);
+    if (raw && raw.version === 1 && raw.albums && typeof raw.albums === 'object' && !Array.isArray(raw.albums)) {
+      return { version: 1, albums: raw.albums };
+    }
+    return { version: 1, albums: {} };
+  }
+
+  function loadInfoCache() {
+    infoCache = readInfoCache();
+    return infoCache;
+  }
+
+  function infoEntryFor(albumId) {
+    if (!infoCache) infoCache = readInfoCache();
+    const albums = infoCache && infoCache.albums;
+    const entry = albums ? albums[String(albumId)] : null;
+    return entry && typeof entry === 'object' ? entry : null;
+  }
+
+  /* Override-merged shallow copy of an album (base record stays untouched). */
+  function applyAlbumInfo(album) {
+    if (!album || album.id == null) return album;
+    const info = infoEntryFor(album.id);
+    if (!info) return album;
+    const out = Object.assign({}, album);
+    const seed = Number(info.artSeed);
+    if (isFinite(seed) && seed >= 0) out.artSeed = Math.floor(seed) >>> 0;
+    if (info.palette && typeof info.palette === 'object') out.palette = makePalette(info.palette, album.name);
+    return out;
+  }
+
+  function randomUint32() {
+    try {
+      const c = window.crypto || (typeof crypto !== 'undefined' ? crypto : null);
+      if (c && typeof c.getRandomValues === 'function') {
+        const buf = new Uint32Array(1);
+        c.getRandomValues(buf);
+        return buf[0] >>> 0;
+      }
+    } catch (err) { /* fall through to Math.random */ }
+    return Math.floor(Math.random() * 0x100000000) >>> 0;
+  }
+
+  /* Albums eligible for info overrides: active seeds + custom albums, deduped. */
+  function infoEligibleAlbums() {
+    const list = [];
+    const seen = new Set();
+    seedAlbums.forEach(function (a) {
+      if (!a || removedSeeds.has(a.id) || seen.has(a.id)) return;
+      seen.add(a.id); list.push(a);
+    });
+    customAlbums.forEach(function (a) {
+      if (!a || seen.has(a.id)) return;
+      seen.add(a.id); list.push(a);
+    });
+    return list;
+  }
+
+  /* Cover URL for palette extraction: relative bundled covers load directly
+     (coverUrl), remote sleeves go through the same proxy as the UI. */
+  function infoCoverUrl(album) {
+    const c = album && album.cover ? String(album.cover) : '';
+    if (!c) return '';
+    return coverUrl(album, 600);
+  }
+
+  /* Re-roll artSeed + paletteSalt for every active seed / custom album and
+     re-extract the palette from the sleeve with that salt. Resolves only after
+     echos.v2.info + echos.v2 state are persisted (safe to reload on resolve).
+     Palette extraction failures keep the previous colours (seed/salt still
+     refresh) and are counted in `failed`; the promise rejects only when the
+     library is not loaded or the info cache cannot be written. */
+  async function refreshInfo(options) {
+    options = options || {};
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+    const notify = function (done, total, current, failedCount) {
+      if (!onProgress) return;
+      try {
+        onProgress({ done: done, total: total, current: current || '', failed: failedCount || 0 });
+      } catch (err) { /* a progress listener must never break the refresh */ }
+    };
+    if (!libraryLoaded) throw new Error('专辑数据尚未加载，请稍后再试。');
+    const albums = infoEligibleAlbums();
+    const total = albums.length;
+    const paletteApi = window.EchosPalette || PAL;
+    const currentInfo = readInfoCache();
+    const nextAlbums = Object.assign({}, currentInfo.albums);
+    let failedCount = 0;
+    let done = 0;
+    let cursor = 0;
+    notify(0, total, '', 0);
+    const runAlbum = async function (album) {
+      const artSeed = randomUint32();
+      const paletteSalt = randomUint32();
+      let palette = null;
+      try {
+        if (paletteApi && typeof paletteApi.extractFromUrl === 'function') {
+          const url = infoCoverUrl(album);
+          if (url) {
+            const found = await paletteApi.extractFromUrl(url, 5500, paletteSalt);
+            if (found && typeof found === 'object') {
+              palette = typeof paletteApi.normalizePalette === 'function'
+                ? paletteApi.normalizePalette(found, album.name)
+                : found;
+            }
+          }
+        }
+      } catch (err) { palette = null; }
+      if (!palette) {
+        /* Extraction failed (offline / CORS / timeout): keep the album's
+           current colours (previous override if any, else the base palette)
+           and still refresh artSeed + salt so the inner art changes. */
+        failedCount += 1;
+        const prev = nextAlbums[album.id];
+        palette = makePalette(prev && prev.palette ? prev.palette : album.palette, album.name);
+      }
+      nextAlbums[album.id] = { artSeed: artSeed, paletteSalt: paletteSalt, palette: palette };
+      done += 1;
+      notify(done, total, album.name, failedCount);
+    };
+    const worker = async function () {
+      while (cursor < albums.length) {
+        const album = albums[cursor];
+        cursor += 1;
+        await runAlbum(album);
+      }
+    };
+    const workers = [];
+    for (let w = 0; w < Math.min(3, total); w++) workers.push(worker());
+    await Promise.all(workers);
+    const next = { version: 1, albums: nextAlbums };
+    try {
+      localStorage.setItem(INFO_KEY, JSON.stringify(next));
+    } catch (err) {
+      throw new Error('无法写入本地缓存，刷新失败。');
+    }
+    infoCache = next;
+    saveState();
+    buildCatalog();
+    return { ok: true, count: done, failed: failedCount };
+  }
+
+  /* Drop the info cache only (palettes fall back to the base records). */
+  function clearInfo() {
+    try { localStorage.removeItem(INFO_KEY); } catch (err) { /* ignore */ }
+    infoCache = { version: 1, albums: {} };
+    if (libraryLoaded || seedAlbums.length || customAlbums.length) buildCatalog();
+  }
+
+  /* 重置网页: delete every `echos.*` key from localStorage + sessionStorage,
+     leaving any other origin data untouched. Does not reload — the caller
+     (community) does that after this returns. */
+  function resetSite() {
+    const removePrefixed = function (storage) {
+      if (!storage) return;
+      try {
+        const keys = [];
+        const n = Number(storage.length) || 0;
+        for (let i = 0; i < n; i++) {
+          const key = storage.key(i);
+          if (typeof key === 'string' && key.indexOf('echos.') === 0) keys.push(key);
+        }
+        keys.forEach(function (k) { storage.removeItem(k); });
+      } catch (err) { /* blocked storage — nothing else we can do */ }
+    };
+    removePrefixed(window.localStorage);
+    removePrefixed(window.sessionStorage);
+    infoCache = { version: 1, albums: {} };
   }
 
   /* --------------------------------------------------------------------------
@@ -10969,6 +11268,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     customAlbums.forEach(function (a) {
       if (!a.catalog) { maxCode += 1; a.catalog = 'ECH-' + pad3(maxCode); usedCodes.add(a.catalog); }
     });
+    libraryLoaded = true;
   }
 
   function nextCatalogCode() {
@@ -11020,7 +11320,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
 
   function buildCatalog() {
     const active = seedAlbums.filter(function (s) { return !removedSeeds.has(s.id); });
-    allCatalog = sortCatalog(active.concat(customAlbums));
+    /* Merge echos.v2.info overrides (artSeed + palette) onto fresh copies so
+       the base seed/custom records — and what saveState() persists — stay
+       untouched and clear() falls back to the default look. */
+    allCatalog = sortCatalog(active.concat(customAlbums)).map(applyAlbumInfo);
     const libs = window.EchosLibraries;
     const visible = (libs && typeof libs.applyFilter === 'function') ? libs.applyFilter(allCatalog) : allCatalog.slice();
     /* Catalog numbers are scoped to the active library: ECH-001… follow the
@@ -11039,14 +11342,15 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   function getAlbum(id) {
     const key = String(id);
     for (let i = 0; i < catalog.length; i++) if (catalog[i].id === key) return catalog[i];
-    return recommendationAlbums.get(key) || null;
+    const rec = recommendationAlbums.get(key);
+    return rec ? applyAlbumInfo(rec) : null;
   }
 
   function registerRecommendationAlbum(album) {
     if (!album || album.id == null) return null;
     const key = String(album.id);
     recommendationAlbums.set(key, album);
-    return album;
+    return applyAlbumInfo(album);
   }
 
   function clearRecommendationAlbums() {
@@ -12187,7 +12491,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
      simply references these identifiers; window.Echos is a small debug hook) */
   window.Echos = {
     version: '1.1.2',
-    keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
+    keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, INFO_KEY: INFO_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
     get networkMode() { return NET.mode; },
     resolveNetworkMode: resolveNetworkMode,
     state: state, get catalog() { return catalog; }, get player() { return player; },
@@ -12207,6 +12511,15 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     repairStaleDiscs: repairStaleDiscs,
     saveState: saveState,
     fmtTime: fmtTime, shortError: shortError
+  };
+  /* 1.1.2 batch 3 data management (long-press logo → 数据管理). Community calls
+     refresh() then location.reload(); resetSite() only clears `echos.*` data and
+     returns, then community reloads. */
+  window.EchosInfo = {
+    refresh: refreshInfo,
+    clear: clearInfo,
+    resetSite: resetSite,
+    key: INFO_KEY
   };
   /* extras.js's liner reader resolves albums through window.getAlbum; keep
      recommendation snapshots and library records reachable from there. */
@@ -15185,10 +15498,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
 /* Echos — community panel.
  *
  * Hidden entry: long-press the "Echos." brand wordmark (2s, mouse / touch / pen).
- * Tabs: 数据统计 (GET/POST /api/community/stats) and 更新日志 (GET/POST/PATCH /api/changelog).
+ * Tabs: 数据统计 (GET/POST /api/community/stats), 更新日志 (GET/POST/PATCH /api/changelog)
+ * and 数据管理 (local-only: window.EchosInfo.refresh / resetSite, then location.reload()).
  * Admin controls are only ever unlocked by the server-verified GET /api/community/admin
  * reply (Bearer token in online mode, local server session in local mode). Nothing here
- * compares a client-supplied account id to anything.
+ * compares a client-supplied identity to anything.
  *
  * Public surface: window.EchosCommunity
  *   .open(tab?) .close() .reportVisit() .recordAlbumAdded(albumOrName, albumId?)
@@ -15208,6 +15522,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   var API_ROOT = '/community';
   var CHANGELOG_API = '/changelog';
   var MAX_ALBUM_ID = 160;
+  var TAB_KEYS = ['stats', 'log', 'data'];
 
   var ICON = {
     close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
@@ -15227,6 +15542,16 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     editorOpen: false,
     editor: null, // { mode: 'create'|'edit', id: string, busy: boolean }
     editorTrigger: null,
+    data: {
+      // status: idle | refreshing | reloading | resetting | error
+      status: 'idle',
+      done: 0,
+      total: 0,
+      current: '',
+      failed: 0,
+      resetConfirm: false,
+      message: ''
+    },
     visitDay: '',
     visitorId: ''
   };
@@ -15246,6 +15571,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   var statsSeq = 0;
   var logSeq = 0;
   var adminSeq = 0;
+  var dataSeq = 0;
+  var dataReloadTimer = 0;
+  var reloadPending = false;
   var visitPromise = null;
   var albumPosts = Object.create(null);
 
@@ -15568,6 +15896,233 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }, 3600);
   }
 
+  /* --------------------------------------------------------- data management */
+
+  // 数据管理 only touches this browser's own data through window.EchosInfo (core.js):
+  //   refresh({ onProgress }) -> { ok, count, failed } then location.reload()
+  //   resetSite() (synchronous, clears every `echos.*` key) then location.reload()
+  // Nothing here is admin-gated: every visitor may clear their own local data.
+
+  function dataInfoApi() {
+    var info = window.EchosInfo;
+    return info && typeof info === 'object' ? info : null;
+  }
+
+  function dataAvailability() {
+    var info = dataInfoApi();
+    return {
+      refresh: !!(info && typeof info.refresh === 'function'),
+      reset: !!(info && typeof info.resetSite === 'function')
+    };
+  }
+
+  function dataBusy() {
+    var st = state.data;
+    return st.status === 'refreshing' || st.status === 'reloading' || st.status === 'resetting';
+  }
+
+  function scheduleReload(delay) {
+    if (dataReloadTimer) { window.clearTimeout(dataReloadTimer); dataReloadTimer = 0; }
+    dataReloadTimer = window.setTimeout(function () {
+      dataReloadTimer = 0;
+      try { window.location.reload(); } catch (e) {}
+    }, Math.max(0, delay || 0));
+  }
+
+  function renderData() {
+    if (!els.refreshBtn || !els.data) return;
+    var st = state.data;
+    var avail = dataAvailability();
+    var busy = dataBusy();
+    var unavailable = !avail.refresh && !avail.reset;
+    var confirm = st.resetConfirm === true && st.status !== 'resetting' && st.status !== 'reloading';
+    var refreshing = st.status === 'refreshing';
+    var reloading = st.status === 'reloading';
+    var resetting = st.status === 'resetting';
+
+    els.data.classList.toggle('is-busy', busy);
+    if (busy) els.data.setAttribute('aria-busy', 'true');
+    else els.data.removeAttribute('aria-busy');
+
+    els.dataUnavailable.hidden = !unavailable;
+    if (unavailable) {
+      els.refreshBtn.setAttribute('aria-describedby', 'communityDataUnavailable');
+      els.resetBtn.setAttribute('aria-describedby', 'communityDataUnavailable');
+    } else {
+      els.refreshBtn.removeAttribute('aria-describedby');
+      els.resetBtn.removeAttribute('aria-describedby');
+    }
+
+    els.refreshBtn.disabled = busy || !avail.refresh || confirm;
+    els.refreshBtn.classList.toggle('is-busy', refreshing || reloading);
+    els.resetBtn.disabled = busy || !avail.reset || confirm;
+    els.resetBtn.hidden = confirm;
+    els.resetCancel.disabled = busy || !avail.reset;
+    els.resetOk.disabled = busy || !avail.reset;
+    els.resetConfirm.hidden = !confirm;
+
+    els.refreshStatus.hidden = !(refreshing || reloading);
+    if (refreshing) {
+      els.refreshLabel.textContent = st.total > 0 ? '正在刷新 ' + st.done + '/' + st.total + '…' : '正在刷新…';
+      var detail = [];
+      if (st.current) detail.push('当前：' + st.current);
+      if (st.failed > 0) detail.push(st.failed + ' 张未能更新配色，将沿用原配色');
+      els.refreshDetail.textContent = detail.join(' · ');
+      els.refreshDetail.hidden = !detail.length;
+    } else if (reloading) {
+      els.refreshLabel.textContent = st.failed > 0
+        ? '有 ' + st.failed + ' 张专辑未能更新配色，正在刷新页面…'
+        : '正在刷新页面…';
+      els.refreshDetail.hidden = true;
+      els.refreshDetail.textContent = '';
+    }
+
+    els.resetStatus.hidden = !resetting;
+    if (resetting) els.resetLabel.textContent = '正在重置并刷新页面…';
+
+    els.dataError.hidden = !st.message;
+    els.dataError.textContent = st.message || '';
+  }
+
+  function startInfoRefresh() {
+    var st = state.data;
+    var info = dataInfoApi();
+    if (dataBusy() || st.resetConfirm) return;
+    if (!info || typeof info.refresh !== 'function') {
+      st.status = 'error';
+      st.message = '数据管理不可用，请刷新页面后再试。';
+      renderData();
+      return;
+    }
+    var seq = ++dataSeq;
+    st.status = 'refreshing';
+    st.done = 0;
+    st.total = 0;
+    st.current = '';
+    st.failed = 0;
+    st.message = '';
+    renderData();
+    focusSafely(els.refreshStatus);
+
+    var onProgress = function (progress, totalArg) {
+      if (seq !== dataSeq || state.data.status !== 'refreshing') return;
+      var d = 0, t = 0, cur = '', f = 0;
+      if (progress && typeof progress === 'object') {
+        d = Number(progress.done);
+        t = Number(progress.total);
+        cur = toStr(progress.current).slice(0, 120);
+        f = Number(progress.failed);
+      } else {
+        d = Number(progress);
+        t = Number(totalArg);
+      }
+      if (!isFinite(d) || d < 0) d = 0;
+      if (!isFinite(t) || t < 0) t = 0;
+      if (!isFinite(f) || f < 0) f = 0;
+      d = Math.floor(d);
+      t = Math.floor(t);
+      f = Math.floor(f);
+      if (t > 0) d = Math.min(d, t);
+      state.data.done = d;
+      state.data.total = t;
+      state.data.current = cur;
+      state.data.failed = f;
+      renderData();
+    };
+
+    var finish = function (result) {
+      if (seq !== dataSeq || state.data.status !== 'refreshing') return;
+      var failed = state.data.failed;
+      if (result && typeof result === 'object' && isFinite(Number(result.failed))) {
+        failed = Math.max(0, Math.floor(Number(result.failed)));
+      }
+      if (result && typeof result === 'object' && isFinite(Number(result.count)) && !(state.data.total > 0)) {
+        state.data.done = Math.max(0, Math.floor(Number(result.count)));
+        state.data.total = state.data.done;
+      }
+      state.data.failed = failed;
+      state.data.status = 'reloading';
+      state.data.message = '';
+      reloadPending = true;
+      renderData();
+      scheduleReload(failed > 0 ? 1400 : 450);
+    };
+
+    var fail = function (err) {
+      if (seq !== dataSeq || state.data.status !== 'refreshing') return;
+      state.data.status = 'error';
+      state.data.message = (err && typeof err.message === 'string' && err.message)
+        ? err.message
+        : '刷新失败，请稍后再试。';
+      renderData();
+      // The status box is hidden again in the error state; return focus to the
+      // action so keyboard users stay inside the panel (the alert is announced).
+      focusSafely(els.refreshBtn);
+    };
+
+    try {
+      var pending = info.refresh({ onProgress: onProgress });
+      Promise.resolve(pending).then(finish).catch(fail);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  function askResetSite(show) {
+    var st = state.data;
+    var info = dataInfoApi();
+    if (dataBusy()) return;
+    if (show) {
+      if (!info || typeof info.resetSite !== 'function') {
+        st.resetConfirm = false;
+        st.status = 'error';
+        st.message = '数据管理不可用，请刷新页面后再试。';
+        renderData();
+        return;
+      }
+      st.resetConfirm = true;
+      st.message = '';
+      if (st.status === 'error') st.status = 'idle';
+      renderData();
+      focusSafely(els.resetCancel);
+    } else {
+      st.resetConfirm = false;
+      renderData();
+      focusSafely(els.resetBtn);
+    }
+  }
+
+  function confirmResetSite() {
+    var st = state.data;
+    if (dataBusy() || !st.resetConfirm) return;
+    var info = dataInfoApi();
+    if (!info || typeof info.resetSite !== 'function') {
+      st.resetConfirm = false;
+      st.status = 'error';
+      st.message = '数据管理不可用，请刷新页面后再试。';
+      renderData();
+      return;
+    }
+    st.resetConfirm = false;
+    st.status = 'resetting';
+    st.message = '';
+    reloadPending = true;
+    dataSeq++; // ignore callbacks from any request started before the reset
+    renderData();
+    focusSafely(els.resetStatus);
+    try {
+      info.resetSite();
+    } catch (err) {
+      reloadPending = false;
+      st.status = 'error';
+      st.message = '重置失败，请稍后再试。';
+      renderData();
+      focusSafely(els.resetBtn);
+      return;
+    }
+    scheduleReload(350);
+  }
+
   /* ------------------------------------------------------------- admin state */
 
   // Server-verified admin state ONLY. The endpoint decides using the Bearer token
@@ -15608,6 +16163,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       visitPromise = api(API_ROOT + '/stats', {
         method: 'POST', timeout: REQUEST_TIMEOUT, body: { event: 'visit', visitorId: visitorId }
       }).then(function (data) {
+        // A reset/refresh is about to reload. Never write `echos.*` keys back after
+        // resetSite() cleared them (the tab's sessionStorage survives the reload).
+        if (reloadPending) return true;
         state.visitDay = today;
         try { sessionStorage.setItem(VISIT_SESSION_KEY, today); } catch (e) {}
         var applied = applyStatsPayload(data, { invalidateGet: true });
@@ -15682,7 +16240,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   function buildTabs() {
     var defs = [
       { key: 'stats', label: '数据统计', idx: '01', id: 'communityTabStats', pane: 'communityPaneStats', ref: 'tabStats' },
-      { key: 'log', label: '更新日志', idx: '02', id: 'communityTabLog', pane: 'communityPaneLog', ref: 'tabLog' }
+      { key: 'log', label: '更新日志', idx: '02', id: 'communityTabLog', pane: 'communityPaneLog', ref: 'tabLog' },
+      { key: 'data', label: '数据管理', idx: '03', id: 'communityTabData', pane: 'communityPaneData', ref: 'tabData' }
     ];
     var tablist = h('div', { class: 'community-tabs', role: 'tablist', 'aria-label': '社区内容' });
     defs.forEach(function (d) {
@@ -15715,6 +16274,84 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       els.logList
     ]);
     return h('div', { class: 'community-pane community-pane--log', id: 'communityPaneLog', role: 'tabpanel', 'aria-labelledby': 'communityTabLog', tabindex: '-1', hidden: true }, [section]);
+  }
+
+  function buildDataPane() {
+    els.dataUnavailable = h('p', {
+      class: 'community-data-unavailable', id: 'communityDataUnavailable', role: 'status', hidden: true, text: '数据管理不可用'
+    });
+    els.dataError = h('p', { class: 'community-data-error', id: 'communityDataError', role: 'alert', hidden: true });
+
+    els.refreshBtn = h('button', {
+      type: 'button', class: 'pill-btn pill-btn--solid community-data-action-btn', id: 'communityRefreshInfo',
+      'aria-label': '清除信息缓存（刷新专辑配色与内页随机美术设计）', text: '清除信息缓存'
+    });
+    els.refreshBtn.addEventListener('click', startInfoRefresh);
+
+    els.refreshLabel = h('span', { class: 'community-data-progress-label' });
+    els.refreshDetail = h('p', { class: 'community-data-progress-detail', 'aria-hidden': 'true', hidden: true });
+    els.refreshStatus = h('div', {
+      class: 'community-data-progress', id: 'communityRefreshStatus', role: 'status', 'aria-live': 'polite', tabindex: '-1', hidden: true
+    }, [
+      h('p', { class: 'community-data-progress-main' }, [
+        h('span', { class: 'community-spinner', 'aria-hidden': 'true' }),
+        els.refreshLabel
+      ]),
+      els.refreshDetail
+    ]);
+
+    var refreshCard = h('article', { class: 'community-data-card', id: 'communityDataRefresh' }, [
+      h('div', { class: 'community-data-copy' }, [
+        h('h3', { class: 'community-data-title', text: '清除信息缓存' }),
+        h('p', { class: 'community-data-desc', text: '刷新专辑的配色描述与内页随机美术设计。' }),
+        h('p', { class: 'community-data-note', text: '只重置本地的信息缓存，不会影响登录状态与唱片库。' })
+      ]),
+      h('div', { class: 'community-data-action' }, [els.refreshBtn]),
+      els.refreshStatus
+    ]);
+
+    els.resetBtn = h('button', {
+      type: 'button', class: 'pill-btn community-data-reset', id: 'communityResetSite',
+      'aria-label': '重置网页（清除此网站本地保存的全部数据）', text: '重置网页'
+    });
+    els.resetBtn.addEventListener('click', function () { askResetSite(true); });
+
+    els.resetCancel = h('button', { type: 'button', class: 'pill-btn community-reset-cancel', id: 'communityResetCancel', text: '取消' });
+    els.resetOk = h('button', { type: 'button', class: 'pill-btn community-reset-ok', id: 'communityResetOk', text: '确认重置' });
+    els.resetCancel.addEventListener('click', function () { askResetSite(false); });
+    els.resetOk.addEventListener('click', confirmResetSite);
+    els.resetConfirm = h('div', { class: 'community-reset-confirm', id: 'communityResetConfirm', hidden: true }, [
+      h('span', { class: 'community-reset-text', text: '将清除此网站本地保存的全部数据（唱片库、自定义专辑、登录状态等），且无法恢复。' }),
+      els.resetCancel,
+      els.resetOk
+    ]);
+
+    els.resetLabel = h('span', { class: 'community-data-progress-label' });
+    els.resetStatus = h('div', {
+      class: 'community-data-progress', id: 'communityResetStatus', role: 'status', 'aria-live': 'polite', tabindex: '-1', hidden: true
+    }, [
+      h('p', { class: 'community-data-progress-main' }, [
+        h('span', { class: 'community-spinner', 'aria-hidden': 'true' }),
+        els.resetLabel
+      ])
+    ]);
+
+    var resetCard = h('article', { class: 'community-data-card', id: 'communityDataReset' }, [
+      h('div', { class: 'community-data-copy' }, [
+        h('h3', { class: 'community-data-title', text: '重置网页' }),
+        h('p', { class: 'community-data-desc', text: '清除此网站本地保存的全部数据（唱片库、自定义专辑、登录状态等），恢复初次加载状态。' }),
+        h('p', { class: 'community-data-note', text: '重置后页面会自动刷新，所有本地改动都会丢失。' })
+      ]),
+      h('div', { class: 'community-data-action' }, [els.resetBtn]),
+      els.resetConfirm,
+      els.resetStatus
+    ]);
+
+    els.data = h('div', { class: 'community-data', id: 'communityData' }, [els.dataUnavailable, els.dataError, refreshCard, resetCard]);
+    return h('div', {
+      class: 'community-pane community-pane--data', id: 'communityPaneData', role: 'tabpanel',
+      'aria-labelledby': 'communityTabData', tabindex: '-1', hidden: true
+    }, [els.data]);
   }
 
   function buildEditorForm() {
@@ -15792,7 +16429,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
 
     els.paneStats = buildStatsPane();
     els.paneLog = buildLogPane();
-    els.viewport = h('div', { class: 'community-viewport', id: 'communityViewport' }, [els.paneStats, els.paneLog]);
+    els.paneData = buildDataPane();
+    els.viewport = h('div', { class: 'community-viewport', id: 'communityViewport' }, [els.paneStats, els.paneLog, els.paneData]);
     els.panel = h('section', {
       class: 'community-panel', id: 'communityPanel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'communityTitle', tabindex: '-1'
     }, [
@@ -15862,22 +16500,38 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     v.classList.remove('is-height-lock');
   }
 
+  function normalizeTab(tab) {
+    return tab === 'log' || tab === 'data' ? tab : 'stats';
+  }
+
+  function tabElement(key) {
+    if (key === 'log') return els.tabLog;
+    if (key === 'data') return els.tabData;
+    return els.tabStats;
+  }
+
+  function paneElement(key) {
+    if (key === 'log') return els.paneLog;
+    if (key === 'data') return els.paneData;
+    return els.paneStats;
+  }
+
   function updateTabA11y() {
-    var stats = state.tab === 'stats';
-    if (!els.tabStats || !els.tabLog) return;
-    els.tabStats.classList.toggle('is-active', stats);
-    els.tabStats.setAttribute('aria-selected', stats ? 'true' : 'false');
-    els.tabStats.tabIndex = stats ? 0 : -1;
-    els.tabLog.classList.toggle('is-active', !stats);
-    els.tabLog.setAttribute('aria-selected', !stats ? 'true' : 'false');
-    els.tabLog.tabIndex = !stats ? 0 : -1;
-    els.paneStats.hidden = !stats;
-    els.paneLog.hidden = stats;
+    if (!els.tabStats || !els.tabLog || !els.tabData) return;
+    TAB_KEYS.forEach(function (key) {
+      var tabEl = tabElement(key);
+      var paneEl = paneElement(key);
+      var active = state.tab === key;
+      tabEl.classList.toggle('is-active', active);
+      tabEl.setAttribute('aria-selected', active ? 'true' : 'false');
+      tabEl.tabIndex = active ? 0 : -1;
+      if (paneEl) paneEl.hidden = !active;
+    });
   }
 
   function applyTabState(tab) {
     clearHeightAnimation();
-    state.tab = tab === 'log' ? 'log' : 'stats';
+    state.tab = normalizeTab(tab);
     updateTabA11y();
     if (els.viewport) {
       els.viewport.classList.add('is-height-lock');
@@ -15885,29 +16539,30 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       void els.viewport.offsetHeight;
       els.viewport.classList.remove('is-height-lock');
     }
-    var activePane = state.tab === 'stats' ? els.paneStats : els.paneLog;
+    var activePane = paneElement(state.tab);
     if (activePane) activePane.classList.remove('is-entering');
   }
 
   function focusActiveTab() {
     if (!state.open || state.editorOpen) return;
-    focusSafely(state.tab === 'log' ? els.tabLog : els.tabStats);
+    focusSafely(tabElement(state.tab));
   }
 
   // Switch tabs with a smooth height transition (old height -> new pane's height),
   // then release the viewport back to auto height once settled.
   function setTab(nextTab, opts) {
     opts = opts || {};
-    nextTab = nextTab === 'log' ? 'log' : 'stats';
+    nextTab = normalizeTab(nextTab);
     if (!buildIfNeeded()) return;
     if (state.tab === nextTab) {
+      if (nextTab === 'data') renderData();
       if (opts.focus) focusActiveTab();
       return;
     }
     var v = els.viewport;
     var reduce = prefersReducedMotion();
-    var prevPane = state.tab === 'stats' ? els.paneStats : els.paneLog;
-    var nextPane = nextTab === 'stats' ? els.paneStats : els.paneLog;
+    var prevPane = paneElement(state.tab);
+    var nextPane = paneElement(nextTab);
     clearHeightAnimation();
     var oldHeight = v.getBoundingClientRect().height;
     v.classList.add('is-height-lock');
@@ -15921,6 +16576,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     void nextPane.offsetWidth;
     if (!reduce) nextPane.classList.add('is-entering');
     updateTabA11y();
+    if (nextTab === 'data') renderData();
     if (nextTab === 'log' && state.log.status !== 'loading' && !state.log.entries.length) loadChangelog();
     var newHeight = nextPane.getBoundingClientRect().height;
     var animate = state.open && !reduce && Math.abs(newHeight - oldHeight) >= 1.5;
@@ -15954,7 +16610,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
     if (!buildIfNeeded()) return;
     if (state.open) {
-      if (!state.editorOpen) setTab(tab === 'log' ? 'log' : 'stats', { focus: true });
+      if (!state.editorOpen) setTab(normalizeTab(tab), { focus: true });
       return;
     }
     if (state.editorOpen) forceHideEditor();
@@ -15962,7 +16618,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     var active = document.activeElement;
     state.lastFocus = active && active !== document.body && active !== document.documentElement ? active : null;
     state.open = true;
-    applyTabState(tab === 'log' ? 'log' : 'stats');
+    applyTabState(normalizeTab(tab));
+    if (state.tab === 'data') renderData();
     var layer = els.layer;
     layer.hidden = false;
     layer.classList.remove('is-open');
@@ -16062,7 +16719,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       flashLogStatus('已删除');
       window.setTimeout(function () {
         if (!state.open || state.editorOpen) return;
-        var target = state.isAdmin === true && els.addBtn && !els.addBtn.hidden ? els.addBtn : (state.tab === 'log' ? els.tabLog : els.tabStats);
+        var target = state.isAdmin === true && els.addBtn && !els.addBtn.hidden ? els.addBtn : tabElement(state.tab);
         focusSafely(target);
       }, 0);
       loadChangelog();
@@ -16147,7 +16804,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         if (state.editorOpen || !state.open) return;
         var target = trigger && trigger.isConnected ? trigger : null;
         if (!target && state.isAdmin === true && els.addBtn && !els.addBtn.hidden) target = els.addBtn;
-        if (!target) target = state.tab === 'log' ? els.tabLog : els.tabStats;
+        if (!target) target = tabElement(state.tab);
         focusSafely(target);
       }, 0);
     }
@@ -16230,7 +16887,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       flashLogStatus('已保存');
       window.setTimeout(function () {
         if (!state.open || state.editorOpen) return;
-        var target = state.isAdmin === true && els.addBtn && !els.addBtn.hidden ? els.addBtn : (state.tab === 'log' ? els.tabLog : els.tabStats);
+        var target = state.isAdmin === true && els.addBtn && !els.addBtn.hidden ? els.addBtn : tabElement(state.tab);
         focusSafely(target);
       }, 0);
       loadChangelog();
@@ -16328,9 +16985,14 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       if (key === 'ArrowRight' || key === 'ArrowLeft' || key === 'Home' || key === 'End') {
         e.preventDefault();
         e.stopPropagation();
-        if (key === 'Home') setTab('stats', { focus: true });
-        else if (key === 'End') setTab('log', { focus: true });
-        else setTab(state.tab === 'stats' ? 'log' : 'stats', { focus: true });
+        var currentIdx = TAB_KEYS.indexOf(state.tab);
+        if (currentIdx < 0) currentIdx = 0;
+        var nextIdx = currentIdx;
+        if (key === 'Home') nextIdx = 0;
+        else if (key === 'End') nextIdx = TAB_KEYS.length - 1;
+        else if (key === 'ArrowRight') nextIdx = (currentIdx + 1) % TAB_KEYS.length;
+        else if (key === 'ArrowLeft') nextIdx = (currentIdx - 1 + TAB_KEYS.length) % TAB_KEYS.length;
+        setTab(TAB_KEYS[nextIdx], { focus: true });
         return;
       }
       if (key === ' ' || key === 'Enter') {
@@ -16444,7 +17106,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     window.addEventListener('resize', function () {
       cancelPress();
       if (state.open && !state.editorOpen) {
-        var activePane = state.tab === 'stats' ? els.paneStats : els.paneLog;
+        var activePane = paneElement(state.tab);
         if (activePane && !prefersReducedMotion()) {
           // Keep the viewport from sticking at an old fixed height across relayouts.
           clearHeightAnimation();
@@ -16493,10 +17155,16 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
    window.EchosDiscArt.pageArt(album, discNumber) -> HTML string.
 
    Pure, deterministic, dependency-free. One 340 x 300 "page": a frame, arc
-   lettering and a seeded botanical illustration that hug the rim of the
-   232px tray well (centre 170,150), leaving the disc, the hub and the right
-   notch untouched. Text blocks live in the four corners. All styling is in
-   discart.css; every class is prefixed "cda-".
+   lettering (brand line on top, a short motif motto below), a compact
+   DISC/SIDE/year/catalogue stamp in the top-right corner, and a seeded
+   illustration — one of six palette-driven motifs (flora / celestial /
+   geometric / tide / confetti / sound) — that hugs the rim of the 232px
+   tray well (centre 170,150), leaving the disc, the hub and the right notch
+   untouched. The album title, artist and palette are not printed here (they
+   repeat the cover/booklet); the lower corners belong to the decoration.
+   album.artSeed (optional) re-rolls the seeded art without touching the
+   palette-driven motif ranking. All styling is in discart.css; every class
+   is prefixed "cda-".
    ========================================================================== */
 (function (global) {
   'use strict';
@@ -16548,161 +17216,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       (c >= 0xff00 && c <= 0xffef) || (c >= 0xac00 && c <= 0xd7af);
   }
 
-  function glyphEm(ch) {
-    if (ch === ' ' || ch === '\u00a0' || ch === '\u2009') return 0.27;
-    if (isCJK(ch)) return 1;
-    if (ch === 'm' || ch === 'w' || ch === 'M' || ch === 'W') return 0.74;
-    if ("ilI.,:;'!|`".indexOf(ch) >= 0) return 0.25;
-    if (ch >= 'A' && ch <= 'Z') return 0.6;
-    if (ch >= 'a' && ch <= 'z') return 0.45;
-    if (ch >= '0' && ch <= '9') return 0.54;
-    if (ch === '-' || ch === '\u2013' || ch === '\u2014') return 0.34;
-    if (ch === '\u2026') return 0.8;
-    return 0.42;
-  }
-
-  function measureEm(text) {
-    var chars = Array.from(String(text));
-    var total = 0;
-    for (var i = 0; i < chars.length; i++) total += glyphEm(chars[i]);
-    return total;
-  }
-
-  /* Word-aware line breaker: dynamic programming over (lines, chars). It
-     breaks between words (or at hyphens / slashes / CJK boundaries) whenever
-     a clean layout exists; splitting inside a word costs so much that it only
-     happens when no clean layout fits at all. Returns { lines, splits }. */
-  function layoutText(text, maxEm, size, maxLines) {
-    var chars = Array.from(text);
-    var n = chars.length;
-    if (!n) return { lines: [''], splits: 0 };
-    var widths = new Array(n + 1);
-    widths[0] = 0;
-    for (var i = 0; i < n; i++) widths[i + 1] = widths[i] + glyphEm(chars[i]) * size;
-
-    var INF = 1e12;
-    var SPLIT = 1e6;
-    var cost = [], from = [], splits = [];
-    for (var l = 0; l <= maxLines; l++) {
-      cost.push(new Array(n + 1));
-      from.push(new Array(n + 1));
-      splits.push(new Array(n + 1));
-      for (var k = 0; k <= n; k++) { cost[l][k] = INF; from[l][k] = -1; splits[l][k] = 0; }
-    }
-    cost[0][0] = 0;
-
-    function widthOf(start, end) {
-      var w = widths[end] - widths[start];
-      var k2 = end - 1;
-      while (k2 >= start && chars[k2] === ' ') { w -= glyphEm(' ') * size; k2--; }
-      return w;
-    }
-    function breakPenalty(start) {
-      if (start <= 0 || start >= n) return { cost: 0, split: 0 };
-      if (chars[start] === ' ') return { cost: INF, split: 0 };
-      var a = chars[start - 1], b = chars[start];
-      if (a === ' ' || a === '-' || a === '\u2013' || a === '\u2014' || a === '/' || a === '&' || a === '\u00b7' || a === '\u2022') return { cost: 0, split: 0 };
-      if (isCJK(a) || isCJK(b)) return { cost: 0, split: 0 };
-      return { cost: SPLIT, split: 1 };
-    }
-
-    for (var lines = 1; lines <= maxLines; lines++) {
-      for (var end = 1; end <= n; end++) {
-        var best = INF, bestStart = -1, bestSplits = 0;
-        for (var start = 0; start < end; start++) {
-          if (cost[lines - 1][start] >= INF) continue;
-          var bp = lines === 1 ? (start === 0 ? { cost: 0, split: 0 } : { cost: INF, split: 0 }) : breakPenalty(start);
-          if (bp.cost >= INF) continue;
-          var w = widthOf(start, end);
-          if (w > maxEm + 0.01 && end - start > 1) continue;
-          var ragged = Math.max(0, maxEm - w);
-          var c = cost[lines - 1][start] + bp.cost + ragged * ragged + 20;
-          if (c < best) { best = c; bestStart = start; bestSplits = splits[lines - 1][start] + bp.split; }
-        }
-        cost[lines][end] = best;
-        from[lines][end] = bestStart;
-        splits[lines][end] = bestSplits;
-      }
-    }
-
-    var bestLines = -1, bestCost = INF;
-    for (var l2 = 1; l2 <= maxLines; l2++) {
-      if (cost[l2][n] < bestCost) { bestCost = cost[l2][n]; bestLines = l2; }
-    }
-    if (bestLines < 0) return null;
-    var out = [];
-    var end2 = n;
-    for (var l3 = bestLines; l3 >= 1; l3--) {
-      var st = from[l3][end2];
-      out.unshift(chars.slice(st, end2).join('').replace(/\s+$/, ''));
-      end2 = st;
-    }
-    return { lines: out, splits: splits[bestLines][n] };
-  }
-
-  function ellipsizeLine(line, maxEm, size) {
-    var chars = Array.from(String(line == null ? '' : line).replace(/\s+$/, ''));
-    var reserve = glyphEm('\u2026') * size;
-    while (chars.length && measureEm(chars.join('')) * size + reserve > maxEm) chars.pop();
-    while (chars.length && chars[chars.length - 1] === ' ') chars.pop();
-    return chars.join('') + '\u2026';
-  }
-
-  /* Last-resort word-aware wrap at the smallest size: words stay whole when
-     they fit a line, oversized words are chunked, and overflow past maxLines
-     ends the last line with an ellipsis. */
-  function greedyWrap(text, maxEm, size, maxLines) {
-    var words = String(text).split(' ');
-    var units = [];
-    for (var wi = 0; wi < words.length; wi++) {
-      var w = words[wi];
-      if (!w) continue;
-      if (measureEm(w) * size <= maxEm + 0.01) { units.push(w); continue; }
-      var chars = Array.from(w), chunk = '';
-      for (var ci = 0; ci < chars.length; ci++) {
-        if (chunk && measureEm(chunk + chars[ci]) * size > maxEm + 0.01) { units.push(chunk); chunk = ''; }
-        chunk += chars[ci];
-      }
-      if (chunk) units.push(chunk);
-    }
-    var lines = [], cur = '';
-    for (var ui = 0; ui < units.length; ui++) {
-      var u = units[ui];
-      if (!cur) { cur = u; continue; }
-      if (measureEm(cur + ' ' + u) * size <= maxEm + 0.01) { cur += ' ' + u; continue; }
-      lines.push(cur);
-      cur = u;
-    }
-    if (cur) lines.push(cur);
-    var clipped = lines.length > maxLines;
-    if (clipped) lines = lines.slice(0, maxLines);
-    if (clipped) lines[maxLines - 1] = ellipsizeLine(lines[maxLines - 1], maxEm, size);
-    return lines;
-  }
-
-  /* Fit an album name into <= maxLines lines, shrinking 17 -> 10px. A three
-     line title is capped at 13px so the block never reaches the tray rim.
-     Clean (word-boundary) layouts win over mid-word breaks; among clean sizes
-     the largest one whose non-last lines are at least 55% full is used. Only
-     when nothing fits cleanly is the text wrapped and ellipsized at 10px. */
-  function fitTitle(name, maxEm, maxLines) {
-    var text = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
-    if (!text) text = 'Untitled';
-    var largest = null;
-    for (var size = 17; size >= 10; size--) {
-      var res = layoutText(text, maxEm, size, maxLines);
-      if (!res || res.splits > 0) continue;
-      if (res.lines.length >= 3 && size > 13) continue;
-      if (!largest) largest = { lines: res.lines, size: size };
-      var fits = true;
-      for (var li = 0; li < res.lines.length - 1; li++) {
-        if (measureEm(res.lines[li]) * size < maxEm * 0.55) { fits = false; break; }
-      }
-      if (fits) return { lines: res.lines, size: size };
-    }
-    if (largest) return largest;
-    return { lines: greedyWrap(text, maxEm, 10, maxLines), size: 10 };
-  }
+  /* (The former album-title / artist block was removed from the slot page:
+     it repeated the cover and booklet. Only the mono label helper remains.) */
 
   /* Single-line mono label: width = per-char (0.6 + tracking) em; CJK 1em. */
   function clipMono(value, maxEm, size, track) {
@@ -16832,6 +17347,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       var d = bezTangent(a, c, t, f);
       var base = Math.atan2(d[1], d[0]) * 180 / Math.PI;
       var side = (i % 2 === 0) ? 1 : -1;
+      if (o.leafSide) side = o.leafSide;
       var ang = base + side * (50 + rnd() * 16);
       var len = o.leafLen * (0.82 + rnd() * 0.32);
       out += leaf(pos[0], pos[1], ang, len, o.leafW || 0.33);
@@ -16935,6 +17451,24 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     sound: /(sound|song|vinyl|record|groove|echo|beat|tune|melody|music|rhythm|jazz|rock|blues|soul|folk|classic|broadcast|live|session|bbc|concert|radio|symphony|orchestra)/
   };
 
+  /* The lower arc carries a short mood line instead of the old disc / side /
+     year stamp (that lives in the top-right block and must not be repeated
+     around the tray). Picked per motif from the page seed. */
+  var MOTTOS = {
+    flora: ['IN FULL BLOOM \u00b7 PLAY IT SLOW', 'SOFT LIGHT \u00b7 LONG AFTERNOON', 'A GARDEN IN EVERY NOTE', 'PRESSED LIKE A PETAL'],
+    celestial: ['UNDER THE STARS \u00b7 ALL NIGHT', 'A SKY OF QUIET SIGNALS', 'NIGHT BLOOMS \u00b7 TURN IT UP', 'CHARTED BY HEART'],
+    geometric: ['FORM FOLLOWS FEELING', 'LINES IN PERFECT ORDER', 'LESS, BUT BETTER', 'MEASURE TWICE \u00b7 PLAY ONCE'],
+    tide: ['LIKE WATER \u00b7 LIKE SOUND', 'DRIFTING ON A SLOW WAVE', 'SALT AIR \u00b7 SOFT STATIC', 'TIDES KEEP TIME'],
+    confetti: ['CONFETTI IN THE SPEAKERS', 'SUGAR \u00b7 STATIC \u00b7 SUNSHINE', 'LET IT SPILL \u00b7 LET IT SPIN', 'COLOR ON FULL BLAST'],
+    sound: ['TURN IT UP \u00b7 LET IT STAY', 'THE RECORD REMEMBERS', 'ONE MORE SONG, PLEASE', 'PRESS PLAY \u00b7 CLOSE YOUR EYES'],
+    other: ['KEEP THE MUSIC CLOSE', 'A QUIET MOMENT \u00b7 A LASTING SOUND', 'PLAY IT AGAIN \u00b7 KEEP IT NEAR']
+  };
+
+  function mottoFor(motif, rnd) {
+    var pool = MOTTOS[motif] || MOTTOS.other;
+    return pool[Math.floor(rnd() * pool.length)];
+  }
+
   function hexRgb(hex) {
     var h = String(hex == null ? '' : hex).trim().replace(/^#/, '');
     if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
@@ -16992,9 +17526,13 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
      palette still decides the family. */
   function motifOrder(album, pal) {
     var scores = motifScores(album, pal);
-    var key = [(album && album.id != null ? album.id : ''), (album && album.neteaseId != null ? album.neteaseId : ''),
+    var keyParts = [(album && album.id != null ? album.id : ''), (album && album.neteaseId != null ? album.neteaseId : ''),
       (album && album.name != null ? album.name : ''), (album && album.artist != null ? album.artist : ''),
-      pal.nameEn, pal.bg || '', pal.accent || '', pal.alt || ''].join('|');
+      pal.nameEn, pal.bg || '', pal.accent || '', pal.alt || ''];
+    /* artSeed is appended only when present, so callers without it keep the
+       exact pre-artSeed key (and therefore the same motif order). */
+    if (album && album.artSeed != null) keyParts.push(String(album.artSeed));
+    var key = keyParts.join('|');
     var rnd = mulberry32(hashString('motif|' + key));
     var left = MOTIFS.slice(), order = [];
     while (left.length) {
@@ -17150,6 +17688,20 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       bloom: { R: 7.4 + rnd() * 1.7, petals: 6 + (rnd() < 0.5 ? 1 : 0), rot: rnd() * 360 },
       buds: 1
     }, rnd));
+    /* a smaller third sprig fills the lower-left corner (the old title block),
+       leaves forced to the upper side so nothing dips under the frame */
+    out.push(sprig({
+      anchor: [13.5, 283.5],
+      ctrl: [33 + rnd() * 3, 291],
+      tip: [55 + rnd() * 4, 266 + rnd() * 3],
+      leaves: 2,
+      leafSide: -1,
+      leafLen: 8.2 + rnd() * 1.6,
+      leafW: 0.3,
+      sideBloom: { t: 0.5, side: -1, off: 7.4 + rnd() * 2, R: 3.4 + rnd() * 0.7, petals: 5 },
+      bloom: { R: 6.2 + rnd() * 1.3, petals: 6 + (rnd() < 0.5 ? 1 : 0), rot: rnd() * 360 },
+      buds: 1
+    }, rnd));
     out.push('<g class="cda-stars">' + starField(rnd, 2 + Math.floor(rnd() * 2)) + '</g>');
     return out.join('');
   }
@@ -17182,8 +17734,17 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       out.push(orb(br[i][0], br[i][1], i === 2 ? 1.85 : 1.3, i === 1 ? 'accent' : 'ink'));
     }
     out.push('<path class="cda-const-line" d="' + d2 + '"/>');
-    /* stardust in the corners */
-    var dust = [[16, 60], [66, 20], [80, 36], [34, 74], [274, 286], [322, 262], [262, 262], [320, 66], [48, 24], [300, 290]];
+    /* short constellation tucked into the lower-left corner */
+    var bl = [[22, 256], [30 + rnd() * 2, 268 + rnd() * 2], [40 + rnd() * 2, 262 + rnd() * 2], [49 + rnd() * 2, 276 + rnd() * 2], [34 + rnd() * 2, 282 + rnd() * 2]];
+    var d3 = '';
+    for (i = 0; i < bl.length; i++) {
+      d3 += (i ? ' L' : 'M') + n2(bl[i][0]) + ' ' + n2(bl[i][1]);
+      out.push(orb(bl[i][0], bl[i][1], i === 0 || i === 3 ? 1.75 : 1.22, i === 2 || i === 4 ? 'accent' : 'ink'));
+    }
+    out.push('<path class="cda-const-line" d="' + d3 + '"/>');
+    /* stardust in the corners (kept >= 3px inside the frame so the jitter
+       and orb radius can never push a bead over the border) */
+    var dust = [[16, 60], [66, 20], [80, 36], [34, 74], [30, 250], [56, 280], [16, 284], [64, 252], [274, 282], [322, 262], [262, 262], [320, 66], [48, 24], [300, 284]];
     for (i = 0; i < 6; i++) {
       var sp = dust[(i * 3 + Math.floor(rnd() * 2)) % dust.length];
       out.push(orb(sp[0] + (rnd() - 0.5) * 4, sp[1] + (rnd() - 0.5) * 4, 0.7 + rnd() * 0.5, i % 2 ? 'ink' : 'accent'));
@@ -17238,6 +17799,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
     /* a thin accent bar on the right edge */
     out.push('<rect class="cda-bar" x="' + n2(323) + '" y="' + n2(72) + '" width="1.6" height="' + n2(10 + rnd() * 10) + '" rx=".8"/>');
+    /* quarter fan tucked into the lower-left corner */
+    var cx2 = 13.5 + rnd() * 1.5, cy2 = 289 - rnd() * 1.5;
+    var crs = [15 + rnd() * 3, 24 + rnd() * 3, 33 + rnd() * 3];
+    for (i = 0; i < crs.length; i++) out.push('<path class="cda-fanarc' + (i === 1 ? ' cda-fanarc--accent' : '') + '" d="' + arcAt(cx2, cy2, crs[i], -84, -6) + '"/>');
+    out.push('<path class="cda-ray cda-ray--accent" d="M' + n2(cx2) + ' ' + n2(cy2) + ' L' + n2(cx2 + 46 * Math.cos(-45 * Math.PI / 180)) + ' ' + n2(cy2 + 46 * Math.sin(-45 * Math.PI / 180)) + '"/>');
+    out.push(orb(cx2 + 34, cy2 - 20, 1.2, 'accent'));
     out.push('<g class="cda-stars">' + starField(rnd, 2 + Math.floor(rnd() * 2)) + '</g>');
     return out.join('');
   }
@@ -17265,6 +17832,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     out.push(ringlet(288, 272, 2.0, ''));
     out.push(orb(303, 262, 1.3, 'alt'));
     out.push(ringlet(314, 268, 1.4, 'ink'));
+    /* two wavelets + beads in the lower-left corner */
+    out.push('<path class="cda-wave cda-wave--accent" d="' + wavePath(14, 262 + rnd() * 2, 44, 1.7, 2) + '"/>');
+    out.push('<path class="cda-wave" d="' + wavePath(18 + rnd() * 3, 273 + rnd() * 2, 34, 1.3, 2) + '"/>');
+    out.push(ringlet(52, 279, 1.9, ''));
+    out.push(orb(40, 254, 1.2, 'alt'));
     out.push('<g class="cda-stars">' + starField(rnd, 2 + Math.floor(rnd() * 2)) + '</g>');
     return out.join('');
   }
@@ -17274,7 +17846,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     var out = [];
     var tones = ['accent', 'alt', 'ink'];
     function noise(x, y) {
-      return Math.hypot(x - 170, y - 150) < 139 || (x > 262 && y > 228 && y < 252) || (x > 268 && y < 68) || (x > 284 && x < 322 && y > 120 && y < 180);
+      return Math.hypot(x - 170, y - 150) < 139 || (x > 268 && y < 68) || (x > 284 && x < 322 && y > 120 && y < 180);
     }
     function scatter(box, count) {
       for (var i = 0; i < count; i++) {
@@ -17289,6 +17861,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
     scatter([14, 14, 84, 58], 8);
     scatter([13, 102, 30, 204], 5);
+    scatter([14, 242, 80, 286], 6);
     scatter([270, 254, 326, 288], 7);
     scatter([319, 74, 327, 112], 4);
     out.push('<g class="cda-stars">' + starField(rnd, 2 + Math.floor(rnd() * 2)) + '</g>');
@@ -17321,6 +17894,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     /* two tiny notes in the right band above the notch */
     out.push(note(321.5, 86, 0.66, 4, ''));
     out.push(note(322.5, 103, 0.58, -6, 'accent'));
+    /* a pair of notes + a short wavelet in the lower-left corner */
+    out.push(note(33 + rnd() * 3, 275 + rnd() * 2, 0.82, -6 + rnd() * 8, 'accent'));
+    out.push(note(48 + rnd() * 3, 262 + rnd() * 3, 0.66, 5 + rnd() * 6, ''));
+    out.push('<path class="cda-wave" d="' + wavePath(15, 283.5, 30, 1.0, 2) + '"/>');
     out.push('<g class="cda-stars">' + starField(rnd, 2 + Math.floor(rnd() * 2)) + '</g>');
     return out.join('');
   }
@@ -17343,54 +17920,48 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     var pal = paletteOf(a);
     var motif = motifFor(a, pal, disc);
     var name = String(a.name == null ? '' : a.name).trim();
-    var artist = String(a.artist == null ? '' : a.artist).trim();
     var year = a.releaseYear != null && a.releaseYear !== '' ? String(a.releaseYear) : (a.year != null ? String(a.year) : '');
     var catalog = a.catalog ? String(a.catalog).replace(/\s+/g, ' ').trim() : '';
     var side = sideLetter(disc);
 
-    var seedText = [(a.id != null ? a.id : ''), (a.neteaseId != null ? a.neteaseId : ''), name].join('|') + '#' + disc;
+    /* The info-cache "refresh art" action stores a new artSeed on the album;
+       adding it to the seed changes the decoration (and, among near-tied
+       palette families, the drawn motif). Callers without artSeed keep the
+       exact old seed. */
+    var seedText = [(a.id != null ? a.id : ''), (a.neteaseId != null ? a.neteaseId : ''), name,
+      (a.artSeed != null ? String(a.artSeed) : '')].join('|') + '#' + disc;
     var rnd = mulberry32(hashString(seedText));
+    var motto = mottoFor(motif, mulberry32(hashString(seedText + '|motto')));
 
-    var title = fitTitle(name, 72, 3);
-
-    /* ---- SVG: frame, arcs, lettering, botanicals, stars ---- */
+    /* ---- SVG: frame, arcs, lettering, decoration ---- */
     var svg = [];
     svg.push('<rect class="cda-frame cda-frame--outer" x="5.5" y="5.5" width="329" height="289" rx="10"/>');
     svg.push('<rect class="cda-frame cda-frame--inner" x="8.5" y="8.5" width="323" height="283" rx="7"/>');
 
-    /* top band: 198deg .. 342deg */
+    /* top band: 198deg .. 342deg - label + format lettering */
     svg.push('<path class="cda-ring" d="' + arcPath(119.5, 198, 342) + '"/>');
     svg.push('<path class="cda-ring" d="' + arcPath(134.5, 198, 342) + '"/>');
     svg.push(tick(120.5, 133.5, 198) + tick(120.5, 133.5, 342));
-    svg.push(arcText('ECHOS RECORDINGS \u00b7 COMPACT DISC \u00b7 STEREO \u00b7 33\u2153 RPM', 5.9, 1.1, 127, 270, 1, 136));
+    svg.push(arcText('ECHOS RECORDINGS \u00b7 COMPACT DISC \u00b7 STEREO \u00b7 44.1 KHZ', 5.9, 1.1, 127, 270, 1, 136));
 
-    /* bottom band: 18deg .. 162deg */
+    /* bottom band: 18deg .. 162deg - a short motto only. The disc / side /
+       year / catalogue stamp lives at the top-right and is never repeated
+       around the tray. */
     svg.push('<path class="cda-ring" d="' + arcPath(119.5, 18, 162) + '"/>');
     svg.push('<path class="cda-ring" d="' + arcPath(134.5, 18, 162) + '"/>');
     svg.push(tick(120.5, 133.5, 18) + tick(120.5, 133.5, 162));
-    svg.push(arcText('DISC ' + pad2(disc) + ' \u00b7 SIDE ' + side + ' \u00b7 ' + (year || 'ECHOS'), 5.9, 1.1, 127, 90, -1, 136));
+    svg.push(arcText(motto, 5.9, 1.1, 127, 90, -1, 136));
 
     /* decoration family: chosen from the palette (name + colour statistics)
        and the album, balanced by the seed; discNumber rotates the order. */
     svg.push('<g class="cda-deco cda-deco--' + motif + '">' + motifArt(motif, rnd) + '</g>');
 
-    /* ---- HTML text blocks ---- */
-    var artistLabel = artist ? clipMono(artist, 72, 5.9, 0.14) : '';
-    var palLabel = clipMono(pal.nameEn, 64, 5.8, 0.16);
+    /* ---- HTML: the top-right disc stamp is the only text block. The old
+       bottom-left title / artist (duplicated on the cover + booklet) and the
+       palette swatches / palette name are gone; the lower corners now carry
+       decoration instead. ---- */
     var catLabel = catalog ? 'CAT. ' + clipMono(catalog, 50, 5.8, 0.2) : '';
     var yearLabel = year ? clipMono(year, 34, 5.8, 0.2) : '';
-
-    var swatchKeys = ['bg', 'accent', 'alt', 'text'];
-    var swatches = '';
-    for (var swi = 0; swi < 4; swi++) {
-      swatches += '<i class="cda-sw cda-sw--' + swatchKeys[swi] + '"></i>';
-    }
-
-    var titleHtml = '';
-    for (var li = 0; li < title.lines.length; li++) {
-      titleHtml += (li ? '<br>' : '') + esc(title.lines[li]);
-    }
-
     var html = '';
     html += '<div class="cda-layer" data-disc="' + disc + '" data-motif="' + motif + '">';
     html += '<span class="cda-paper"></span>';
@@ -17401,14 +17972,6 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       '<span class="cda-id-rule"></span>' +
       (yearLabel ? '<span class="cda-year">' + esc(yearLabel) + '</span>' : '') +
       (catLabel ? '<span class="cda-cat">' + esc(catLabel) + '</span>' : '') +
-      '</div>';
-    html += '<div class="cda-title cda-title--' + title.size + '">' +
-      (artistLabel ? '<p class="cda-kicker">' + esc(artistLabel) + '</p>' : '') +
-      '<p class="cda-name">' + titleHtml + '</p>' +
-      '</div>';
-    html += '<div class="cda-pal">' +
-      '<span class="cda-swatches" aria-hidden="true">' + swatches + '</span>' +
-      (palLabel ? '<span class="cda-palname">' + esc(palLabel) + '</span>' : '') +
       '</div>';
     html += '</div>';
     return html;
@@ -17823,13 +18386,20 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     opts = opts || {};
     const cover = album.cover ? coverUrl(album, 700) : '';
     const loading = opts.lazy ? ' loading="lazy" decoding="async"' : '';
-    return '<div class="inspect-case" aria-hidden="true">' +
-      '<div class="insp-base">' +
-        '<div class="ib-face ib-front"></div>' +
+    const multi = caseIsMulti(album);
+    /* v112 batch3 #13: flight clones of a sleeve carry the same printed leaves
+       as the open inspect rig (folded at opts.page), so the page art never
+       vanishes while the lid closes on the way back to the shelf. */
+    const inner = multi && opts.tray
+      ? casePagesMarkup(album, opts.page || 0, { live: false })
+      : (opts.tray ? caseTrayMarkup(album) : '');
+    return '<div class="inspect-case' + (multi ? ' is-multi' : '') + '" aria-hidden="true">' +
+      '<div class="insp-base' + (multi ? ' is-multidisc' : '') + '">' +
+        '<div class="ib-face ib-front">' + (multi ? caseBackMarkup(album, opts) : '') + '</div>' +
         '<div class="ib-face ib-back">' + caseBackMarkup(album, opts) + '</div>' +
         '<div class="ib-face ib-left"></div><div class="ib-face ib-right"></div>' +
         '<div class="ib-face ib-top"></div><div class="ib-face ib-bottom"></div>' +
-        (opts.tray ? caseTrayMarkup(album) : '') +
+        inner +
       '</div>' +
       '<div class="insp-lid">' +
         '<div class="lid-face lf-front">' +
@@ -19070,7 +19640,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const d = Math.max(1, Math.round(Number(disc) || 1));
     const wrap = caseDiscWrapFor(d);
     if (!wrap) return;
-    wrap.classList.remove('is-away');
+    wrap.classList.remove('is-away', 'slot-ghost');
     wrap.style.visibility = '';
     wrap.style.transition = '';
     const el = wrap.querySelector('.disc');
@@ -19156,6 +19726,37 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     caseSetPage(album, target, {});
     return true;
   }
+  /* v112 batch3 #14: the disc the dock Play / inspect play takes. On a spread
+     page p>=1 the left-hand disc is 2p; page 0 has the booklet on the left so
+     it is the front disc 1; a lifted (loose) disc wins while it is out. */
+  function casePlayDisc(album) {
+    if (!album || !caseIsMulti(album)) return 1;
+    if (inspect.discOut && inspect.discOutDisc) return Math.max(1, Math.round(Number(inspect.discOutDisc) || 1));
+    const page = clamp(Math.round(Number(inspect.page) || 0), 0, caseMaxPage(album));
+    const discs = caseDiscs(album);
+    let d = page >= 1 ? 2 * page : 1;
+    if (discs.indexOf(d) < 0) d = caseTopDisc(album, page);
+    if (discs.indexOf(d) < 0) d = discs[0];
+    return d;
+  }
+  /* v112 batch3 #10: z for flying disc ghosts. 85 while the sleeve is open (the
+     ghost may pass over the pages); 19 once the lid is closing/closed so the
+     ghost tucks under the lid. The audio swap flow reads this before it starts
+     a flight (dom.flyLayer.style.zIndex). */
+  function caseFlightLayerZ() {
+    let open = !!inspect.open;
+    const lidEl = dom.inspectRig ? dom.inspectRig.querySelector('.insp-lid') : null;
+    if (lidEl) {
+      try {
+        const tf = window.getComputedStyle(lidEl).transform;
+        if (tf && tf.indexOf('matrix3d') === 0) {
+          const v = tf.slice(9, -1).split(',').map(Number);
+          if (v.length === 16 && isFinite(v[10])) open = v[10] < -0.17;
+        }
+      } catch (err) { /* keep inspect.open */ }
+    }
+    return open ? 85 : 19;
+  }
   /* exposed on window for the audio swap flow (see caseApiFn in the player) */
   window.caseDiscs = caseDiscs;
   window.caseIsMulti = caseIsMulti;
@@ -19167,6 +19768,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   window.caseDiscInfo = caseDiscInfo;
   window.caseHideDisc = caseHideDisc;
   window.caseShowDisc = caseShowDisc;
+  window.casePlayDisc = casePlayDisc;
+  window.caseFlightLayerZ = caseFlightLayerZ;
   /* Snap every turned page back onto the right stack with no transition. Used
      by the flows that close the lid fast or clone the case for a return flight:
      a page still lying over the lid would ride along or stick out of the closed
@@ -19221,6 +19824,34 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     '</div>';
   }
 
+  /* v112 batch3 #13: shared sleeve-leaf markup. Same leaves in the opened
+     inspect rig (live trays) and in the shelf/wall flight clones (inert trays,
+     folded at `page`), so the printed pages survive every close animation. */
+  function casePagesMarkup(album, page, opts) {
+    opts = opts || {};
+    const discs = caseDiscs(album);
+    if (discs.length <= 1) return '';
+    const total = casePageCount(album);
+    const cur = clamp(Math.round(Number(page) || 0), 0, caseMaxPage(album));
+    let out = '';
+    for (let p = 0; p < total; p++) {
+      const front = discs[p * 2];
+      const back = discs[p * 2 + 1];
+      const flipped = p < cur;
+      const depth = flipped ? 23 + p * 0.25 : 12 - Math.max(0, p - cur) * 0.25;
+      out += '<div class="cd-page' + (flipped ? ' is-flipped' : '') + '" data-page="' + p + '" style="--page-i:' + p + ';--page-n:' + total + ';--page-z:' + depth.toFixed(2) + 'px" role="group" aria-label="Sleeve page ' + (p + 1) + '">' +
+        '<div class="cd-face cd-front" data-case-disc="' + front + '">' +
+          casePageArtMarkup(album, front) +
+          caseTrayMarkup(album, { live: !!opts.live, disc: front }) +
+        '</div>' +
+        '<div class="cd-face cd-back"' + (back != null ? ' data-case-disc="' + back + '"' : ' data-empty="true"') + '>' +
+          (back != null ? casePageArtMarkup(album, back) + caseTrayMarkup(album, { live: !!opts.live, disc: back }) : '') +
+        '</div>' +
+      '</div>';
+    }
+    return out;
+  }
+
   function casePageArtMarkup(album, disc) {
     try {
       if (window.EchosDiscArt && typeof window.EchosDiscArt.pageArt === 'function') {
@@ -19258,20 +19889,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         '<div class="ib-face ib-left"></div><div class="ib-face ib-right"></div>' +
         '<div class="ib-face ib-top"></div><div class="ib-face ib-bottom"></div>' +
       '</div>';
-      const total = casePageCount(album);
-      for (let p = 0; p < total; p++) {
-        const front = discs[p * 2];
-        const back = discs[p * 2 + 1];
-        pages += '<div class="cd-page" data-page="' + p + '" style="--page-i:' + p + ';--page-n:' + total + '" role="group" aria-label="Sleeve page ' + (p + 1) + '">' +
-          '<div class="cd-face cd-front" data-case-disc="' + front + '">' +
-            casePageArtMarkup(album, front) +
-            caseTrayMarkup(album, { live: true, disc: front }) +
-          '</div>' +
-          '<div class="cd-face cd-back"' + (back != null ? ' data-case-disc="' + back + '"' : ' data-empty="true"') + '>' +
-            (back != null ? casePageArtMarkup(album, back) + caseTrayMarkup(album, { live: true, disc: back }) : '') +
-          '</div>' +
-        '</div>';
-      }
+      pages = casePagesMarkup(album, 0, { live: true });
     }
     return '<div class="inspect-case' + (multi ? ' is-multi' : '') + '" id="inspectCase">' +
       base +
@@ -19592,7 +20210,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
     const stage = document.createElement('div');
     stage.className = 'slot-stage';
-    stage.innerHTML = caseModelMarkup(album, { tray: !!opts.tray });
+    stage.innerHTML = caseModelMarkup(album, { tray: !!opts.tray, page: opts.page || 0 });
     slot.appendChild(stage);
     cam.appendChild(slot);
     root.appendChild(cam);
@@ -19607,7 +20225,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     root.setAttribute('aria-hidden', 'true');
     const holder = document.createElement('div');
     holder.className = 'fly-wall-holder';
-    holder.innerHTML = caseModelMarkup(album, { tray: !!opts.tray });
+    holder.innerHTML = caseModelMarkup(album, { tray: !!opts.tray, page: opts.page || 0 });
     root.appendChild(holder);
     setVars(root, paletteVars(album.palette, album.focal));
     return { root: root, holder: holder, model: holder.firstElementChild, ar: clamp(ar || 1, 0.4, 2.6) };
@@ -19628,9 +20246,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
      because the disc is currently out — the same thing the inspect rig shows. */
   function applyFlightTray(root, tray) {
     if (!root || !tray) return;
-    const wrap = root.querySelector('.in-tray');
+    const sel = tray.disc != null ? '.in-tray[data-case-disc="' + Math.max(1, Math.round(Number(tray.disc) || 1)) + '"]' : '.in-tray';
+    const wrap = root.querySelector(sel) || root.querySelector('.in-tray');
     if (wrap) wrap.classList.toggle('is-away', !!tray.away);
-    const disc = root.querySelector('.in-tray .disc');
+    const disc = wrap ? wrap.querySelector('.disc') : null;
     if (disc) disc.style.transform = 'rotateX(' + (tray.rx || 0).toFixed(2) + 'deg) rotateY(' + (tray.ry || 0).toFixed(2) + 'deg)';
   }
 
@@ -19719,9 +20338,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     return true;
   }
 
-  function flyWallReturn(album, origin, targetRect, land) {
+  function flyWallReturn(album, origin, targetRect, land, page) {
     const ar = clamp(targetRect.width / Math.max(1, targetRect.height), 0.4, 2.6);
-    const parts = buildWallStage(album, ar, { tray: true });
+    const parts = buildWallStage(album, ar, { tray: true, page: page || 0 });
     const root = parts.root;
     const holder = parts.holder;
     const model = parts.model;
@@ -19855,6 +20474,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
        on a multi-disc spread that is the disc currently on top of the pages */
     const trayWrap = rig.querySelector('.in-tray[data-case-disc="' + caseCurrentDisc() + '"]') || rig.querySelector('.in-tray');
     const tray = trayWrap ? {
+      disc: caseCurrentDisc(),
       away: trayWrap.classList.contains('is-away'),
       rx: inspect.discRx || 0,
       ry: inspect.discRy || 0
@@ -19950,14 +20570,17 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     return true;
   }
 
-  function flyShelfReturn(album, rec, origin, land) {
+  function flyShelfReturn(album, rec, origin, land, page) {
     if (!rec || !origin) return false;
     const idx = shelfSlots.indexOf(rec);
     const m = shelfMetrics;
     const s = m && m.slots ? m.slots[idx] : null;
     if (!s) return false;
     const ring = m.layout === 'ring';
-    const parts = buildShelfStage(album, { shadow: !ring, tray: true });
+    /* v112 batch3 #13: the return clone carries the sleeve's printed leaves at
+       the spread the user was reading, so the page art stays in the box while
+       the lid swings shut instead of vanishing the moment the flight starts. */
+    const parts = buildShelfStage(album, { shadow: !ring, tray: true, page: page || 0 });
     shelfFlightActive = true;
     dom.flyLayer.appendChild(parts.root);
     /* the CD stays in the tray for the whole flight and only disappears in the
@@ -20024,6 +20647,17 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
           { transform: origin.lid },
           { transform: 'translateZ(' + CASE_LID_Z + 'px) rotateY(0deg)' }
         ], { duration: Math.min(DUR, 720), easing: 'cubic-bezier(.4,.1,.2,1)', fill: 'both' }));
+      }
+      /* fold the clone's turned leaves back onto the right stack while the lid
+         closes (same 0.85s fold as the live rig, no snap) */
+      const clonePages = parts.model ? parts.model.querySelectorAll('.cd-page') : [];
+      if (clonePages.length) {
+        window.setTimeout(function () {
+          for (let i = 0; i < clonePages.length; i++) {
+            clonePages[i].classList.remove('is-flipped');
+            clonePages[i].style.setProperty('--page-z', '12px');
+          }
+        }, 60);
       }
       anims[0].finished.then(done).catch(function () { /* cancelled */ });
     } catch (err) { done(); }
@@ -20390,7 +21024,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       dom.discFloat.style.transform = '';
       const wrap = caseDiscWrapFor(want);
       if (wrap) {
-        wrap.classList.remove('is-away');
+        wrap.classList.remove('is-away', 'slot-ghost');
         wrap.style.visibility = '';
         wrap.style.transition = '';
         const td = wrap.querySelector('.disc');
@@ -20547,6 +21181,19 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (scene !== 'inspect' || !inspect.discOut || inspect.locked || busy || packing.active) return;
     returnDiscToTray();
   }
+  /* v112 batch3 #6: single click on a disc only selects it. A double-click on a
+     disc sitting in the open sleeve lifts it out into the loose-inspect pose;
+     double-clicking the lifted disc again (onDiscDblClick) puts it back. */
+  function onTrayDiscDblClick(e) {
+    if (scene !== 'inspect' || !inspect.open || inspect.discOut || inspect.locked || busy || packing.active || player.deckActive) return;
+    const target = e.target && e.target.closest ? e.target.closest('.in-tray, .tray-hub, .tray-well, .tray-notch') : null;
+    if (!target) return;
+    const face = e.target.closest('.in-tray[data-case-disc], .cd-face[data-case-disc]');
+    const disc = face ? Math.max(1, Math.round(Number(face.getAttribute('data-case-disc')) || 1)) : caseCurrentDisc();
+    e.preventDefault();
+    e.stopPropagation();
+    liftDisc(disc);
+  }
 
   /* ---------- v4: the disc leaves the case by dragging it toward the deck ------- */
   function showDeckPeek() {
@@ -20614,16 +21261,49 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
     return 'rotateX(' + rx.toFixed(2) + 'deg) rotateY(' + ry.toFixed(2) + 'deg)' + (rz ? ' rotateZ(' + rz.toFixed(2) + 'deg)' : '');
   }
+  /* The rotor is the artwork layer that actually spins inside a disc: its
+     computed matrix carries the current platter angle (0..360deg) even while
+     the animation runs, and is identity in a tray. */
+  function discRotorAngle(el) {
+    if (!el || !el.querySelector) return 0;
+    const rotor = el.querySelector('.disc-rotor');
+    if (!rotor) return 0;
+    let tf = '';
+    try { tf = getComputedStyle(rotor).transform; } catch (err) { return 0; }
+    if (!tf || tf === 'none') return 0;
+    try {
+      const m = new DOMMatrix(tf);
+      const deg = Math.atan2(m.m12, m.m11) * 180 / Math.PI;
+      return isFinite(deg) ? deg : 0;
+    } catch (err) { return 0; }
+  }
+  /* A carried pose with the artwork's in-plane spin kept as an extra Z turn:
+     world = host pose * rotor(spin), which is the same order the DOM uses. */
+  function discPoseWithSpin(mode, rx, ry, rz, spin) {
+    const base = discPoseTransform(mode, rx, ry, rz);
+    const s = Number(spin) || 0;
+    return s ? (base + ' rotateZ(' + s.toFixed(2) + 'deg)') : base;
+  }
   /* The world-space rotation a disc actually has while it lives in its host
-     (case tray / deck platter). Carried ghosts use the same matrix at pickup
-     and at landing, so the disc never changes angle when it changes hands. */
-  function discWorldTransform(el) {
+     (case tray / deck platter). The spinning rotor is part of that world
+     rotation, so a disc picked up from the platter starts at the exact angle
+     the eye saw and eases back to 0deg during the flight. */
+  function discWorldTransform(el, includeSpin) {
     if (!el) return '';
     let m = new DOMMatrix();
     for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
       const cs = getComputedStyle(n);
       if (cs.transform && cs.transform !== 'none') {
         try { m = new DOMMatrix(cs.transform).multiply(m); } catch (err) { /* ignore singular */ }
+      }
+    }
+    if (includeSpin !== false && el.querySelector) {
+      const rotor = el.querySelector('.disc-rotor');
+      if (rotor) {
+        try {
+          const cs = getComputedStyle(rotor);
+          if (cs.transform && cs.transform !== 'none') m = m.multiply(new DOMMatrix(cs.transform));
+        } catch (err) { /* ignore singular */ }
       }
     }
     const cols = [
@@ -20639,7 +21319,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     v.push(0, 0, 0, 1);
     return 'matrix3d(' + v.map(function (x) { return Number(x.toFixed(5)); }).join(',') + ')';
   }
-  function deckDiscInfo() {
+  function deckDiscInfo(includeSpin) {
     if (!dom.deckDisc) return null;
     const r = dom.deckDisc.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return null;
@@ -20649,10 +21329,18 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       /* use the matrix the deck actually renders with: while the deck is being
          turned it eases toward the new angle, so the target must follow what
          the eye sees instead of the not-yet-reached CSS variables. */
-      transform: discWorldTransform(dom.deckDisc),
+      transform: discWorldTransform(dom.deckDisc, includeSpin !== false),
       faceOn: Math.max(24, dom.deckDisc.offsetWidth || r.width)
     };
   }
+  /* Public helpers for the shelf side (contract item 11): the current in-machine
+     spin angle in degrees and the full platter matrix including that spin. */
+  window.__echosDeckDiscAngle = function () {
+    return dom.deckDisc ? discRotorAngle(dom.deckDisc) : 0;
+  };
+  window.__echosDeckDiscTransform = function () {
+    return dom.deckDisc ? discWorldTransform(dom.deckDisc) : '';
+  };
   /* `disc` is optional: multi-disc pages each hold their own tray, so callers
      that target a specific disc pass its number; without it this reports the
      disc currently on top (the legacy single-disc behaviour). */
@@ -20705,7 +21393,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (!wrap) { applyDiscPoseToTray(); return; }
     wrap.classList.add('is-snap');
     void wrap.offsetWidth;
-    wrap.classList.remove('is-away');
+    wrap.classList.remove('is-away', 'slot-ghost');
     wrap.style.visibility = '';
     wrap.style.transition = '';
     const td = wrap.querySelector('.disc');
@@ -20728,6 +21416,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         if (settled) return;
         settled = true;
         try { ghost.remove(); } catch (err) { /* ignore */ }
+        /* v112 batch3 #10: hand the dedicated layer back to the shelf level */
+        try { dom.flyLayer.style.zIndex = ''; } catch (err) { /* ignore */ }
         resolve();
       };
       const ghost = document.createElement('div');
@@ -20743,6 +21433,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       inner.style.transform = source.transform;
       ghost.appendChild(inner);
       dom.flyLayer.appendChild(ghost);
+      /* v112 batch3 #10: while the sleeve is open the flying disc passes above
+         the pages; once the lid is closing/closed it tucks under the lid. */
+      try {
+        if (typeof window.caseFlightLayerZ === 'function') dom.flyLayer.style.zIndex = String(window.caseFlightLayerZ() || 85);
+      } catch (err) { /* ignore */ }
       const s = source.faceOn / target.faceOn;
       const dx = source.cx - target.cx, dy = source.cy - target.cy;
       try {
@@ -20818,7 +21513,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (overCase) return 'case';
     return null;
   }
-  function ghostTargetPose(target) {
+  function ghostTargetPose(target, opts) {
+    opts = opts || {};
     if (target === 'case') {
       /* while the disc is out, the tray disc itself is hidden: the pose cached at
          pickup is the only exact record of how the tray sits under the case turns */
@@ -20833,7 +21529,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       };
     }
     if (target === 'deck') {
-      const info = deckDiscInfo();
+      /* a disc picked up from the platter keeps the spin it had in the machine;
+         a disc coming from the case must not inherit the platter's spin */
+      const info = deckDiscInfo(opts.spin === true);
       if (info) {
         return { mode: 'deck', transform: info.transform, faceOn: info.faceOn, cx: info.cx, cy: info.cy };
       }
@@ -20846,7 +21544,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (e) { d.lastX = e.clientX; d.lastY = e.clientY; }
     /* over the case / deck the ghost is aimed by aimCarriedGhost() when the target
        changes, so it settles parallel even if the pointer stops dead still */
-    const aimed = ghostTargetPose(target);
+    const aimed = ghostTargetPose(target, { spin: d.sourceMode === 'deck' });
     if (aimed) {
       d.mode = aimed.mode;
       if (typeof aimed.rx === 'number') d.rx = aimed.rx;
@@ -20870,12 +21568,19 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     d.ry += (tp.ry - d.ry) * k;
     d.rz += (tp.rz - d.rz) * k;
     d.mode = tp.mode;
-    d.inner.style.transform = discPoseTransform(d.mode, d.rx, d.ry, d.rz);
+    /* the in-machine spin eases back to 0deg along the same catch-up curve, so a
+       disc dragged off the platter never snaps to upright on the first move */
+    d.spin = (Number(d.spin) || 0) * (1 - k);
+    if (Math.abs(d.spin) < 0.05) d.spin = 0;
+    d.inner.style.transform = discPoseWithSpin(d.mode, d.rx, d.ry, d.rz, d.spin);
   }
   function aimCarriedGhost(d, pose, mode, duration) {
     if (!d || !d.inner) return;
+    /* back over its tray the disc settles upright (spin 0); over the platter it
+       keeps the spin it was carrying */
+    if (mode === 'case') d.spin = 0;
     const hasMatrix = !!(pose && typeof pose.transform === 'string' && pose.transform.indexOf('matrix') === 0);
-    const to = hasMatrix ? pose.transform : discPoseTransform(mode, pose.rx, pose.ry, pose.rz);
+    const to = hasMatrix ? pose.transform : discPoseWithSpin(mode, pose.rx, pose.ry, pose.rz, mode === 'deck' ? (Number(d.spin) || 0) : 0);
     /* read what the disc currently looks like BEFORE retargeting it, then drop
        any earlier alignment animation so stacked targets can never make the disc
        keep spinning on its own. */
@@ -20928,6 +21633,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     d.sourceMode = sourceMode;
     d.rx = sourcePose.rx || 0; d.ry = sourcePose.ry || 0; d.rz = sourcePose.rz || 0;
     d.mode = sourceMode;
+    /* artwork angle at pickup: kept while airborne and eased to 0deg afterwards */
+    try { d.spin = sourceMode === 'deck' ? discRotorAngle(dom.deckDisc) : 0; } catch (err) { d.spin = 0; }
     d.carriedFrom = (typeof sourceTransform === 'string' && sourceTransform.indexOf('matrix') === 0)
       ? sourceTransform : discPoseTransform(sourceMode, d.rx, d.ry, d.rz);
     d.inner.style.transform = d.carriedFrom;
@@ -20953,7 +21660,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   }
 
   function startCaseDiscDrag(e, disc) {
-    const canDrag = scene === 'inspect' || (scene === 'playing' && player.deckActive && !player.discOnDeck);
+    /* v112 batch3 #9: while the machine is playing, a new disc may still be
+       pulled out of an opened sleeve (to swap on the deck or put back). */
+    const canDrag = scene === 'inspect' || (scene === 'playing' && player.deckActive && (inspect.open || !player.discOnDeck));
     if (!canDrag || !inspect.open || inspect.locked || busy || packing.active || caseDiscDrag) return false;
     const album = getAlbum(inspect.albumId);
     if (!album) return false;
@@ -21010,7 +21719,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         ry: inspect.ry + (inspect.discRy || 0),
         rz: inspect.rz || 0
       }, 'case', srcInfo ? srcInfo.transform : '');
-      wrap.classList.add('is-away');
+      /* batch3 #7: the emptied slot hides AT ONCE (CSS .in-tray.slot-ghost has
+         opacity 0 / visibility hidden / transition:none) — no fading ghost CD. */
+      wrap.classList.add('slot-ghost');
       document.body.classList.add('is-rotating');
       showDeckPeek();
     }
@@ -21031,10 +21742,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     resetDiscCatch();
     if (document.body.classList.contains('is-rotating')) document.body.classList.remove('is-rotating');
     hideDeckPeek();
+    const backWrap = d && d.disc != null ? caseDiscWrapFor(d.disc) : null;
+    if (backWrap) backWrap.classList.remove('slot-ghost');
     revealTrayDiscInstant(d && d.disc);
     syncReturnPrompt();
     updateDockVisibility();
-    suppressClickUntil = performance.now() + 240;
+    suppressClickUntil = Math.max(suppressClickUntil, performance.now() + 240);
     announce('The disc is back in its case.');
   }
   function onCaseDiscDragEnd(e) {
@@ -21045,12 +21758,21 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const d = caseDiscDrag;
     caseDiscDrag = null;
     document.body.classList.remove('is-rotating');
+    /* batch3 #5: the click that follows a drag must never reach onInspectClick
+       (a drag released over the case used to fold the page under the ghost
+       before the 640ms return flight had even started). Cover the whole
+       gesture, not only the moment the flight lands. */
+    if (d.moved) suppressClickUntil = performance.now() + 1100;
     if (!d.moved || !d.ghost) {
-      /* tap (no drag): a disc clicked in the open inspect case is selected and
-         lifted out of its sleeve page. */
+      /* batch3 #6: a single click on a disc only selects it; lifting a disc
+         out is reserved for double-click / dragging. */
       if (e.type === 'pointerup' && scene === 'inspect' && inspect.open && !inspect.discOut && !inspect.locked && !busy && !packing.active && !player.deckActive) {
-        inspect.selectedDisc = d.disc || caseCurrentDisc();
-        liftDisc(d.disc || caseCurrentDisc());
+        const picked = Math.max(1, Math.round(Number(d.disc) || 1));
+        const albumNow = getAlbum(inspect.albumId);
+        if (albumNow && caseIsMulti(albumNow) && caseFlipsForDisc(albumNow, picked) === clamp(inspect.page, 0, caseMaxPage(albumNow))) {
+          inspect.selectedDisc = picked;
+          updateInspectDock();
+        }
       }
       resetDiscCatch();
       hideDeckPeek();
@@ -21066,13 +21788,25 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       const album = getAlbum(albumId);
       const ghost = d.ghost;
       d.ghost = null;
+      const disc = Math.max(1, Math.trunc(Number(d.disc) || 1));
+      /* batch3 #2: the dragged tray is already hidden; hand it over as the
+         proper "away" tray and make it the current disc before audio takes
+         its inspect-element snapshot, so the other discs on the spread (e.g.
+         disc 3 on the left page) stay visible and clickable. */
+      if (d.wrap && d.wrap.isConnected) {
+        d.wrap.classList.remove('slot-ghost');
+        d.wrap.classList.add('is-away');
+        d.wrap.style.visibility = '';
+      }
+      if (album && caseIsMulti(album)) {
+        inspect.selectedDisc = disc;
+        updateInspectDock();
+      }
       caseCatch(false);
       deckCatch(false);
       dom.inspectRig.classList.remove('is-drop-target', 'is-case-catch');
       dom.app.classList.remove('is-case-hover', 'is-returning-disc');
       dom.playerLayer.classList.add('is-visible');
-      suppressClickUntil = performance.now() + 320;
-      const disc = Math.max(1, Math.trunc(Number(d.disc) || 1));
       const multi = !!(album && typeof isMultiDiscAlbum === 'function' ? isMultiDiscAlbum(album) : caseIsMulti(album));
       const startIdx = multi && album && typeof firstIndexOnDisc === 'function'
         ? Math.max(0, firstIndexOnDisc(album, disc))
@@ -21083,6 +21817,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       };
       if (multi && player.deckActive && player.discOnDeck && typeof swapDiscOnDeck === 'function') {
         swapDiscOnDeck(disc, startIdx, payload);
+      } else if (player.deckActive && player.discOnDeck) {
+        /* single-disc sleeve while its disc is already on the platter:
+           nothing to swap, just put the sleeve copy back in its tray */
+        try { ghost.remove(); } catch (err) { /* ignore */ }
+        finishCaseDiscBack(d);
       } else {
         enterPlaying(albumId, startIdx, payload);
       }
@@ -21091,16 +21830,49 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     /* dropped on the case (or anywhere else): glide home from where the ghost
        actually is, keeping its 3-D angle all the way into the tray */
     const album = getAlbum(d.albumId);
-    const targetInfo = trayDiscInfo(d.disc) || trayDiscInfo();
+    const wantDisc = Math.max(1, Math.round(Number(d.disc) || 1));
     const sourceInfo = carriedDiscInfo(d);
-    if (album && sourceInfo && targetInfo && !reduceMotion.matches) {
+    /* batch3 #4: if the spread does not show this disc's slot yet, the ghost
+       hovers over the open case while the sleeve turns to the right page, then
+       lands in the tray — it never flies off to a hidden page and vanishes. */
+    const spreadMismatch = !!(album && caseIsMulti(album) && caseFlipsForDisc(album, wantDisc) !== clamp(inspect.page, 0, caseMaxPage(album)));
+    if (album && sourceInfo && !reduceMotion.matches) {
       try { d.ghost.remove(); } catch (err) { /* ignore */ }
       d.ghost = null;
-      flyAlbumDiscTo(album, sourceInfo, targetInfo, { duration: 640 }).then(function () {
-        finishCaseDiscBack(d);
-      });
-      updateDockVisibility();
-      return;
+      if (spreadMismatch) {
+        const caseEl = dom.inspectRig.querySelector('.inspect-case');
+        const cr = caseEl ? caseEl.getBoundingClientRect() : null;
+        const baseAim = trayDiscInfo(wantDisc) || caseDiscInfo(wantDisc);
+        const hover = cr && cr.width && baseAim ? {
+          rect: { left: cr.left, top: cr.top, width: cr.width, height: cr.height },
+          cx: cr.left + cr.width / 2,
+          cy: Math.max(48, cr.top - 30),
+          transform: baseAim.transform,
+          faceOn: baseAim.faceOn
+        } : null;
+        if (hover) {
+          updateDockVisibility();
+          flyAlbumDiscTo(album, sourceInfo, hover, { duration: 300 }).then(function () {
+            return caseEnsureDiscOnTop(album, wantDisc);
+          }).then(function () {
+            const land = trayDiscInfo(wantDisc) || caseDiscInfo(wantDisc);
+            return land ? flyAlbumDiscTo(album, hover, land, { duration: 500 }) : null;
+          }).then(function () {
+            finishCaseDiscBack(d);
+          }, function () {
+            finishCaseDiscBack(d);
+          });
+          return;
+        }
+      }
+      const targetInfo = trayDiscInfo(wantDisc) || trayDiscInfo();
+      if (targetInfo) {
+        flyAlbumDiscTo(album, sourceInfo, targetInfo, { duration: 640 }).then(function () {
+          finishCaseDiscBack(d);
+        });
+        updateDockVisibility();
+        return;
+      }
     }
     finishCaseDiscBack(d);
   }
@@ -21114,7 +21886,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     /* multi-disc: Play takes the disc that is on top of the case right now */
     let startIdx = 0;
     if (isMultiDiscAlbum(openAlbum)) {
-      const picked = inspect.discOut && inspect.discOutDisc ? inspect.discOutDisc : inspect.selectedDisc;
+      /* v112 batch3 #14: the Play button on an open multi-disc sleeve plays the
+         left-hand disc of the spread (2*page), or the lifted/loose disc. */
+      const picked = typeof casePlayDisc === 'function'
+        ? casePlayDisc(openAlbum)
+        : (inspect.discOut && inspect.discOutDisc ? inspect.discOutDisc : inspect.selectedDisc);
       const at = firstIndexOnDisc(openAlbum, Math.trunc(Number(picked) || 1));
       if (at >= 0) startIdx = at;
     }
@@ -21383,7 +22159,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       if (album) {
         const isRec = inspect.origin === 'recommend';
         const multi = caseIsMulti(album);
-        const curDisc = multi ? caseCurrentDisc() : 1;
+        const curDisc = multi ? casePlayDisc(album) : 1;
         const playLabel = multi ? ('Play Disc ' + curDisc) : 'Play';
         const discKicker = multi ? (' · DISC ' + curDisc) : '';
         const homeAction = { id: 'back', label: isRec ? 'Home' : 'Back', icon: 'home', style: 'dock-btn--quiet' };
@@ -21418,7 +22194,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       scene: scene, albumId: inspect.albumId, open: inspect.open, discOut: inspect.discOut,
       deck: player.deckActive, busy: packing.busy || busy || inspect.locked, label: spec.label,
       empty: recState.emptyOpen, rec: recState.currentId, origin: inspect.origin,
-      disc: scene === 'inspect' && inspect.albumId != null && caseIsMulti(inspect.albumId) ? caseCurrentDisc() : 0
+      disc: scene === 'inspect' && inspect.albumId != null && caseIsMulti(inspect.albumId) ? casePlayDisc(inspect.albumId) : 0
     }) : 'none';
     if (key === dockSpecKey) return;
     dockSpecKey = key;
@@ -21652,10 +22428,13 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const remaining = plainDuration() - elapsedRaw();
     if (!(remaining > 0 && remaining <= NEXT_TRACK_PREFETCH_LEAD)) return;
     const album = info.album;
-    /* prefetch what will play next: next track on this disc, or the first
-       track of the next disc when auto-change ends this disc */
-    const nextIndex = nextAutoDiscIndex(album, player.trackIndex);
-    if (nextIndex === player.trackIndex) return;
+    /* prefetch what will play next: the following track on this disc; only
+       auto-change wraps past the end of the disc (onto the next disc, or back
+       to the start when there is none). Manual playback must not prefetch a
+       wrapped track — the last track has no next one. */
+    const auto = state.autoChangeDisc === true;
+    const nextIndex = auto ? nextAutoDiscIndex(album, player.trackIndex) : player.trackIndex + 1;
+    if (auto && nextIndex === player.trackIndex) return;
     if (nextIndex < 0 || nextIndex >= album.tracks.length) return;
     const nextTrack = album.tracks[nextIndex];
     if (!nextTrack || !nextTrack.id) return;
@@ -22122,9 +22901,14 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (els && els.trayWrap) els.trayWrap.classList.add('is-away');
   }
   function currentDeckDiscNumber(album) {
+    const trackDisc = discOfTrackIndex(album, player.trackIndex);
     const n = Number(player.disc);
-    if (Number.isFinite(n) && n > 0) return Math.trunc(n);
-    return discOfTrackIndex(album, player.trackIndex);
+    /* the platter must really carry a disc of this album: a leftover number
+       from a previous album (or a disc this album does not have) falls back to
+       the playing track's own disc instead of sending Next into a swap. */
+    const discs = discPlaybackModel(album).discs;
+    if (Number.isFinite(n) && n > 0 && discs.indexOf(Math.trunc(n)) >= 0) return Math.trunc(n);
+    return trackDisc;
   }
 
   /* ---- auto-change-disc button (#autoDiscBtn) ----------------------------- */
@@ -22269,6 +23053,29 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
      ========================================================================== */
   let swapSeq = 0;
 
+  /* Auto-change order (contract item 8): lift the disc currently on the platter
+     into a hovering copy with the same world matrix (in-machine spin included)
+     in the same frame the real disc is hidden. The copy waits above the machine
+     while the case turns to the next disc, and is replaced by a flight ghost at
+     the same spot when it finally goes home. */
+  function liftDeckDiscToHover(album, info) {
+    if (!album || !info || !info.rect) return null;
+    const ghost = document.createElement('div');
+    ghost.className = 'fly-clone case-disc-ghost deck-disc-ghost';
+    ghost.style.width = info.faceOn + 'px';
+    ghost.style.height = info.faceOn + 'px';
+    ghost.style.left = (info.cx - info.faceOn / 2) + 'px';
+    ghost.style.top = (info.cy - info.faceOn / 2) + 'px';
+    setVars(ghost, paletteVars(album.palette, album.focal));
+    const inner = document.createElement('div');
+    inner.className = 'disc';
+    inner.innerHTML = discInnerMarkup(album);
+    inner.style.transform = info.transform;
+    ghost.appendChild(inner);
+    dom.flyLayer.appendChild(ghost);
+    return { ghost: ghost, inner: inner, info: info };
+  }
+
   async function swapDiscOnDeck(newDisc, startIndex, opts) {
     opts = opts || {};
     const album = player.deckActive ? getAlbum(player.albumId) : null;
@@ -22294,6 +23101,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
     const seq = ++swapSeq;
     let lifted = false;
+    let hover = null;
+    let oldPose = null;
+    /* Auto-change order (old disc waits above the machine, new disc lands, then
+       the old disc goes home) vs. the manual order (old disc goes home first).
+       A disc dragged out of the case always follows the manual order. */
+    const autoOrder = !carriedGhost && (opts.auto === true || state.autoChangeDisc === true);
     busy = true;
     inspect.locked = true;
     try {
@@ -22307,37 +23120,71 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       player.state = 'loading';
       player.error = '';
       dom.deck.classList.remove('is-disc-dragging');
-      dom.deckDisc.classList.remove('is-spinning', 'is-paused');
+      /* settle the platter at its resting pose before anything is sampled: the
+         hover, the flight home and the landing must all share this exact pose */
+      player.deckRx = 16;
+      player.deckRy = -18;
+      dom.deck.classList.add('is-pose-snap');
+      applyDeckPose();
+      void dom.deck.offsetWidth;
+      dom.deck.classList.remove('is-pose-snap');
       syncPlayerUI();
       updateDockVisibility();
       updateEdgePeek();
 
-      if (carriedGhost) {
-        /* hold the carried disc just above the platter while its predecessor leaves */
-        const hold = deckDiscInfo();
-        if (hold) {
-          await flyGhostTo(carriedGhost, { cx: hold.cx, cy: hold.cy - Math.max(22, hold.faceOn * 0.16), size: hold.faceOn }, 320, 0);
+      if (autoOrder) {
+        /* 1a. auto order: lift the platter disc into a hovering copy in the same
+           frame the real disc is hidden; it keeps its in-machine spin while it
+           waits above the machine and the case turns to the next disc */
+        const oldInfo = deckDiscInfo();
+        oldPose = oldInfo;
+        if (oldInfo && !reduceMotion.matches) hover = liftDeckDiscToHover(album, oldInfo);
+        if (hover) {
+          dom.deckDisc.classList.add('is-lifted');
+          lifted = true;
         }
+        dom.deckDisc.classList.remove('is-spinning', 'is-paused');
+        if (hover) {
+          await flyGhostTo(hover.ghost, {
+            cx: oldInfo.cx,
+            cy: oldInfo.cy - Math.max(22, oldInfo.faceOn * 0.16),
+            size: oldInfo.faceOn
+          }, 320, 0);
+          if (seq !== swapSeq) return false;
+        }
+        /* 2a. the case turns to the next disc while the old one waits */
+        await caseEnsureOnTop(album, newDisc);
+        if (seq !== swapSeq) return false;
+      } else {
+        if (carriedGhost) {
+          /* hold the carried disc just above the platter while its predecessor leaves */
+          const hold = deckDiscInfo();
+          if (hold) {
+            await flyGhostTo(carriedGhost, { cx: hold.cx, cy: hold.cy - Math.max(22, hold.faceOn * 0.16), size: hold.faceOn }, 320, 0);
+          }
+          if (seq !== swapSeq) { try { carriedGhost.remove(); } catch (err) { /* ignore */ } return false; }
+        }
+        /* 1b. manual order: the current disc goes home to the tray of its own page */
+        await caseEnsureOnTop(album, oldDisc);
+        if (seq !== swapSeq) return false;
+        const deckInfo = deckDiscInfo();
+        const homeInfo = caseDiscInfoSafe(oldDisc);
+        if (deckInfo && homeInfo && !reduceMotion.matches) {
+          dom.deckDisc.classList.add('is-lifted');
+          lifted = true;
+          dom.deckDisc.classList.remove('is-spinning', 'is-paused');
+          await flyAlbumDiscTo(album, deckInfo, homeInfo, { duration: 620 });
+        } else {
+          dom.deckDisc.classList.remove('is-spinning', 'is-paused');
+        }
+        if (seq !== swapSeq) return false;
+        caseRevealDisc(oldDisc);
+        /* 2b. the case flips to the tray of the next disc, which then comes over */
+        await caseEnsureOnTop(album, newDisc);
+        if (seq !== swapSeq) return false;
       }
-      if (seq !== swapSeq) { if (carriedGhost) { try { carriedGhost.remove(); } catch (err) { /* ignore */ } } return false; }
 
-      /* 1. the current disc goes home to the tray of its own page */
-      await caseEnsureOnTop(album, oldDisc);
-      const deckInfo = deckDiscInfo();
-      const homeInfo = caseDiscInfoSafe(oldDisc);
-      if (deckInfo && homeInfo && !reduceMotion.matches) {
-        dom.deckDisc.classList.add('is-lifted');
-        lifted = true;
-        await flyAlbumDiscTo(album, deckInfo, homeInfo, { duration: 620 });
-      }
-      dom.deckDisc.classList.remove('is-lifted');
-      lifted = false;
-      if (seq !== swapSeq) return false;
-      caseRevealDisc(oldDisc);
-
-      /* 2. the case flips to the tray of the next disc, which then comes over */
-      await caseEnsureOnTop(album, newDisc);
-      if (seq !== swapSeq) return false;
+      /* the next disc comes over from the open case (or from the dragged ghost) */
       const sourceInfo = carriedGhost
         ? carriedDiscInfo({ ghost: carriedGhost, inner: carriedInner, size: carriedSize, carriedFrom: '' })
         : caseDiscInfoSafe(newDisc);
@@ -22366,8 +23213,30 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       player.trackIndex = targetIndex;
       player.discOnDeck = true;
       revealDeckDiscInstant();
-      /* an open inspector follows the new disc */
-      if (inspect.open) {
+      if (autoOrder) {
+        /* 4. auto order: the case turns back to the old disc's own page while the
+           old disc keeps hovering above the machine, then that disc goes home to
+           its tray. One flight ghost replaces the hovering copy in the same
+           frame, so the in-machine spin eases back to the tray's resting pose
+           without a pop and the tray disc reappears in the same frame it lands. */
+        await caseEnsureOnTop(album, oldDisc);
+        if (seq !== swapSeq) return false;
+        const homeInfo = caseDiscInfoSafe(oldDisc);
+        if (hover) { try { hover.ghost.remove(); } catch (err) { /* ignore */ } hover = null; }
+        if (oldPose && homeInfo && !reduceMotion.matches) {
+          const hoverPose = {
+            rect: oldPose.rect,
+            cx: oldPose.cx,
+            cy: oldPose.cy - Math.max(22, oldPose.faceOn * 0.16),
+            faceOn: oldPose.faceOn,
+            transform: oldPose.transform
+          };
+          await flyAlbumDiscTo(album, hoverPose, homeInfo, { duration: 620 });
+        }
+        if (seq !== swapSeq) return false;
+        caseRevealDisc(oldDisc);
+      } else if (inspect.open) {
+        /* an open inspector follows the new disc */
         const caseShow = caseApiFn('caseEnsureDiscOnTop');
         if (caseShow) { try { const r = caseShow(album, newDisc); if (r && typeof r.catch === 'function') r.catch(function () {}); } catch (err) { /* ignore */ } }
         else if (typeof inspect.page === 'number') { inspect.page = Math.floor((newDisc - 1) / 2); inspect.selectedDisc = newDisc; }
@@ -22392,6 +23261,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       }
       return false;
     } finally {
+      if (hover) { try { hover.ghost.remove(); } catch (err) { /* ignore */ } hover = null; }
       if (lifted) { try { dom.deckDisc.classList.remove('is-lifted'); } catch (err) { /* ignore */ } }
       if (seq === swapSeq) {
         busy = false;
@@ -22418,7 +23288,13 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const startDisc = discOfTrackIndex(album, startIndex);
     /* multi-disc: make sure the sheet holding the wanted disc faces the
        viewer before we measure/land the disc on the deck */
-    if (isMultiDiscAlbum(album)) await caseEnsureOnTop(album, startDisc);
+    if (isMultiDiscAlbum(album)) {
+      await caseEnsureOnTop(album, startDisc);
+      /* the sheet flip resets selectedDisc to the top-right disc; the disc that
+         is about to play (pointer-carried from the sleeve) stays the current
+         one, so no helper accidentally targets a neighbour's tray. */
+      if (inspect.albumId === album.id && caseIsMulti(album)) inspect.selectedDisc = startDisc;
+    }
     /* a disc dropped straight from the pointer: land it on the machine where it
        currently sits first, then reveal the playing layout with an eased move.
        Nothing may relocate the deck while the carried disc is still in the air. */
@@ -22431,7 +23307,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     hideHoverCard();
     closeMenus();
     const hadOut = inspect.discOut && dom.discOut.classList.contains('is-visible');
-    const els = getInspectEls();
+    /* batch3 #2: a pointer-carried disc's own tray was already hidden by
+       startCaseDiscDrag (slot-ghost -> is-away). Do NOT snapshot
+       getInspectEls() here: on a spread showing two discs it resolves to the
+       other (still-visible) disc, whose tray this flow would then hide for
+       good. The ghost carries its own rect / transform. */
+    const els = ghostDrop ? null : getInspectEls();
     const sourceEl = hadOut ? dom.discFloat : (els ? els.trayDisc : null);
     let sourceRect = null;
     if (opts.fromRect && opts.fromRect.width > 1) {
@@ -22441,7 +23322,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       sourceRect = sourceEl ? sourceEl.getBoundingClientRect() : null;
     }
     if (sourceRect && (sourceRect.width < 2 || sourceRect.height < 2)) sourceRect = null;
-    const sourceDiscInfo = hadOut ? looseDiscInfo() : trayDiscInfo();
+    const sourceDiscInfo = hadOut ? looseDiscInfo() : (ghostDrop ? null : trayDiscInfo());
 
     const gen = ++player.gen;
     stopTicker();
@@ -22700,7 +23581,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   /* show the platter disc with no fade: the flying ghost is removed in the same
      frame, so a CSS opacity transition would read as a flash or a late fade-in */
   function revealDeckDiscInstant() {
-    dom.deckDisc.classList.remove('is-vanish');
+    dom.deckDisc.classList.remove('is-vanish', 'is-lifted');
     dom.deckDisc.classList.add('is-snap');
     dom.deckDisc.classList.add('is-on');
     void dom.deckDisc.offsetWidth;
@@ -22809,7 +23690,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     d.mode = 'deck';
     d.rx = 0; d.ry = 0; d.rz = 0;
     d.target = null;
-    /* sample the platter disc's real world rotation before it is hidden */
+    /* freeze the platter FIRST (pause the spin) and only then sample its real
+       world rotation, so the lifted disc starts at the exact frozen angle */
+    if (player.state === 'playing') pausePlayback();
     const sourceTransform = discWorldTransform(dom.deckDisc);
     createCarriedDisc(album, d, 'deck-disc-ghost', size);
     placeCarriedGhost(d, e.clientX, e.clientY);
@@ -22818,7 +23701,6 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     dom.deckDisc.classList.add('is-lifted');
     dom.deck.classList.add('is-disc-dragging');
     document.body.classList.add('is-rotating');
-    if (player.state === 'playing') pausePlayback();
     return true;
   }
 
@@ -22838,7 +23720,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (target !== d.target) {
       d.target = target;
       setDiscCatchForSource('deck', target);
-      const tp = ghostTargetPose(target);
+      const tp = ghostTargetPose(target, { spin: true });
       if (tp) aimCarriedGhost(d, tp, tp.mode, 280);
     }
     applyCarriedDiscPose(d, target, e, false);
@@ -23250,8 +24132,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       if (els && els.trayWrap) els.trayWrap.classList.remove('is-away');
       applyDiscPoseToTray();
     }
-    /* a turned sleeve page must be folded back before the case pose is cloned,
-       otherwise it rides along on top of the closed lid in the return flight */
+    /* v112 batch3 #13: remember the spread being read, then fold the live rig's
+       leaves back in the same frame (the rig is hidden at the hand-off). The
+       return clone is built with these pages so the box keeps its page art all
+       the way through the lid-closing animation. */
+    const spreadPage = clamp(Math.round(Number(inspect.page) || 0), 0, caseMaxPage(albumId));
     foldPagesInstant();
     /* Capture the pose while the lid is still open: the return flight clone
        starts from this exact orientation and carries the printed booklet. */
@@ -23381,7 +24266,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         } : null;
         dom.inspectLayer.classList.add('is-returning');
         dom.inspectLayer.style.visibility = 'hidden';
-        flyWallReturn(album, origin, targetRect, landTile);
+        flyWallReturn(album, origin, targetRect, landTile, spreadPage);
       }, 430);
       return;
     }
@@ -23416,7 +24301,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         dom.inspectLayer.style.visibility = '';
         startShelfSettle();
         finishReturn();
-      })) {
+      }, spreadPage)) {
         /* the rig is hidden the instant the clone takes over the case + tray;
            without this the rig's tray disc (visibility transition .3s) ghosts
            at the centre while the case flies home */
@@ -25819,6 +26704,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     on(dom.inspectLayer, 'click', onInspectClick);
     on(dom.discOut, 'pointerdown', onDiscPointerDown);
     on(dom.discOut, 'dblclick', onDiscDblClick);
+    on(dom.inspectRig, 'dblclick', onTrayDiscDblClick);
 
     /* dock + player + info panel */
     on(dom.dockActions, 'click', onDockClick);

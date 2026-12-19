@@ -396,13 +396,20 @@
     opts = opts || {};
     const cover = album.cover ? coverUrl(album, 700) : '';
     const loading = opts.lazy ? ' loading="lazy" decoding="async"' : '';
-    return '<div class="inspect-case" aria-hidden="true">' +
-      '<div class="insp-base">' +
-        '<div class="ib-face ib-front"></div>' +
+    const multi = caseIsMulti(album);
+    /* v112 batch3 #13: flight clones of a sleeve carry the same printed leaves
+       as the open inspect rig (folded at opts.page), so the page art never
+       vanishes while the lid closes on the way back to the shelf. */
+    const inner = multi && opts.tray
+      ? casePagesMarkup(album, opts.page || 0, { live: false })
+      : (opts.tray ? caseTrayMarkup(album) : '');
+    return '<div class="inspect-case' + (multi ? ' is-multi' : '') + '" aria-hidden="true">' +
+      '<div class="insp-base' + (multi ? ' is-multidisc' : '') + '">' +
+        '<div class="ib-face ib-front">' + (multi ? caseBackMarkup(album, opts) : '') + '</div>' +
         '<div class="ib-face ib-back">' + caseBackMarkup(album, opts) + '</div>' +
         '<div class="ib-face ib-left"></div><div class="ib-face ib-right"></div>' +
         '<div class="ib-face ib-top"></div><div class="ib-face ib-bottom"></div>' +
-        (opts.tray ? caseTrayMarkup(album) : '') +
+        inner +
       '</div>' +
       '<div class="insp-lid">' +
         '<div class="lid-face lf-front">' +
@@ -1643,7 +1650,7 @@
     const d = Math.max(1, Math.round(Number(disc) || 1));
     const wrap = caseDiscWrapFor(d);
     if (!wrap) return;
-    wrap.classList.remove('is-away');
+    wrap.classList.remove('is-away', 'slot-ghost');
     wrap.style.visibility = '';
     wrap.style.transition = '';
     const el = wrap.querySelector('.disc');
@@ -1729,6 +1736,37 @@
     caseSetPage(album, target, {});
     return true;
   }
+  /* v112 batch3 #14: the disc the dock Play / inspect play takes. On a spread
+     page p>=1 the left-hand disc is 2p; page 0 has the booklet on the left so
+     it is the front disc 1; a lifted (loose) disc wins while it is out. */
+  function casePlayDisc(album) {
+    if (!album || !caseIsMulti(album)) return 1;
+    if (inspect.discOut && inspect.discOutDisc) return Math.max(1, Math.round(Number(inspect.discOutDisc) || 1));
+    const page = clamp(Math.round(Number(inspect.page) || 0), 0, caseMaxPage(album));
+    const discs = caseDiscs(album);
+    let d = page >= 1 ? 2 * page : 1;
+    if (discs.indexOf(d) < 0) d = caseTopDisc(album, page);
+    if (discs.indexOf(d) < 0) d = discs[0];
+    return d;
+  }
+  /* v112 batch3 #10: z for flying disc ghosts. 85 while the sleeve is open (the
+     ghost may pass over the pages); 19 once the lid is closing/closed so the
+     ghost tucks under the lid. The audio swap flow reads this before it starts
+     a flight (dom.flyLayer.style.zIndex). */
+  function caseFlightLayerZ() {
+    let open = !!inspect.open;
+    const lidEl = dom.inspectRig ? dom.inspectRig.querySelector('.insp-lid') : null;
+    if (lidEl) {
+      try {
+        const tf = window.getComputedStyle(lidEl).transform;
+        if (tf && tf.indexOf('matrix3d') === 0) {
+          const v = tf.slice(9, -1).split(',').map(Number);
+          if (v.length === 16 && isFinite(v[10])) open = v[10] < -0.17;
+        }
+      } catch (err) { /* keep inspect.open */ }
+    }
+    return open ? 85 : 19;
+  }
   /* exposed on window for the audio swap flow (see caseApiFn in the player) */
   window.caseDiscs = caseDiscs;
   window.caseIsMulti = caseIsMulti;
@@ -1740,6 +1778,8 @@
   window.caseDiscInfo = caseDiscInfo;
   window.caseHideDisc = caseHideDisc;
   window.caseShowDisc = caseShowDisc;
+  window.casePlayDisc = casePlayDisc;
+  window.caseFlightLayerZ = caseFlightLayerZ;
   /* Snap every turned page back onto the right stack with no transition. Used
      by the flows that close the lid fast or clone the case for a return flight:
      a page still lying over the lid would ride along or stick out of the closed
@@ -1794,6 +1834,34 @@
     '</div>';
   }
 
+  /* v112 batch3 #13: shared sleeve-leaf markup. Same leaves in the opened
+     inspect rig (live trays) and in the shelf/wall flight clones (inert trays,
+     folded at `page`), so the printed pages survive every close animation. */
+  function casePagesMarkup(album, page, opts) {
+    opts = opts || {};
+    const discs = caseDiscs(album);
+    if (discs.length <= 1) return '';
+    const total = casePageCount(album);
+    const cur = clamp(Math.round(Number(page) || 0), 0, caseMaxPage(album));
+    let out = '';
+    for (let p = 0; p < total; p++) {
+      const front = discs[p * 2];
+      const back = discs[p * 2 + 1];
+      const flipped = p < cur;
+      const depth = flipped ? 23 + p * 0.25 : 12 - Math.max(0, p - cur) * 0.25;
+      out += '<div class="cd-page' + (flipped ? ' is-flipped' : '') + '" data-page="' + p + '" style="--page-i:' + p + ';--page-n:' + total + ';--page-z:' + depth.toFixed(2) + 'px" role="group" aria-label="Sleeve page ' + (p + 1) + '">' +
+        '<div class="cd-face cd-front" data-case-disc="' + front + '">' +
+          casePageArtMarkup(album, front) +
+          caseTrayMarkup(album, { live: !!opts.live, disc: front }) +
+        '</div>' +
+        '<div class="cd-face cd-back"' + (back != null ? ' data-case-disc="' + back + '"' : ' data-empty="true"') + '>' +
+          (back != null ? casePageArtMarkup(album, back) + caseTrayMarkup(album, { live: !!opts.live, disc: back }) : '') +
+        '</div>' +
+      '</div>';
+    }
+    return out;
+  }
+
   function casePageArtMarkup(album, disc) {
     try {
       if (window.EchosDiscArt && typeof window.EchosDiscArt.pageArt === 'function') {
@@ -1831,20 +1899,7 @@
         '<div class="ib-face ib-left"></div><div class="ib-face ib-right"></div>' +
         '<div class="ib-face ib-top"></div><div class="ib-face ib-bottom"></div>' +
       '</div>';
-      const total = casePageCount(album);
-      for (let p = 0; p < total; p++) {
-        const front = discs[p * 2];
-        const back = discs[p * 2 + 1];
-        pages += '<div class="cd-page" data-page="' + p + '" style="--page-i:' + p + ';--page-n:' + total + '" role="group" aria-label="Sleeve page ' + (p + 1) + '">' +
-          '<div class="cd-face cd-front" data-case-disc="' + front + '">' +
-            casePageArtMarkup(album, front) +
-            caseTrayMarkup(album, { live: true, disc: front }) +
-          '</div>' +
-          '<div class="cd-face cd-back"' + (back != null ? ' data-case-disc="' + back + '"' : ' data-empty="true"') + '>' +
-            (back != null ? casePageArtMarkup(album, back) + caseTrayMarkup(album, { live: true, disc: back }) : '') +
-          '</div>' +
-        '</div>';
-      }
+      pages = casePagesMarkup(album, 0, { live: true });
     }
     return '<div class="inspect-case' + (multi ? ' is-multi' : '') + '" id="inspectCase">' +
       base +
@@ -2165,7 +2220,7 @@
     }
     const stage = document.createElement('div');
     stage.className = 'slot-stage';
-    stage.innerHTML = caseModelMarkup(album, { tray: !!opts.tray });
+    stage.innerHTML = caseModelMarkup(album, { tray: !!opts.tray, page: opts.page || 0 });
     slot.appendChild(stage);
     cam.appendChild(slot);
     root.appendChild(cam);
@@ -2180,7 +2235,7 @@
     root.setAttribute('aria-hidden', 'true');
     const holder = document.createElement('div');
     holder.className = 'fly-wall-holder';
-    holder.innerHTML = caseModelMarkup(album, { tray: !!opts.tray });
+    holder.innerHTML = caseModelMarkup(album, { tray: !!opts.tray, page: opts.page || 0 });
     root.appendChild(holder);
     setVars(root, paletteVars(album.palette, album.focal));
     return { root: root, holder: holder, model: holder.firstElementChild, ar: clamp(ar || 1, 0.4, 2.6) };
@@ -2201,9 +2256,10 @@
      because the disc is currently out — the same thing the inspect rig shows. */
   function applyFlightTray(root, tray) {
     if (!root || !tray) return;
-    const wrap = root.querySelector('.in-tray');
+    const sel = tray.disc != null ? '.in-tray[data-case-disc="' + Math.max(1, Math.round(Number(tray.disc) || 1)) + '"]' : '.in-tray';
+    const wrap = root.querySelector(sel) || root.querySelector('.in-tray');
     if (wrap) wrap.classList.toggle('is-away', !!tray.away);
-    const disc = root.querySelector('.in-tray .disc');
+    const disc = wrap ? wrap.querySelector('.disc') : null;
     if (disc) disc.style.transform = 'rotateX(' + (tray.rx || 0).toFixed(2) + 'deg) rotateY(' + (tray.ry || 0).toFixed(2) + 'deg)';
   }
 
@@ -2292,9 +2348,9 @@
     return true;
   }
 
-  function flyWallReturn(album, origin, targetRect, land) {
+  function flyWallReturn(album, origin, targetRect, land, page) {
     const ar = clamp(targetRect.width / Math.max(1, targetRect.height), 0.4, 2.6);
-    const parts = buildWallStage(album, ar, { tray: true });
+    const parts = buildWallStage(album, ar, { tray: true, page: page || 0 });
     const root = parts.root;
     const holder = parts.holder;
     const model = parts.model;
@@ -2428,6 +2484,7 @@
        on a multi-disc spread that is the disc currently on top of the pages */
     const trayWrap = rig.querySelector('.in-tray[data-case-disc="' + caseCurrentDisc() + '"]') || rig.querySelector('.in-tray');
     const tray = trayWrap ? {
+      disc: caseCurrentDisc(),
       away: trayWrap.classList.contains('is-away'),
       rx: inspect.discRx || 0,
       ry: inspect.discRy || 0
@@ -2523,14 +2580,17 @@
     return true;
   }
 
-  function flyShelfReturn(album, rec, origin, land) {
+  function flyShelfReturn(album, rec, origin, land, page) {
     if (!rec || !origin) return false;
     const idx = shelfSlots.indexOf(rec);
     const m = shelfMetrics;
     const s = m && m.slots ? m.slots[idx] : null;
     if (!s) return false;
     const ring = m.layout === 'ring';
-    const parts = buildShelfStage(album, { shadow: !ring, tray: true });
+    /* v112 batch3 #13: the return clone carries the sleeve's printed leaves at
+       the spread the user was reading, so the page art stays in the box while
+       the lid swings shut instead of vanishing the moment the flight starts. */
+    const parts = buildShelfStage(album, { shadow: !ring, tray: true, page: page || 0 });
     shelfFlightActive = true;
     dom.flyLayer.appendChild(parts.root);
     /* the CD stays in the tray for the whole flight and only disappears in the
@@ -2597,6 +2657,17 @@
           { transform: origin.lid },
           { transform: 'translateZ(' + CASE_LID_Z + 'px) rotateY(0deg)' }
         ], { duration: Math.min(DUR, 720), easing: 'cubic-bezier(.4,.1,.2,1)', fill: 'both' }));
+      }
+      /* fold the clone's turned leaves back onto the right stack while the lid
+         closes (same 0.85s fold as the live rig, no snap) */
+      const clonePages = parts.model ? parts.model.querySelectorAll('.cd-page') : [];
+      if (clonePages.length) {
+        window.setTimeout(function () {
+          for (let i = 0; i < clonePages.length; i++) {
+            clonePages[i].classList.remove('is-flipped');
+            clonePages[i].style.setProperty('--page-z', '12px');
+          }
+        }, 60);
       }
       anims[0].finished.then(done).catch(function () { /* cancelled */ });
     } catch (err) { done(); }
@@ -2963,7 +3034,7 @@
       dom.discFloat.style.transform = '';
       const wrap = caseDiscWrapFor(want);
       if (wrap) {
-        wrap.classList.remove('is-away');
+        wrap.classList.remove('is-away', 'slot-ghost');
         wrap.style.visibility = '';
         wrap.style.transition = '';
         const td = wrap.querySelector('.disc');
@@ -3120,6 +3191,19 @@
     if (scene !== 'inspect' || !inspect.discOut || inspect.locked || busy || packing.active) return;
     returnDiscToTray();
   }
+  /* v112 batch3 #6: single click on a disc only selects it. A double-click on a
+     disc sitting in the open sleeve lifts it out into the loose-inspect pose;
+     double-clicking the lifted disc again (onDiscDblClick) puts it back. */
+  function onTrayDiscDblClick(e) {
+    if (scene !== 'inspect' || !inspect.open || inspect.discOut || inspect.locked || busy || packing.active || player.deckActive) return;
+    const target = e.target && e.target.closest ? e.target.closest('.in-tray, .tray-hub, .tray-well, .tray-notch') : null;
+    if (!target) return;
+    const face = e.target.closest('.in-tray[data-case-disc], .cd-face[data-case-disc]');
+    const disc = face ? Math.max(1, Math.round(Number(face.getAttribute('data-case-disc')) || 1)) : caseCurrentDisc();
+    e.preventDefault();
+    e.stopPropagation();
+    liftDisc(disc);
+  }
 
   /* ---------- v4: the disc leaves the case by dragging it toward the deck ------- */
   function showDeckPeek() {
@@ -3187,16 +3271,49 @@
     }
     return 'rotateX(' + rx.toFixed(2) + 'deg) rotateY(' + ry.toFixed(2) + 'deg)' + (rz ? ' rotateZ(' + rz.toFixed(2) + 'deg)' : '');
   }
+  /* The rotor is the artwork layer that actually spins inside a disc: its
+     computed matrix carries the current platter angle (0..360deg) even while
+     the animation runs, and is identity in a tray. */
+  function discRotorAngle(el) {
+    if (!el || !el.querySelector) return 0;
+    const rotor = el.querySelector('.disc-rotor');
+    if (!rotor) return 0;
+    let tf = '';
+    try { tf = getComputedStyle(rotor).transform; } catch (err) { return 0; }
+    if (!tf || tf === 'none') return 0;
+    try {
+      const m = new DOMMatrix(tf);
+      const deg = Math.atan2(m.m12, m.m11) * 180 / Math.PI;
+      return isFinite(deg) ? deg : 0;
+    } catch (err) { return 0; }
+  }
+  /* A carried pose with the artwork's in-plane spin kept as an extra Z turn:
+     world = host pose * rotor(spin), which is the same order the DOM uses. */
+  function discPoseWithSpin(mode, rx, ry, rz, spin) {
+    const base = discPoseTransform(mode, rx, ry, rz);
+    const s = Number(spin) || 0;
+    return s ? (base + ' rotateZ(' + s.toFixed(2) + 'deg)') : base;
+  }
   /* The world-space rotation a disc actually has while it lives in its host
-     (case tray / deck platter). Carried ghosts use the same matrix at pickup
-     and at landing, so the disc never changes angle when it changes hands. */
-  function discWorldTransform(el) {
+     (case tray / deck platter). The spinning rotor is part of that world
+     rotation, so a disc picked up from the platter starts at the exact angle
+     the eye saw and eases back to 0deg during the flight. */
+  function discWorldTransform(el, includeSpin) {
     if (!el) return '';
     let m = new DOMMatrix();
     for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
       const cs = getComputedStyle(n);
       if (cs.transform && cs.transform !== 'none') {
         try { m = new DOMMatrix(cs.transform).multiply(m); } catch (err) { /* ignore singular */ }
+      }
+    }
+    if (includeSpin !== false && el.querySelector) {
+      const rotor = el.querySelector('.disc-rotor');
+      if (rotor) {
+        try {
+          const cs = getComputedStyle(rotor);
+          if (cs.transform && cs.transform !== 'none') m = m.multiply(new DOMMatrix(cs.transform));
+        } catch (err) { /* ignore singular */ }
       }
     }
     const cols = [
@@ -3212,7 +3329,7 @@
     v.push(0, 0, 0, 1);
     return 'matrix3d(' + v.map(function (x) { return Number(x.toFixed(5)); }).join(',') + ')';
   }
-  function deckDiscInfo() {
+  function deckDiscInfo(includeSpin) {
     if (!dom.deckDisc) return null;
     const r = dom.deckDisc.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return null;
@@ -3222,10 +3339,18 @@
       /* use the matrix the deck actually renders with: while the deck is being
          turned it eases toward the new angle, so the target must follow what
          the eye sees instead of the not-yet-reached CSS variables. */
-      transform: discWorldTransform(dom.deckDisc),
+      transform: discWorldTransform(dom.deckDisc, includeSpin !== false),
       faceOn: Math.max(24, dom.deckDisc.offsetWidth || r.width)
     };
   }
+  /* Public helpers for the shelf side (contract item 11): the current in-machine
+     spin angle in degrees and the full platter matrix including that spin. */
+  window.__echosDeckDiscAngle = function () {
+    return dom.deckDisc ? discRotorAngle(dom.deckDisc) : 0;
+  };
+  window.__echosDeckDiscTransform = function () {
+    return dom.deckDisc ? discWorldTransform(dom.deckDisc) : '';
+  };
   /* `disc` is optional: multi-disc pages each hold their own tray, so callers
      that target a specific disc pass its number; without it this reports the
      disc currently on top (the legacy single-disc behaviour). */
@@ -3278,7 +3403,7 @@
     if (!wrap) { applyDiscPoseToTray(); return; }
     wrap.classList.add('is-snap');
     void wrap.offsetWidth;
-    wrap.classList.remove('is-away');
+    wrap.classList.remove('is-away', 'slot-ghost');
     wrap.style.visibility = '';
     wrap.style.transition = '';
     const td = wrap.querySelector('.disc');
@@ -3301,6 +3426,8 @@
         if (settled) return;
         settled = true;
         try { ghost.remove(); } catch (err) { /* ignore */ }
+        /* v112 batch3 #10: hand the dedicated layer back to the shelf level */
+        try { dom.flyLayer.style.zIndex = ''; } catch (err) { /* ignore */ }
         resolve();
       };
       const ghost = document.createElement('div');
@@ -3316,6 +3443,11 @@
       inner.style.transform = source.transform;
       ghost.appendChild(inner);
       dom.flyLayer.appendChild(ghost);
+      /* v112 batch3 #10: while the sleeve is open the flying disc passes above
+         the pages; once the lid is closing/closed it tucks under the lid. */
+      try {
+        if (typeof window.caseFlightLayerZ === 'function') dom.flyLayer.style.zIndex = String(window.caseFlightLayerZ() || 85);
+      } catch (err) { /* ignore */ }
       const s = source.faceOn / target.faceOn;
       const dx = source.cx - target.cx, dy = source.cy - target.cy;
       try {
@@ -3391,7 +3523,8 @@
     if (overCase) return 'case';
     return null;
   }
-  function ghostTargetPose(target) {
+  function ghostTargetPose(target, opts) {
+    opts = opts || {};
     if (target === 'case') {
       /* while the disc is out, the tray disc itself is hidden: the pose cached at
          pickup is the only exact record of how the tray sits under the case turns */
@@ -3406,7 +3539,9 @@
       };
     }
     if (target === 'deck') {
-      const info = deckDiscInfo();
+      /* a disc picked up from the platter keeps the spin it had in the machine;
+         a disc coming from the case must not inherit the platter's spin */
+      const info = deckDiscInfo(opts.spin === true);
       if (info) {
         return { mode: 'deck', transform: info.transform, faceOn: info.faceOn, cx: info.cx, cy: info.cy };
       }
@@ -3419,7 +3554,7 @@
     if (e) { d.lastX = e.clientX; d.lastY = e.clientY; }
     /* over the case / deck the ghost is aimed by aimCarriedGhost() when the target
        changes, so it settles parallel even if the pointer stops dead still */
-    const aimed = ghostTargetPose(target);
+    const aimed = ghostTargetPose(target, { spin: d.sourceMode === 'deck' });
     if (aimed) {
       d.mode = aimed.mode;
       if (typeof aimed.rx === 'number') d.rx = aimed.rx;
@@ -3443,12 +3578,19 @@
     d.ry += (tp.ry - d.ry) * k;
     d.rz += (tp.rz - d.rz) * k;
     d.mode = tp.mode;
-    d.inner.style.transform = discPoseTransform(d.mode, d.rx, d.ry, d.rz);
+    /* the in-machine spin eases back to 0deg along the same catch-up curve, so a
+       disc dragged off the platter never snaps to upright on the first move */
+    d.spin = (Number(d.spin) || 0) * (1 - k);
+    if (Math.abs(d.spin) < 0.05) d.spin = 0;
+    d.inner.style.transform = discPoseWithSpin(d.mode, d.rx, d.ry, d.rz, d.spin);
   }
   function aimCarriedGhost(d, pose, mode, duration) {
     if (!d || !d.inner) return;
+    /* back over its tray the disc settles upright (spin 0); over the platter it
+       keeps the spin it was carrying */
+    if (mode === 'case') d.spin = 0;
     const hasMatrix = !!(pose && typeof pose.transform === 'string' && pose.transform.indexOf('matrix') === 0);
-    const to = hasMatrix ? pose.transform : discPoseTransform(mode, pose.rx, pose.ry, pose.rz);
+    const to = hasMatrix ? pose.transform : discPoseWithSpin(mode, pose.rx, pose.ry, pose.rz, mode === 'deck' ? (Number(d.spin) || 0) : 0);
     /* read what the disc currently looks like BEFORE retargeting it, then drop
        any earlier alignment animation so stacked targets can never make the disc
        keep spinning on its own. */
@@ -3501,6 +3643,8 @@
     d.sourceMode = sourceMode;
     d.rx = sourcePose.rx || 0; d.ry = sourcePose.ry || 0; d.rz = sourcePose.rz || 0;
     d.mode = sourceMode;
+    /* artwork angle at pickup: kept while airborne and eased to 0deg afterwards */
+    try { d.spin = sourceMode === 'deck' ? discRotorAngle(dom.deckDisc) : 0; } catch (err) { d.spin = 0; }
     d.carriedFrom = (typeof sourceTransform === 'string' && sourceTransform.indexOf('matrix') === 0)
       ? sourceTransform : discPoseTransform(sourceMode, d.rx, d.ry, d.rz);
     d.inner.style.transform = d.carriedFrom;
@@ -3526,7 +3670,9 @@
   }
 
   function startCaseDiscDrag(e, disc) {
-    const canDrag = scene === 'inspect' || (scene === 'playing' && player.deckActive && !player.discOnDeck);
+    /* v112 batch3 #9: while the machine is playing, a new disc may still be
+       pulled out of an opened sleeve (to swap on the deck or put back). */
+    const canDrag = scene === 'inspect' || (scene === 'playing' && player.deckActive && (inspect.open || !player.discOnDeck));
     if (!canDrag || !inspect.open || inspect.locked || busy || packing.active || caseDiscDrag) return false;
     const album = getAlbum(inspect.albumId);
     if (!album) return false;
@@ -3583,7 +3729,9 @@
         ry: inspect.ry + (inspect.discRy || 0),
         rz: inspect.rz || 0
       }, 'case', srcInfo ? srcInfo.transform : '');
-      wrap.classList.add('is-away');
+      /* batch3 #7: the emptied slot hides AT ONCE (CSS .in-tray.slot-ghost has
+         opacity 0 / visibility hidden / transition:none) — no fading ghost CD. */
+      wrap.classList.add('slot-ghost');
       document.body.classList.add('is-rotating');
       showDeckPeek();
     }
@@ -3604,10 +3752,12 @@
     resetDiscCatch();
     if (document.body.classList.contains('is-rotating')) document.body.classList.remove('is-rotating');
     hideDeckPeek();
+    const backWrap = d && d.disc != null ? caseDiscWrapFor(d.disc) : null;
+    if (backWrap) backWrap.classList.remove('slot-ghost');
     revealTrayDiscInstant(d && d.disc);
     syncReturnPrompt();
     updateDockVisibility();
-    suppressClickUntil = performance.now() + 240;
+    suppressClickUntil = Math.max(suppressClickUntil, performance.now() + 240);
     announce('The disc is back in its case.');
   }
   function onCaseDiscDragEnd(e) {
@@ -3618,12 +3768,21 @@
     const d = caseDiscDrag;
     caseDiscDrag = null;
     document.body.classList.remove('is-rotating');
+    /* batch3 #5: the click that follows a drag must never reach onInspectClick
+       (a drag released over the case used to fold the page under the ghost
+       before the 640ms return flight had even started). Cover the whole
+       gesture, not only the moment the flight lands. */
+    if (d.moved) suppressClickUntil = performance.now() + 1100;
     if (!d.moved || !d.ghost) {
-      /* tap (no drag): a disc clicked in the open inspect case is selected and
-         lifted out of its sleeve page. */
+      /* batch3 #6: a single click on a disc only selects it; lifting a disc
+         out is reserved for double-click / dragging. */
       if (e.type === 'pointerup' && scene === 'inspect' && inspect.open && !inspect.discOut && !inspect.locked && !busy && !packing.active && !player.deckActive) {
-        inspect.selectedDisc = d.disc || caseCurrentDisc();
-        liftDisc(d.disc || caseCurrentDisc());
+        const picked = Math.max(1, Math.round(Number(d.disc) || 1));
+        const albumNow = getAlbum(inspect.albumId);
+        if (albumNow && caseIsMulti(albumNow) && caseFlipsForDisc(albumNow, picked) === clamp(inspect.page, 0, caseMaxPage(albumNow))) {
+          inspect.selectedDisc = picked;
+          updateInspectDock();
+        }
       }
       resetDiscCatch();
       hideDeckPeek();
@@ -3639,13 +3798,25 @@
       const album = getAlbum(albumId);
       const ghost = d.ghost;
       d.ghost = null;
+      const disc = Math.max(1, Math.trunc(Number(d.disc) || 1));
+      /* batch3 #2: the dragged tray is already hidden; hand it over as the
+         proper "away" tray and make it the current disc before audio takes
+         its inspect-element snapshot, so the other discs on the spread (e.g.
+         disc 3 on the left page) stay visible and clickable. */
+      if (d.wrap && d.wrap.isConnected) {
+        d.wrap.classList.remove('slot-ghost');
+        d.wrap.classList.add('is-away');
+        d.wrap.style.visibility = '';
+      }
+      if (album && caseIsMulti(album)) {
+        inspect.selectedDisc = disc;
+        updateInspectDock();
+      }
       caseCatch(false);
       deckCatch(false);
       dom.inspectRig.classList.remove('is-drop-target', 'is-case-catch');
       dom.app.classList.remove('is-case-hover', 'is-returning-disc');
       dom.playerLayer.classList.add('is-visible');
-      suppressClickUntil = performance.now() + 320;
-      const disc = Math.max(1, Math.trunc(Number(d.disc) || 1));
       const multi = !!(album && typeof isMultiDiscAlbum === 'function' ? isMultiDiscAlbum(album) : caseIsMulti(album));
       const startIdx = multi && album && typeof firstIndexOnDisc === 'function'
         ? Math.max(0, firstIndexOnDisc(album, disc))
@@ -3656,6 +3827,11 @@
       };
       if (multi && player.deckActive && player.discOnDeck && typeof swapDiscOnDeck === 'function') {
         swapDiscOnDeck(disc, startIdx, payload);
+      } else if (player.deckActive && player.discOnDeck) {
+        /* single-disc sleeve while its disc is already on the platter:
+           nothing to swap, just put the sleeve copy back in its tray */
+        try { ghost.remove(); } catch (err) { /* ignore */ }
+        finishCaseDiscBack(d);
       } else {
         enterPlaying(albumId, startIdx, payload);
       }
@@ -3664,16 +3840,49 @@
     /* dropped on the case (or anywhere else): glide home from where the ghost
        actually is, keeping its 3-D angle all the way into the tray */
     const album = getAlbum(d.albumId);
-    const targetInfo = trayDiscInfo(d.disc) || trayDiscInfo();
+    const wantDisc = Math.max(1, Math.round(Number(d.disc) || 1));
     const sourceInfo = carriedDiscInfo(d);
-    if (album && sourceInfo && targetInfo && !reduceMotion.matches) {
+    /* batch3 #4: if the spread does not show this disc's slot yet, the ghost
+       hovers over the open case while the sleeve turns to the right page, then
+       lands in the tray — it never flies off to a hidden page and vanishes. */
+    const spreadMismatch = !!(album && caseIsMulti(album) && caseFlipsForDisc(album, wantDisc) !== clamp(inspect.page, 0, caseMaxPage(album)));
+    if (album && sourceInfo && !reduceMotion.matches) {
       try { d.ghost.remove(); } catch (err) { /* ignore */ }
       d.ghost = null;
-      flyAlbumDiscTo(album, sourceInfo, targetInfo, { duration: 640 }).then(function () {
-        finishCaseDiscBack(d);
-      });
-      updateDockVisibility();
-      return;
+      if (spreadMismatch) {
+        const caseEl = dom.inspectRig.querySelector('.inspect-case');
+        const cr = caseEl ? caseEl.getBoundingClientRect() : null;
+        const baseAim = trayDiscInfo(wantDisc) || caseDiscInfo(wantDisc);
+        const hover = cr && cr.width && baseAim ? {
+          rect: { left: cr.left, top: cr.top, width: cr.width, height: cr.height },
+          cx: cr.left + cr.width / 2,
+          cy: Math.max(48, cr.top - 30),
+          transform: baseAim.transform,
+          faceOn: baseAim.faceOn
+        } : null;
+        if (hover) {
+          updateDockVisibility();
+          flyAlbumDiscTo(album, sourceInfo, hover, { duration: 300 }).then(function () {
+            return caseEnsureDiscOnTop(album, wantDisc);
+          }).then(function () {
+            const land = trayDiscInfo(wantDisc) || caseDiscInfo(wantDisc);
+            return land ? flyAlbumDiscTo(album, hover, land, { duration: 500 }) : null;
+          }).then(function () {
+            finishCaseDiscBack(d);
+          }, function () {
+            finishCaseDiscBack(d);
+          });
+          return;
+        }
+      }
+      const targetInfo = trayDiscInfo(wantDisc) || trayDiscInfo();
+      if (targetInfo) {
+        flyAlbumDiscTo(album, sourceInfo, targetInfo, { duration: 640 }).then(function () {
+          finishCaseDiscBack(d);
+        });
+        updateDockVisibility();
+        return;
+      }
     }
     finishCaseDiscBack(d);
   }
@@ -3687,7 +3896,11 @@
     /* multi-disc: Play takes the disc that is on top of the case right now */
     let startIdx = 0;
     if (isMultiDiscAlbum(openAlbum)) {
-      const picked = inspect.discOut && inspect.discOutDisc ? inspect.discOutDisc : inspect.selectedDisc;
+      /* v112 batch3 #14: the Play button on an open multi-disc sleeve plays the
+         left-hand disc of the spread (2*page), or the lifted/loose disc. */
+      const picked = typeof casePlayDisc === 'function'
+        ? casePlayDisc(openAlbum)
+        : (inspect.discOut && inspect.discOutDisc ? inspect.discOutDisc : inspect.selectedDisc);
       const at = firstIndexOnDisc(openAlbum, Math.trunc(Number(picked) || 1));
       if (at >= 0) startIdx = at;
     }
@@ -3956,7 +4169,7 @@
       if (album) {
         const isRec = inspect.origin === 'recommend';
         const multi = caseIsMulti(album);
-        const curDisc = multi ? caseCurrentDisc() : 1;
+        const curDisc = multi ? casePlayDisc(album) : 1;
         const playLabel = multi ? ('Play Disc ' + curDisc) : 'Play';
         const discKicker = multi ? (' · DISC ' + curDisc) : '';
         const homeAction = { id: 'back', label: isRec ? 'Home' : 'Back', icon: 'home', style: 'dock-btn--quiet' };
@@ -3991,7 +4204,7 @@
       scene: scene, albumId: inspect.albumId, open: inspect.open, discOut: inspect.discOut,
       deck: player.deckActive, busy: packing.busy || busy || inspect.locked, label: spec.label,
       empty: recState.emptyOpen, rec: recState.currentId, origin: inspect.origin,
-      disc: scene === 'inspect' && inspect.albumId != null && caseIsMulti(inspect.albumId) ? caseCurrentDisc() : 0
+      disc: scene === 'inspect' && inspect.albumId != null && caseIsMulti(inspect.albumId) ? casePlayDisc(inspect.albumId) : 0
     }) : 'none';
     if (key === dockSpecKey) return;
     dockSpecKey = key;
@@ -4225,10 +4438,13 @@
     const remaining = plainDuration() - elapsedRaw();
     if (!(remaining > 0 && remaining <= NEXT_TRACK_PREFETCH_LEAD)) return;
     const album = info.album;
-    /* prefetch what will play next: next track on this disc, or the first
-       track of the next disc when auto-change ends this disc */
-    const nextIndex = nextAutoDiscIndex(album, player.trackIndex);
-    if (nextIndex === player.trackIndex) return;
+    /* prefetch what will play next: the following track on this disc; only
+       auto-change wraps past the end of the disc (onto the next disc, or back
+       to the start when there is none). Manual playback must not prefetch a
+       wrapped track — the last track has no next one. */
+    const auto = state.autoChangeDisc === true;
+    const nextIndex = auto ? nextAutoDiscIndex(album, player.trackIndex) : player.trackIndex + 1;
+    if (auto && nextIndex === player.trackIndex) return;
     if (nextIndex < 0 || nextIndex >= album.tracks.length) return;
     const nextTrack = album.tracks[nextIndex];
     if (!nextTrack || !nextTrack.id) return;
@@ -4695,9 +4911,14 @@
     if (els && els.trayWrap) els.trayWrap.classList.add('is-away');
   }
   function currentDeckDiscNumber(album) {
+    const trackDisc = discOfTrackIndex(album, player.trackIndex);
     const n = Number(player.disc);
-    if (Number.isFinite(n) && n > 0) return Math.trunc(n);
-    return discOfTrackIndex(album, player.trackIndex);
+    /* the platter must really carry a disc of this album: a leftover number
+       from a previous album (or a disc this album does not have) falls back to
+       the playing track's own disc instead of sending Next into a swap. */
+    const discs = discPlaybackModel(album).discs;
+    if (Number.isFinite(n) && n > 0 && discs.indexOf(Math.trunc(n)) >= 0) return Math.trunc(n);
+    return trackDisc;
   }
 
   /* ---- auto-change-disc button (#autoDiscBtn) ----------------------------- */
@@ -4842,6 +5063,29 @@
      ========================================================================== */
   let swapSeq = 0;
 
+  /* Auto-change order (contract item 8): lift the disc currently on the platter
+     into a hovering copy with the same world matrix (in-machine spin included)
+     in the same frame the real disc is hidden. The copy waits above the machine
+     while the case turns to the next disc, and is replaced by a flight ghost at
+     the same spot when it finally goes home. */
+  function liftDeckDiscToHover(album, info) {
+    if (!album || !info || !info.rect) return null;
+    const ghost = document.createElement('div');
+    ghost.className = 'fly-clone case-disc-ghost deck-disc-ghost';
+    ghost.style.width = info.faceOn + 'px';
+    ghost.style.height = info.faceOn + 'px';
+    ghost.style.left = (info.cx - info.faceOn / 2) + 'px';
+    ghost.style.top = (info.cy - info.faceOn / 2) + 'px';
+    setVars(ghost, paletteVars(album.palette, album.focal));
+    const inner = document.createElement('div');
+    inner.className = 'disc';
+    inner.innerHTML = discInnerMarkup(album);
+    inner.style.transform = info.transform;
+    ghost.appendChild(inner);
+    dom.flyLayer.appendChild(ghost);
+    return { ghost: ghost, inner: inner, info: info };
+  }
+
   async function swapDiscOnDeck(newDisc, startIndex, opts) {
     opts = opts || {};
     const album = player.deckActive ? getAlbum(player.albumId) : null;
@@ -4867,6 +5111,12 @@
     }
     const seq = ++swapSeq;
     let lifted = false;
+    let hover = null;
+    let oldPose = null;
+    /* Auto-change order (old disc waits above the machine, new disc lands, then
+       the old disc goes home) vs. the manual order (old disc goes home first).
+       A disc dragged out of the case always follows the manual order. */
+    const autoOrder = !carriedGhost && (opts.auto === true || state.autoChangeDisc === true);
     busy = true;
     inspect.locked = true;
     try {
@@ -4880,37 +5130,71 @@
       player.state = 'loading';
       player.error = '';
       dom.deck.classList.remove('is-disc-dragging');
-      dom.deckDisc.classList.remove('is-spinning', 'is-paused');
+      /* settle the platter at its resting pose before anything is sampled: the
+         hover, the flight home and the landing must all share this exact pose */
+      player.deckRx = 16;
+      player.deckRy = -18;
+      dom.deck.classList.add('is-pose-snap');
+      applyDeckPose();
+      void dom.deck.offsetWidth;
+      dom.deck.classList.remove('is-pose-snap');
       syncPlayerUI();
       updateDockVisibility();
       updateEdgePeek();
 
-      if (carriedGhost) {
-        /* hold the carried disc just above the platter while its predecessor leaves */
-        const hold = deckDiscInfo();
-        if (hold) {
-          await flyGhostTo(carriedGhost, { cx: hold.cx, cy: hold.cy - Math.max(22, hold.faceOn * 0.16), size: hold.faceOn }, 320, 0);
+      if (autoOrder) {
+        /* 1a. auto order: lift the platter disc into a hovering copy in the same
+           frame the real disc is hidden; it keeps its in-machine spin while it
+           waits above the machine and the case turns to the next disc */
+        const oldInfo = deckDiscInfo();
+        oldPose = oldInfo;
+        if (oldInfo && !reduceMotion.matches) hover = liftDeckDiscToHover(album, oldInfo);
+        if (hover) {
+          dom.deckDisc.classList.add('is-lifted');
+          lifted = true;
         }
+        dom.deckDisc.classList.remove('is-spinning', 'is-paused');
+        if (hover) {
+          await flyGhostTo(hover.ghost, {
+            cx: oldInfo.cx,
+            cy: oldInfo.cy - Math.max(22, oldInfo.faceOn * 0.16),
+            size: oldInfo.faceOn
+          }, 320, 0);
+          if (seq !== swapSeq) return false;
+        }
+        /* 2a. the case turns to the next disc while the old one waits */
+        await caseEnsureOnTop(album, newDisc);
+        if (seq !== swapSeq) return false;
+      } else {
+        if (carriedGhost) {
+          /* hold the carried disc just above the platter while its predecessor leaves */
+          const hold = deckDiscInfo();
+          if (hold) {
+            await flyGhostTo(carriedGhost, { cx: hold.cx, cy: hold.cy - Math.max(22, hold.faceOn * 0.16), size: hold.faceOn }, 320, 0);
+          }
+          if (seq !== swapSeq) { try { carriedGhost.remove(); } catch (err) { /* ignore */ } return false; }
+        }
+        /* 1b. manual order: the current disc goes home to the tray of its own page */
+        await caseEnsureOnTop(album, oldDisc);
+        if (seq !== swapSeq) return false;
+        const deckInfo = deckDiscInfo();
+        const homeInfo = caseDiscInfoSafe(oldDisc);
+        if (deckInfo && homeInfo && !reduceMotion.matches) {
+          dom.deckDisc.classList.add('is-lifted');
+          lifted = true;
+          dom.deckDisc.classList.remove('is-spinning', 'is-paused');
+          await flyAlbumDiscTo(album, deckInfo, homeInfo, { duration: 620 });
+        } else {
+          dom.deckDisc.classList.remove('is-spinning', 'is-paused');
+        }
+        if (seq !== swapSeq) return false;
+        caseRevealDisc(oldDisc);
+        /* 2b. the case flips to the tray of the next disc, which then comes over */
+        await caseEnsureOnTop(album, newDisc);
+        if (seq !== swapSeq) return false;
       }
-      if (seq !== swapSeq) { if (carriedGhost) { try { carriedGhost.remove(); } catch (err) { /* ignore */ } } return false; }
 
-      /* 1. the current disc goes home to the tray of its own page */
-      await caseEnsureOnTop(album, oldDisc);
-      const deckInfo = deckDiscInfo();
-      const homeInfo = caseDiscInfoSafe(oldDisc);
-      if (deckInfo && homeInfo && !reduceMotion.matches) {
-        dom.deckDisc.classList.add('is-lifted');
-        lifted = true;
-        await flyAlbumDiscTo(album, deckInfo, homeInfo, { duration: 620 });
-      }
-      dom.deckDisc.classList.remove('is-lifted');
-      lifted = false;
-      if (seq !== swapSeq) return false;
-      caseRevealDisc(oldDisc);
-
-      /* 2. the case flips to the tray of the next disc, which then comes over */
-      await caseEnsureOnTop(album, newDisc);
-      if (seq !== swapSeq) return false;
+      /* the next disc comes over from the open case (or from the dragged ghost) */
       const sourceInfo = carriedGhost
         ? carriedDiscInfo({ ghost: carriedGhost, inner: carriedInner, size: carriedSize, carriedFrom: '' })
         : caseDiscInfoSafe(newDisc);
@@ -4939,8 +5223,30 @@
       player.trackIndex = targetIndex;
       player.discOnDeck = true;
       revealDeckDiscInstant();
-      /* an open inspector follows the new disc */
-      if (inspect.open) {
+      if (autoOrder) {
+        /* 4. auto order: the case turns back to the old disc's own page while the
+           old disc keeps hovering above the machine, then that disc goes home to
+           its tray. One flight ghost replaces the hovering copy in the same
+           frame, so the in-machine spin eases back to the tray's resting pose
+           without a pop and the tray disc reappears in the same frame it lands. */
+        await caseEnsureOnTop(album, oldDisc);
+        if (seq !== swapSeq) return false;
+        const homeInfo = caseDiscInfoSafe(oldDisc);
+        if (hover) { try { hover.ghost.remove(); } catch (err) { /* ignore */ } hover = null; }
+        if (oldPose && homeInfo && !reduceMotion.matches) {
+          const hoverPose = {
+            rect: oldPose.rect,
+            cx: oldPose.cx,
+            cy: oldPose.cy - Math.max(22, oldPose.faceOn * 0.16),
+            faceOn: oldPose.faceOn,
+            transform: oldPose.transform
+          };
+          await flyAlbumDiscTo(album, hoverPose, homeInfo, { duration: 620 });
+        }
+        if (seq !== swapSeq) return false;
+        caseRevealDisc(oldDisc);
+      } else if (inspect.open) {
+        /* an open inspector follows the new disc */
         const caseShow = caseApiFn('caseEnsureDiscOnTop');
         if (caseShow) { try { const r = caseShow(album, newDisc); if (r && typeof r.catch === 'function') r.catch(function () {}); } catch (err) { /* ignore */ } }
         else if (typeof inspect.page === 'number') { inspect.page = Math.floor((newDisc - 1) / 2); inspect.selectedDisc = newDisc; }
@@ -4965,6 +5271,7 @@
       }
       return false;
     } finally {
+      if (hover) { try { hover.ghost.remove(); } catch (err) { /* ignore */ } hover = null; }
       if (lifted) { try { dom.deckDisc.classList.remove('is-lifted'); } catch (err) { /* ignore */ } }
       if (seq === swapSeq) {
         busy = false;
@@ -4991,7 +5298,13 @@
     const startDisc = discOfTrackIndex(album, startIndex);
     /* multi-disc: make sure the sheet holding the wanted disc faces the
        viewer before we measure/land the disc on the deck */
-    if (isMultiDiscAlbum(album)) await caseEnsureOnTop(album, startDisc);
+    if (isMultiDiscAlbum(album)) {
+      await caseEnsureOnTop(album, startDisc);
+      /* the sheet flip resets selectedDisc to the top-right disc; the disc that
+         is about to play (pointer-carried from the sleeve) stays the current
+         one, so no helper accidentally targets a neighbour's tray. */
+      if (inspect.albumId === album.id && caseIsMulti(album)) inspect.selectedDisc = startDisc;
+    }
     /* a disc dropped straight from the pointer: land it on the machine where it
        currently sits first, then reveal the playing layout with an eased move.
        Nothing may relocate the deck while the carried disc is still in the air. */
@@ -5004,7 +5317,12 @@
     hideHoverCard();
     closeMenus();
     const hadOut = inspect.discOut && dom.discOut.classList.contains('is-visible');
-    const els = getInspectEls();
+    /* batch3 #2: a pointer-carried disc's own tray was already hidden by
+       startCaseDiscDrag (slot-ghost -> is-away). Do NOT snapshot
+       getInspectEls() here: on a spread showing two discs it resolves to the
+       other (still-visible) disc, whose tray this flow would then hide for
+       good. The ghost carries its own rect / transform. */
+    const els = ghostDrop ? null : getInspectEls();
     const sourceEl = hadOut ? dom.discFloat : (els ? els.trayDisc : null);
     let sourceRect = null;
     if (opts.fromRect && opts.fromRect.width > 1) {
@@ -5014,7 +5332,7 @@
       sourceRect = sourceEl ? sourceEl.getBoundingClientRect() : null;
     }
     if (sourceRect && (sourceRect.width < 2 || sourceRect.height < 2)) sourceRect = null;
-    const sourceDiscInfo = hadOut ? looseDiscInfo() : trayDiscInfo();
+    const sourceDiscInfo = hadOut ? looseDiscInfo() : (ghostDrop ? null : trayDiscInfo());
 
     const gen = ++player.gen;
     stopTicker();
@@ -5273,7 +5591,7 @@
   /* show the platter disc with no fade: the flying ghost is removed in the same
      frame, so a CSS opacity transition would read as a flash or a late fade-in */
   function revealDeckDiscInstant() {
-    dom.deckDisc.classList.remove('is-vanish');
+    dom.deckDisc.classList.remove('is-vanish', 'is-lifted');
     dom.deckDisc.classList.add('is-snap');
     dom.deckDisc.classList.add('is-on');
     void dom.deckDisc.offsetWidth;
@@ -5382,7 +5700,9 @@
     d.mode = 'deck';
     d.rx = 0; d.ry = 0; d.rz = 0;
     d.target = null;
-    /* sample the platter disc's real world rotation before it is hidden */
+    /* freeze the platter FIRST (pause the spin) and only then sample its real
+       world rotation, so the lifted disc starts at the exact frozen angle */
+    if (player.state === 'playing') pausePlayback();
     const sourceTransform = discWorldTransform(dom.deckDisc);
     createCarriedDisc(album, d, 'deck-disc-ghost', size);
     placeCarriedGhost(d, e.clientX, e.clientY);
@@ -5391,7 +5711,6 @@
     dom.deckDisc.classList.add('is-lifted');
     dom.deck.classList.add('is-disc-dragging');
     document.body.classList.add('is-rotating');
-    if (player.state === 'playing') pausePlayback();
     return true;
   }
 
@@ -5411,7 +5730,7 @@
     if (target !== d.target) {
       d.target = target;
       setDiscCatchForSource('deck', target);
-      const tp = ghostTargetPose(target);
+      const tp = ghostTargetPose(target, { spin: true });
       if (tp) aimCarriedGhost(d, tp, tp.mode, 280);
     }
     applyCarriedDiscPose(d, target, e, false);
@@ -5823,8 +6142,11 @@
       if (els && els.trayWrap) els.trayWrap.classList.remove('is-away');
       applyDiscPoseToTray();
     }
-    /* a turned sleeve page must be folded back before the case pose is cloned,
-       otherwise it rides along on top of the closed lid in the return flight */
+    /* v112 batch3 #13: remember the spread being read, then fold the live rig's
+       leaves back in the same frame (the rig is hidden at the hand-off). The
+       return clone is built with these pages so the box keeps its page art all
+       the way through the lid-closing animation. */
+    const spreadPage = clamp(Math.round(Number(inspect.page) || 0), 0, caseMaxPage(albumId));
     foldPagesInstant();
     /* Capture the pose while the lid is still open: the return flight clone
        starts from this exact orientation and carries the printed booklet. */
@@ -5954,7 +6276,7 @@
         } : null;
         dom.inspectLayer.classList.add('is-returning');
         dom.inspectLayer.style.visibility = 'hidden';
-        flyWallReturn(album, origin, targetRect, landTile);
+        flyWallReturn(album, origin, targetRect, landTile, spreadPage);
       }, 430);
       return;
     }
@@ -5989,7 +6311,7 @@
         dom.inspectLayer.style.visibility = '';
         startShelfSettle();
         finishReturn();
-      })) {
+      }, spreadPage)) {
         /* the rig is hidden the instant the clone takes over the case + tray;
            without this the rig's tray disc (visibility transition .3s) ghosts
            at the centre while the case flies home */
@@ -8392,6 +8714,7 @@
     on(dom.inspectLayer, 'click', onInspectClick);
     on(dom.discOut, 'pointerdown', onDiscPointerDown);
     on(dom.discOut, 'dblclick', onDiscDblClick);
+    on(dom.inspectRig, 'dblclick', onTrayDiscDblClick);
 
     /* dock + player + info panel */
     on(dom.dockActions, 'click', onDockClick);
