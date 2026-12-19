@@ -380,9 +380,15 @@
      the case lands, instead of blinking out at the start of the animation. */
   function caseTrayMarkup(album, opts) {
     opts = opts || {};
+    /* Multi-disc pages carry one tray per face: data-case-disc names the disc
+       on that face (single-disc keeps the legacy ids for old selectors). */
+    const discNo = Math.max(1, Math.round(Number(opts.disc) || 1));
+    const multiFace = opts.disc != null;
+    const ids = opts.live && !multiFace;
+    const attrs = ' data-case-disc="' + discNo + '"';
     return '<div class="tray-well"></div><div class="tray-notch"></div><div class="tray-hub"></div>' +
-      '<div class="in-tray"' + (opts.live ? ' id="inTray" role="button" tabindex="-1" aria-label="Lift the disc out"' : ' aria-hidden="true"') + '>' +
-        '<div class="disc"' + (opts.live ? ' id="trayDisc"' : '') + '>' + discInnerMarkup(album) + '</div>' +
+      '<div class="in-tray"' + attrs + (ids ? ' id="inTray"' : '') + (opts.live ? ' role="button" tabindex="-1" aria-label="Lift the disc out"' : ' aria-hidden="true"') + '>' +
+        '<div class="disc"' + attrs + (ids ? ' id="trayDisc"' : '') + '>' + discInnerMarkup(album) + '</div>' +
       '</div>';
   }
 
@@ -1506,15 +1512,254 @@
     '<span class="disc-gloss" aria-hidden="true"></span>';
   }
 
+  /* ---------- multi-disc case model (1.1.3) --------------------------------
+     The case is a little book: page p carries disc 2p+1 on its front face and
+     disc 2p+2 on its back face. `inspect.page` counts the pages flipped to the
+     left; `inspect.selectedDisc` is the right-top page's front disc, else the
+     left-top page's back disc. Helpers are global (audio looks them up on
+     window by name: caseEnsureDiscOnTop / caseDiscInfo / caseHideDisc / ...). */
+  function caseAlbumOf(albumOrId) {
+    if (albumOrId && typeof albumOrId === 'object' && Array.isArray(albumOrId.tracks)) return albumOrId;
+    if (typeof albumOrId === 'string' || typeof albumOrId === 'number') {
+      const found = getAlbum(albumOrId);
+      if (found) return found;
+    }
+    return inspect.albumId != null ? getAlbum(inspect.albumId) : null;
+  }
+  function caseDiscs(albumOrId) {
+    const album = caseAlbumOf(albumOrId);
+    let discs = null;
+    if (album) {
+      if (typeof albumDiscs === 'function') { try { discs = albumDiscs(album); } catch (err) { discs = null; } }
+      if (!discs && Array.isArray(album.tracks)) {
+        let max = 1;
+        album.tracks.forEach(function (t) { const d = (typeof discOfTrack === 'function' ? discOfTrack(t) : 1) || 1; if (d > max) max = d; });
+        discs = []; for (let n = 1; n <= max; n++) discs.push(n);
+      }
+    }
+    return discs && discs.length ? discs : [1];
+  }
+  function caseIsMulti(albumOrId) {
+    return caseDiscs(albumOrId).length > 1;
+  }
+  function caseDiscSlot(album, disc) {
+    const discs = caseDiscs(album);
+    const d = Math.max(1, Math.round(Number(disc) || 1));
+    const at = discs.indexOf(d);
+    return at >= 0 ? at : Math.max(0, d - 1);
+  }
+  function casePageOfDisc(albumOrId, disc) {
+    return Math.floor(caseDiscSlot(caseAlbumOf(albumOrId), disc) / 2);
+  }
+  function casePageCount(albumOrId) {
+    return Math.max(1, Math.ceil(caseDiscs(albumOrId).length / 2));
+  }
+  /* The furthest spread the reader can reach. The last leaf only folds over
+     when its back face carries a disc; with an odd disc count that leaf is
+     single-sided, and turning it would only reveal bare board on both sides. */
+  function caseMaxPage(albumOrId) {
+    const discs = caseDiscs(albumOrId);
+    const total = Math.max(1, Math.ceil(discs.length / 2));
+    if (total > 1 && discs.length % 2 === 1) return total - 1;
+    return total;
+  }
+  /* number of pages that must sit flipped-left for `disc` to be on top of its
+     stack: an odd disc (front face) shows with its page unflipped, an even disc
+     (back face) shows once its page is flipped to the left. */
+  function caseFlipsForDisc(albumOrId, disc) {
+    const slot = caseDiscSlot(caseAlbumOf(albumOrId), disc);
+    const page = Math.floor(slot / 2);
+    return slot % 2 === 0 ? page : page + 1;
+  }
+  function caseTopDisc(albumOrId, page) {
+    const discs = caseDiscs(albumOrId);
+    const total = Math.max(1, Math.ceil(discs.length / 2));
+    const p = clamp(Math.round(Number(page) || 0), 0, total);
+    if (p < total) return discs[Math.min(discs.length - 1, p * 2)];
+    /* all pages flipped: the left-top page's back face. For an odd disc count
+       the last page has no back disc — keep the last disc selected. */
+    return discs[Math.min(discs.length - 1, p * 2 - 1)];
+  }
+  function caseCurrentDisc() {
+    const album = caseAlbumOf(inspect.albumId);
+    const discs = caseDiscs(album);
+    let d = inspect.discOut && inspect.discOutDisc ? inspect.discOutDisc : inspect.selectedDisc;
+    d = Math.max(1, Math.round(Number(d) || 1));
+    if (discs.indexOf(d) < 0 || (!(inspect.discOut && inspect.discOutDisc) && caseIsMulti(album) && caseFlipsForDisc(album, d) !== clamp(inspect.page, 0, caseMaxPage(album)))) {
+      d = caseTopDisc(album, inspect.page);
+    }
+    if (discs.indexOf(d) < 0) d = discs[0];
+    return d;
+  }
+  function caseDiscWrapFor(disc, root) {
+    const scope = root || dom.inspectRig;
+    return scope ? scope.querySelector('.in-tray[data-case-disc="' + disc + '"]') : null;
+  }
   function getInspectEls() {
+    const album = inspect.albumId != null ? getAlbum(inspect.albumId) : null;
+    const disc = caseCurrentDisc();
+    let trayWrap = null;
+    let trayDisc = null;
+    if (album && caseIsMulti(album)) {
+      trayWrap = caseDiscWrapFor(disc);
+      trayDisc = trayWrap ? trayWrap.querySelector('.disc') : null;
+    } else {
+      trayWrap = dom.inspectRig.querySelector('.in-tray');
+      trayDisc = dom.inspectRig.querySelector('#trayDisc') || (trayWrap ? trayWrap.querySelector('.disc') : null);
+    }
     return {
       caseEl: dom.inspectRig.querySelector('.inspect-case'),
       lidEl: dom.inspectRig.querySelector('.insp-lid'),
-      trayWrap: dom.inspectRig.querySelector('.in-tray'),
-      trayDisc: dom.inspectRig.querySelector('#trayDisc'),
-      baseEl: dom.inspectRig.querySelector('.insp-base')
+      trayWrap: trayWrap,
+      trayDisc: trayDisc,
+      baseEl: dom.inspectRig.querySelector('.insp-base'),
+      disc: disc
     };
   }
+  function caseDiscInfo(disc) {
+    const d = Math.max(1, Math.round(Number(disc) || 1));
+    if (inspect.discOut && inspect.discOutDisc === d) return looseDiscInfo();
+    const wrap = caseDiscWrapFor(d);
+    const el = wrap ? wrap.querySelector('.disc') : null;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) return null;
+    return {
+      rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+      cx: r.left + r.width / 2,
+      cy: r.top + r.height / 2,
+      transform: discWorldTransform(el),
+      faceOn: faceOnTraySize(el)
+    };
+  }
+  function caseHideDisc(disc) {
+    const wrap = caseDiscWrapFor(Math.max(1, Math.round(Number(disc) || 1)));
+    if (!wrap) return;
+    wrap.classList.add('is-away');
+    wrap.style.visibility = 'hidden';
+    wrap.style.transition = 'none';
+  }
+  function caseShowDisc(disc) {
+    const d = Math.max(1, Math.round(Number(disc) || 1));
+    const wrap = caseDiscWrapFor(d);
+    if (!wrap) return;
+    wrap.classList.remove('is-away');
+    wrap.style.visibility = '';
+    wrap.style.transition = '';
+    const el = wrap.querySelector('.disc');
+    if (el) el.style.visibility = '';
+    /* only the current disc takes the hand-drag pose */
+    if (d === caseCurrentDisc()) applyDiscPoseToTray();
+  }
+  function caseSyncPages() {
+    const pages = dom.inspectRig ? dom.inspectRig.querySelectorAll('.cd-page') : [];
+    const total = caseMaxPage(inspect.albumId);
+    const page = clamp(Math.round(Number(inspect.page) || 0), 0, total);
+    for (let i = 0; i < pages.length; i++) {
+      const p = Number(pages[i].dataset.page) || 0;
+      const flipped = p < page;
+      pages[i].classList.toggle('is-flipped', flipped);
+      pages[i].setAttribute('aria-hidden', flipped ? 'true' : 'false');
+      /* depth order inside the book: on the left stack the highest flipped page
+         wins; on the right stack the first unflipped page (`page`) wins. A
+         flipped page leaves the base plane and lays itself over the open lid
+         (-112deg, inside face at ~19px), so flipped depth starts at 23px; the
+         registered --page-z transition eases that depth as the page turns. */
+      const depth = flipped ? 23 + p * 0.25 : 12 - Math.max(0, p - page) * 0.25;
+      pages[i].style.setProperty('--page-z', depth.toFixed(2) + 'px');
+    }
+  }
+  let caseFlipChain = Promise.resolve();
+  /* Move the spread so `page` pages sit flipped-left. Returns a promise that
+     settles once the 0.85s fold has finished (instant for reduced motion). */
+  function caseSetPage(albumOrId, page, opts) {
+    opts = opts || {};
+    const album = caseAlbumOf(albumOrId);
+    if (!album || !caseIsMulti(album)) return Promise.resolve();
+    const total = caseMaxPage(album);
+    const target = clamp(Math.round(Number(page) || 0), 0, total);
+    const run = function () {
+      const current = caseAlbumOf(inspect.albumId) || album;
+      if (!dom.inspectRig || !dom.inspectRig.querySelector('.cd-page')) return Promise.resolve();
+      inspect.page = target;
+      inspect.selectedDisc = inspect.discOut && inspect.discOutDisc ? inspect.discOutDisc : caseTopDisc(current, target);
+      caseSyncPages();
+      updateInspectDock();
+      if (opts.instant || reduceMotion.matches) return Promise.resolve();
+      return new Promise(function (resolve) { window.setTimeout(resolve, 900); });
+    };
+    caseFlipChain = caseFlipChain.then(run, run);
+    return caseFlipChain;
+  }
+  /* audio contract: flip the spread until `disc` sits on top of a stack (right
+     front or left back), wait for the fold, then report the disc's pose. */
+  function caseEnsureDiscOnTop(albumOrId, disc) {
+    let album = null;
+    let d = disc;
+    if (typeof albumOrId === 'number' && disc === undefined) { d = albumOrId; album = caseAlbumOf(inspect.albumId); }
+    else album = caseAlbumOf(albumOrId);
+    if (!album) album = caseAlbumOf(inspect.albumId);
+    if (!album) return Promise.resolve(null);
+    const discs = caseDiscs(album);
+    const n = Math.max(1, Math.round(Number(d) || 1));
+    if (discs.indexOf(n) < 0) return Promise.resolve(null);
+    if (discs.length <= 1) return Promise.resolve(trayDiscInfo());
+    const target = Math.min(caseFlipsForDisc(album, n), caseMaxPage(album));
+    const finish = function () {
+      inspect.selectedDisc = inspect.discOut && inspect.discOutDisc ? inspect.discOutDisc : caseTopDisc(album, inspect.page);
+      updateInspectDock();
+      return caseDiscInfo(n) || trayDiscInfo();
+    };
+    if (target === inspect.page) { caseSyncPages(); return Promise.resolve(finish()); }
+    return caseSetPage(album, target, {}).then(finish);
+  }
+  /* click a visible page (non-disc area): a right-stack page folds its top
+     leaf over to the left; a flipped left-stack page folds back to the right
+     (and any pages above it follow). */
+  function caseFlipByClick(pageIndex) {
+    const album = caseAlbumOf(inspect.albumId);
+    if (!album || !caseIsMulti(album)) return false;
+    const max = caseMaxPage(album);
+    const page = clamp(Math.round(Number(inspect.page) || 0), 0, max);
+    const hasIndex = pageIndex != null && pageIndex !== '' && isFinite(Number(pageIndex));
+    let target = page;
+    if (hasIndex && Number(pageIndex) < page) target = Math.max(0, Math.round(Number(pageIndex)));
+    else if (page < max) target = page + 1;  /* flip the top right leaf left */
+    if (target === page) return false;
+    caseSetPage(album, target, {});
+    return true;
+  }
+  /* exposed on window for the audio swap flow (see caseApiFn in the player) */
+  window.caseDiscs = caseDiscs;
+  window.caseIsMulti = caseIsMulti;
+  window.casePageOfDisc = casePageOfDisc;
+  window.casePageCount = casePageCount;
+  window.caseMaxPage = caseMaxPage;
+  window.caseFlipsForDisc = caseFlipsForDisc;
+  window.caseEnsureDiscOnTop = caseEnsureDiscOnTop;
+  window.caseDiscInfo = caseDiscInfo;
+  window.caseHideDisc = caseHideDisc;
+  window.caseShowDisc = caseShowDisc;
+  /* Snap every turned page back onto the right stack with no transition. Used
+     by the flows that close the lid fast or clone the case for a return flight:
+     a page still lying over the lid would ride along or stick out of the closed
+     case, so the spread is folded back to page 0 in the same frame. */
+  function foldPagesInstant() {
+    const album = caseAlbumOf(inspect.albumId);
+    if (!album || !caseIsMulti(album)) return;
+    const pages = dom.inspectRig.querySelectorAll('.cd-page');
+    if (!(Number(inspect.page) > 0)) { caseSyncPages(); return; }
+    const current = Number(inspect.page) || 0;
+    inspect.page = 0;
+    inspect.selectedDisc = inspect.discOut && inspect.discOutDisc ? inspect.discOutDisc : caseTopDisc(album, 0);
+    for (let i = 0; i < pages.length; i++) pages[i].classList.add('is-page-snap');
+    if (typeof current === 'number') caseSyncPages();
+    void dom.inspectRig.offsetWidth;
+    window.setTimeout(function () {
+      for (let i = 0; i < pages.length; i++) pages[i].classList.remove('is-page-snap');
+    }, 60);
+  }
+  window.foldPagesInstant = foldPagesInstant;
 
   /* The printed inside of the lid: artwork, title, tags, palette. Shared by the
      inspect rig and the closed shelf / flight models so the design is already
@@ -1549,16 +1794,61 @@
     '</div>';
   }
 
+  function casePageArtMarkup(album, disc) {
+    try {
+      if (window.EchosDiscArt && typeof window.EchosDiscArt.pageArt === 'function') {
+        return window.EchosDiscArt.pageArt(album, disc) || '';
+      }
+    } catch (err) { /* art is optional: fall back to the face background */ }
+    return '';
+  }
+
   function inspectMarkup(album) {
     const cover = album.cover ? coverUrl(album, 700) : '';
-    return '<div class="inspect-case" id="inspectCase">' +
-      '<div class="insp-base" aria-hidden="true">' +
+    const discs = caseDiscs(album);
+    const multi = discs.length > 1;
+    let base = '';
+    let pages = '';
+    if (!multi) {
+      /* single-disc keeps the legacy model, now with the page art printed on the
+         base (the cda layer sits under the tray/well/hub and the front face). */
+      base = '<div class="insp-base" aria-hidden="true">' +
+        casePageArtMarkup(album, 1) +
         '<div class="ib-face ib-front"></div>' +
         '<div class="ib-face ib-back">' + caseBackMarkup(album) + '</div>' +
         '<div class="ib-face ib-left"></div><div class="ib-face ib-right"></div>' +
         '<div class="ib-face ib-top"></div><div class="ib-face ib-bottom"></div>' +
         caseTrayMarkup(album, { live: true }) +
-      '</div>' +
+      '</div>';
+    } else {
+      /* multi-disc: the base loses its tray and becomes the inside back cover;
+         every page is a double-sided sleeve leaf carrying two trays. */
+      base = '<div class="insp-base is-multidisc" aria-hidden="true">' +
+        /* the inside back board shows the album's back-cover print once every
+           leaf has been turned over (the end of the book). */
+        '<div class="ib-face ib-front">' + caseBackMarkup(album) + '</div>' +
+        '<div class="ib-face ib-back">' + caseBackMarkup(album) + '</div>' +
+        '<div class="ib-face ib-left"></div><div class="ib-face ib-right"></div>' +
+        '<div class="ib-face ib-top"></div><div class="ib-face ib-bottom"></div>' +
+      '</div>';
+      const total = casePageCount(album);
+      for (let p = 0; p < total; p++) {
+        const front = discs[p * 2];
+        const back = discs[p * 2 + 1];
+        pages += '<div class="cd-page" data-page="' + p + '" style="--page-i:' + p + ';--page-n:' + total + '" role="group" aria-label="Sleeve page ' + (p + 1) + '">' +
+          '<div class="cd-face cd-front" data-case-disc="' + front + '">' +
+            casePageArtMarkup(album, front) +
+            caseTrayMarkup(album, { live: true, disc: front }) +
+          '</div>' +
+          '<div class="cd-face cd-back"' + (back != null ? ' data-case-disc="' + back + '"' : ' data-empty="true"') + '>' +
+            (back != null ? casePageArtMarkup(album, back) + caseTrayMarkup(album, { live: true, disc: back }) : '') +
+          '</div>' +
+        '</div>';
+      }
+    }
+    return '<div class="inspect-case' + (multi ? ' is-multi' : '') + '" id="inspectCase">' +
+      base +
+      pages +
       '<div class="insp-lid" id="inspLid" role="button" tabindex="-1" aria-label="Open or close the lid">' +
         '<div class="lid-face lf-front">' +
           '<span class="case-fallback">' + esc(letterOf(album.name)) + '</span>' +
@@ -2134,8 +2424,9 @@
         lidOpen = cs !== 'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, ' + CASE_LID_Z + ', 1)';
       }
     }
-    /* the disc that sits in (or is missing from) the tray goes with the case */
-    const trayWrap = rig.querySelector('.in-tray');
+    /* the disc that sits in (or is missing from) the tray goes with the case;
+       on a multi-disc spread that is the disc currently on top of the pages */
+    const trayWrap = rig.querySelector('.in-tray[data-case-disc="' + caseCurrentDisc() + '"]') || rig.querySelector('.in-tray');
     const tray = trayWrap ? {
       away: trayWrap.classList.contains('is-away'),
       rx: inspect.discRx || 0,
@@ -2366,6 +2657,7 @@
     inspect.locked = true;
     inspect.rx = -4; inspect.ry = -14; inspect.rz = 0;
     inspect.discOut = false; inspect.discRx = 0; inspect.discRy = 0;
+    inspect.page = 0; inspect.selectedDisc = 1; inspect.discOutDisc = null;
     packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
     lidClosing = false;
     deckPeek = false;
@@ -2380,6 +2672,7 @@
 
     setVars(dom.inspectRig, paletteVars(album.palette, album.focal));
     dom.inspectRigInner.innerHTML = inspectMarkup(album);
+    caseSyncPages();
     applyInspectRotation();
     dom.inspectRig.classList.remove('is-dragging');
     dom.discOut.classList.remove('is-visible');
@@ -2534,12 +2827,21 @@
       updateTitleForStage();
       announce('Case closed — press Return, or click the lid to open it again.');
     };
+    const closeAfterPages = function () {
+      /* fold every turned page back onto the right stack before the lid falls,
+         otherwise a page would be left lying over the closing lid */
+      if (caseIsMulti(inspect.albumId) && Number(inspect.page) > 0) {
+        caseSetPage(inspect.albumId, 0, {}).then(finish);
+        return;
+      }
+      finish();
+    };
     if (inspect.discOut) {
-      returnDiscToTray(finish);
+      returnDiscToTray(closeAfterPages);
       return;
     }
     /* make the lid fall with a soft ease from any rotation */
-    finish();
+    closeAfterPages();
   }
   function toggleInspectLid() {
     if (inspect.open) closeInspectLid(); else openInspectLid();
@@ -2604,13 +2906,21 @@
     });
   }
 
-  function liftDisc() {
+  function liftDisc(disc) {
     if (scene !== 'inspect' || !inspect.open || inspect.discOut || inspect.locked || busy || player.deckActive || packing.active) return;
     const album = getAlbum(inspect.albumId);
-    const els = getInspectEls();
-    if (!album || !els.trayDisc) return;
-    const from = els.trayDisc.getBoundingClientRect();
+    if (!album) return;
+    const discs = caseDiscs(album);
+    let want = disc == null ? caseCurrentDisc() : Math.max(1, Math.round(Number(disc) || 1));
+    if (discs.indexOf(want) < 0) want = caseCurrentDisc();
+    const wrap = caseDiscWrapFor(want);
+    const discEl = wrap ? wrap.querySelector('.disc') : null;
+    if (!wrap || !discEl) return;
+    const from = discEl.getBoundingClientRect();
     if (!from.width) return;
+    /* multi-disc: the lifted disc becomes both the selected and the out disc */
+    inspect.selectedDisc = want;
+    inspect.discOutDisc = want;
     inspect.locked = true;
     dom.discFloat.innerHTML = discInnerMarkup(album);
     setVars(dom.discFloat, paletteVars(album.palette, album.focal));
@@ -2620,7 +2930,7 @@
     dom.discOut.hidden = false;
     dom.discOut.classList.remove('is-visible');
     applyDiscRotation();
-    if (els.trayWrap) els.trayWrap.classList.add('is-away');
+    wrap.classList.add('is-away');
     updateInspectDock();
     const target = {
       cx: t.x + (t.discX || 0) * t.scale,
@@ -2628,7 +2938,7 @@
       size: INSPECT_DISC_SIZE * t.scale
     };
     flyDiscPose(album, from, target, { duration: 560, spin: 36, rx: inspect.discRx, ry: inspect.discRy }).then(function () {
-      if (!inspect.discOut || inspect.albumId !== album.id) { inspect.locked = false; return; }
+      if (!inspect.discOut || inspect.albumId !== album.id || inspect.discOutDisc !== want) { inspect.locked = false; return; }
       dom.discOut.classList.add('is-visible');
       inspect.locked = false;
       updateInspectDock();
@@ -2641,28 +2951,50 @@
     if (inspect.locked) return;
     inspect.locked = true;
     const album = getAlbum(inspect.albumId);
-    const els = getInspectEls();
+    const want = Math.max(1, Math.round(Number(inspect.discOutDisc) || (album ? caseCurrentDisc() : 1) || 1));
     const from = dom.discFloat.getBoundingClientRect();
     dom.discOut.classList.remove('is-visible');
     inspect.discOut = false;
+    inspect.discOutDisc = null;
+    inspect.selectedDisc = want;
     applySceneLayout();
-    const t = computeDesiredRig() || { x: window.innerWidth / 2, y: window.innerHeight / 2, scale: 0.9, caseDx: 0 };
     const finish = function () {
       dom.discOut.hidden = true;
       dom.discFloat.style.transform = '';
-      if (els.trayWrap) els.trayWrap.classList.remove('is-away');
+      const wrap = caseDiscWrapFor(want);
+      if (wrap) {
+        wrap.classList.remove('is-away');
+        wrap.style.visibility = '';
+        wrap.style.transition = '';
+        const td = wrap.querySelector('.disc');
+        if (td) td.style.visibility = '';
+      }
       applyDiscPoseToTray();
       inspect.locked = false;
       updateInspectDock();
       if (cb) cb();
     };
     if (!album || !from.width) { finish(); return; }
-    const target = {
-      cx: t.x + (t.caseDx || 0) * t.scale,
-      cy: t.y,
-      size: 178 * t.scale
-    };
-    flyDiscPose(album, from, target, { duration: 500, spin: -28, rx: inspect.discRx, ry: inspect.discRy }).then(finish);
+    /* multi-disc: make sure the page holding this disc is on top before the
+       disc glides home (flip first when needed, then aim at its real spot). */
+    const needFlip = caseIsMulti(album) && caseFlipsForDisc(album, want) !== clamp(inspect.page, 0, caseMaxPage(album));
+    const ready = needFlip && typeof caseEnsureDiscOnTop === 'function'
+      ? caseEnsureDiscOnTop(album, want).then(function () { return true; }, function () { return true; })
+      : Promise.resolve(true);
+    ready.then(function () {
+      const t = computeDesiredRig() || { x: window.innerWidth / 2, y: window.innerHeight / 2, scale: 0.9, caseDx: 0 };
+      const info = caseDiscInfo(want);
+      const target = info ? {
+        cx: info.cx,
+        cy: info.cy,
+        size: 178 * t.scale
+      } : {
+        cx: t.x + (t.caseDx || 0) * t.scale,
+        cy: t.y,
+        size: 178 * t.scale
+      };
+      flyDiscPose(album, from, target, { duration: 500, spin: -28, rx: inspect.discRx, ry: inspect.discRy }).then(finish);
+    });
   }
 
   /* ---------- inspect drag: rotate the case, turn the loose disc ---------- */
@@ -2679,7 +3011,9 @@
     const onDisc = e.target.closest && e.target.closest('.in-tray, .tray-hub, .tray-well, .tray-notch');
     if (onDisc && inspect.open) {
       dismissRecNotice();
-      if (startCaseDiscDrag(e)) return;
+      const hitFace = e.target.closest && e.target.closest('.in-tray[data-case-disc], .cd-face[data-case-disc]');
+      const dragDisc = hitFace ? Math.max(1, Math.round(Number(hitFace.getAttribute('data-case-disc')) || 1)) : caseCurrentDisc();
+      if (startCaseDiscDrag(e, dragDisc)) return;
     }
     e.preventDefault();
     inspectDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, rx: inspect.rx, ry: inspect.ry, rz: inspect.rz, moved: false };
@@ -2722,6 +3056,14 @@
     if (performance.now() < suppressClickUntil) return;
     if (!(scene === 'inspect' || (scene === 'playing' && player.deckActive)) || packing.active || busy || inspect.locked || !inspect.albumId) return;
     if (e.target.closest && e.target.closest('.insp-lid')) { toggleInspectLid(); return; }
+    /* multi-disc sleeve: tap a page (outside its tray) to fold the leaf over —
+       left-stack pages fold back, the top right leaf folds to the left. */
+    if (inspect.open && caseIsMulti(inspect.albumId) && e.target.closest && e.target.closest('.cd-page')) {
+      if (!e.target.closest('.in-tray, .tray-hub, .tray-well, .tray-notch')) {
+        const pageEl = e.target.closest('.cd-page');
+        if (caseFlipByClick(Number(pageEl.dataset.page))) return;
+      }
+    }
     /* Chrome's real pointer hit-testing drops clicks on the open (back-facing) 3D
        lid onto the rig underneath, even though elementsFromPoint reports the lid.
        Treat a rig-targeted click whose coordinates really sit on the open lid as a
@@ -2812,10 +3154,11 @@
   /* Face-on diameters for carried discs: the projected bbox of a 3D-rotated
      disc can collapse to a sliver, so carried discs use their layout size
      (plus the rig scale for the tray) to stay a readable, square frisbee. */
-  function faceOnTraySize() {
+  function faceOnTraySize(discEl) {
     const els = getInspectEls();
     const rigScale = parseFloat(dom.inspectRig.style.getPropertyValue('--rig-scale')) || 1;
-    const base = (els && els.trayDisc && els.trayDisc.offsetWidth) || 178;
+    const el = discEl || (els && els.trayDisc);
+    const base = (el && el.offsetWidth) || 178;
     return Math.max(24, base * rigScale);
   }
   function faceOnDeckDiscSize() {
@@ -2883,9 +3226,14 @@
       faceOn: Math.max(24, dom.deckDisc.offsetWidth || r.width)
     };
   }
-  function trayDiscInfo() {
+  /* `disc` is optional: multi-disc pages each hold their own tray, so callers
+     that target a specific disc pass its number; without it this reports the
+     disc currently on top (the legacy single-disc behaviour). */
+  function trayDiscInfo(disc) {
+    const d = disc == null ? null : Math.max(1, Math.round(Number(disc) || 1));
+    const wrap = d != null ? caseDiscWrapFor(d) : null;
     const els = getInspectEls();
-    const el = els && els.trayDisc;
+    const el = wrap ? (wrap.querySelector('.disc') || ((els && els.disc === d) ? els.trayDisc : null)) : (els && els.trayDisc);
     if (!el) return null;
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return null;
@@ -2893,7 +3241,7 @@
       rect: { left: r.left, top: r.top, width: r.width, height: r.height },
       cx: r.left + r.width / 2, cy: r.top + r.height / 2,
       transform: discWorldTransform(el),
-      faceOn: faceOnTraySize()
+      faceOn: faceOnTraySize(el)
     };
   }
   function looseDiscInfo() {
@@ -2923,16 +3271,19 @@
   }
   /* reveal the tray disc in the same frame the flying ghost is removed: the
      opacity/visibility/scale transitions on the tray would otherwise blink */
-  function revealTrayDiscInstant() {
+  function revealTrayDiscInstant(disc) {
+    const d = disc == null ? null : Math.max(1, Math.round(Number(disc) || 1));
     const els = getInspectEls();
-    const wrap = els && els.trayWrap;
+    const wrap = d != null ? (caseDiscWrapFor(d) || (els && els.disc === d ? els.trayWrap : null)) : (els && els.trayWrap);
     if (!wrap) { applyDiscPoseToTray(); return; }
     wrap.classList.add('is-snap');
     void wrap.offsetWidth;
     wrap.classList.remove('is-away');
+    wrap.style.visibility = '';
+    wrap.style.transition = '';
     const td = wrap.querySelector('.disc');
     if (td) td.style.visibility = '';
-    applyDiscPoseToTray();
+    if (d == null || d === caseCurrentDisc()) applyDiscPoseToTray();
     window.setTimeout(function () {
       try { wrap.classList.remove('is-snap'); } catch (err) { /* ignore */ }
     }, 320);
@@ -3174,17 +3525,21 @@
     dom.app.classList.toggle('is-returning-disc', target === 'case' && source === 'deck');
   }
 
-  function startCaseDiscDrag(e) {
+  function startCaseDiscDrag(e, disc) {
     const canDrag = scene === 'inspect' || (scene === 'playing' && player.deckActive && !player.discOnDeck);
     if (!canDrag || !inspect.open || inspect.locked || busy || packing.active || caseDiscDrag) return false;
     const album = getAlbum(inspect.albumId);
-    const els = getInspectEls();
-    if (!album || !els || !els.trayDisc) return false;
+    if (!album) return false;
+    const want = disc == null ? caseCurrentDisc() : Math.max(1, Math.round(Number(disc) || 1));
+    const wrap = caseDiscWrapFor(want);
+    const discEl = wrap ? wrap.querySelector('.disc') : null;
+    if (!wrap || !discEl) return false;
     e.preventDefault();
     caseDiscDrag = {
       id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY,
       moved: false, ghost: null, inner: null, albumId: album.id, size: 0, anchorX: 0, anchorY: 0,
-      sourceMode: 'case', mode: 'case', rx: 0, ry: 0, rz: 0, target: null, pickAnim: null
+      sourceMode: 'case', mode: 'case', rx: 0, ry: 0, rz: 0, target: null, pickAnim: null,
+      disc: want, wrap: wrap, discEl: discEl
     };
     window.addEventListener('pointermove', onCaseDiscDragMove);
     window.addEventListener('pointerup', onCaseDiscDragEnd);
@@ -3198,12 +3553,15 @@
     const dy = e.clientY - d.y;
     if (!d.moved && Math.hypot(dx, dy) > 7) {
       const album = getAlbum(d.albumId);
-      const els = getInspectEls();
-      if (!album || !els || !els.trayDisc) return;
-      const rect = els.trayDisc.getBoundingClientRect();
+      const wrap = d.wrap && d.wrap.isConnected ? d.wrap : caseDiscWrapFor(d.disc);
+      const discEl = wrap ? wrap.querySelector('.disc') : null;
+      if (!album || !wrap || !discEl) return;
+      d.wrap = wrap;
+      d.discEl = discEl;
+      const rect = discEl.getBoundingClientRect();
       if (rect.width < 2) return;
-      const size = faceOnTraySize();
-      const srcInfo = trayDiscInfo();
+      const size = faceOnTraySize(discEl);
+      const srcInfo = trayDiscInfo(d.disc) || caseDiscInfo(d.disc);
       const fx = clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
       const fy = clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
       d.moved = true;
@@ -3225,7 +3583,7 @@
         ry: inspect.ry + (inspect.discRy || 0),
         rz: inspect.rz || 0
       }, 'case', srcInfo ? srcInfo.transform : '');
-      if (els.trayWrap) els.trayWrap.classList.add('is-away');
+      wrap.classList.add('is-away');
       document.body.classList.add('is-rotating');
       showDeckPeek();
     }
@@ -3246,7 +3604,7 @@
     resetDiscCatch();
     if (document.body.classList.contains('is-rotating')) document.body.classList.remove('is-rotating');
     hideDeckPeek();
-    revealTrayDiscInstant();
+    revealTrayDiscInstant(d && d.disc);
     syncReturnPrompt();
     updateDockVisibility();
     suppressClickUntil = performance.now() + 240;
@@ -3261,6 +3619,12 @@
     caseDiscDrag = null;
     document.body.classList.remove('is-rotating');
     if (!d.moved || !d.ghost) {
+      /* tap (no drag): a disc clicked in the open inspect case is selected and
+         lifted out of its sleeve page. */
+      if (e.type === 'pointerup' && scene === 'inspect' && inspect.open && !inspect.discOut && !inspect.locked && !busy && !packing.active && !player.deckActive) {
+        inspect.selectedDisc = d.disc || caseCurrentDisc();
+        liftDisc(d.disc || caseCurrentDisc());
+      }
       resetDiscCatch();
       hideDeckPeek();
       updateDockVisibility();
@@ -3268,8 +3632,11 @@
     }
     const onDeckDrop = e.type === 'pointerup' && dropTargetFor('case', e.clientX, e.clientY, d.target) === 'deck';
     if (onDeckDrop) {
-      /* keep the carried disc alive; enterPlaying flies this same ghost onto the platter */
+      /* keep the carried disc alive; enterPlaying / swapDiscOnDeck flies this
+         same ghost onto the platter — for a multi-disc album the disc that was
+         dragged is the one that must start playing, not disc 1. */
       const albumId = d.albumId;
+      const album = getAlbum(albumId);
       const ghost = d.ghost;
       d.ghost = null;
       caseCatch(false);
@@ -3278,16 +3645,26 @@
       dom.app.classList.remove('is-case-hover', 'is-returning-disc');
       dom.playerLayer.classList.add('is-visible');
       suppressClickUntil = performance.now() + 320;
-      enterPlaying(albumId, 0, {
+      const disc = Math.max(1, Math.trunc(Number(d.disc) || 1));
+      const multi = !!(album && typeof isMultiDiscAlbum === 'function' ? isMultiDiscAlbum(album) : caseIsMulti(album));
+      const startIdx = multi && album && typeof firstIndexOnDisc === 'function'
+        ? Math.max(0, firstIndexOnDisc(album, disc))
+        : (multi && album && typeof firstIndexOfDisc === 'function' ? Math.max(0, firstIndexOfDisc(album, disc)) : 0);
+      const payload = {
         ghost: ghost, ghostInner: d.inner, ghostSize: d.size,
         ghostAnchorX: d.anchorX, ghostAnchorY: d.anchorY
-      });
+      };
+      if (multi && player.deckActive && player.discOnDeck && typeof swapDiscOnDeck === 'function') {
+        swapDiscOnDeck(disc, startIdx, payload);
+      } else {
+        enterPlaying(albumId, startIdx, payload);
+      }
       return;
     }
     /* dropped on the case (or anywhere else): glide home from where the ghost
        actually is, keeping its 3-D angle all the way into the tray */
     const album = getAlbum(d.albumId);
-    const targetInfo = trayDiscInfo();
+    const targetInfo = trayDiscInfo(d.disc) || trayDiscInfo();
     const sourceInfo = carriedDiscInfo(d);
     if (album && sourceInfo && targetInfo && !reduceMotion.matches) {
       try { d.ghost.remove(); } catch (err) { /* ignore */ }
@@ -3305,8 +3682,16 @@
   async function playFromInspect() {
     if (scene !== 'inspect' || busy || inspect.locked || packing.active || player.deckActive || !inspect.albumId) return;
     const albumId = inspect.albumId;
-    if (!getAlbum(albumId)) return;
-    if (inspect.open) { await enterPlaying(albumId, 0, { fromTray: true }); return; }
+    const openAlbum = getAlbum(albumId);
+    if (!openAlbum) return;
+    /* multi-disc: Play takes the disc that is on top of the case right now */
+    let startIdx = 0;
+    if (isMultiDiscAlbum(openAlbum)) {
+      const picked = inspect.discOut && inspect.discOutDisc ? inspect.discOutDisc : inspect.selectedDisc;
+      const at = firstIndexOnDisc(openAlbum, Math.trunc(Number(picked) || 1));
+      if (at >= 0) startIdx = at;
+    }
+    if (inspect.open) { await enterPlaying(albumId, startIdx, { fromTray: true }); return; }
     const token = ++playFlow;
     busy = true;
     window.clearTimeout(lidTimer);
@@ -3320,7 +3705,7 @@
     await wait(reduceMotion.matches ? 40 : 880);
     if (token !== playFlow || scene !== 'inspect' || inspect.albumId !== albumId || !inspect.open) { busy = false; return; }
     busy = false;
-    await enterPlaying(albumId, 0, { fromTray: true });
+    await enterPlaying(albumId, startIdx, { fromTray: true });
   }
 
   /* ==========================================================================
@@ -3544,6 +3929,7 @@
     }
 
     updateTitleForStage();
+    syncAutoDiscButton();
     if (player.isPlaying && onDeck && !tickRaf) startTicker();
     renderDock();
     syncRecLibraryButton();
@@ -3569,6 +3955,10 @@
       const album = getAlbum(inspect.albumId);
       if (album) {
         const isRec = inspect.origin === 'recommend';
+        const multi = caseIsMulti(album);
+        const curDisc = multi ? caseCurrentDisc() : 1;
+        const playLabel = multi ? ('Play Disc ' + curDisc) : 'Play';
+        const discKicker = multi ? (' · DISC ' + curDisc) : '';
         const homeAction = { id: 'back', label: isRec ? 'Home' : 'Back', icon: 'home', style: 'dock-btn--quiet' };
         const tailAction = isRec
           ? { id: 'add', label: 'Add to library', icon: 'plus', style: 'dock-btn--quiet' }
@@ -3585,10 +3975,10 @@
           };
         } else {
           spec = {
-            kicker: (isRec ? "AUTHOR'S PICK · " : 'INSPECTING · ') + album.catalog,
+            kicker: (isRec ? "AUTHOR'S PICK · " : 'INSPECTING · ') + album.catalog + discKicker,
             label: isRec ? 'Drag the disc to the player — or press Play' : 'Drag the disc to the player — or press Play',
             actions: [
-              { id: 'play', label: 'Play', icon: 'play', style: 'dock-btn--primary' },
+              { id: 'play', label: playLabel, icon: 'play', style: 'dock-btn--primary' },
               homeAction,
               tailAction
             ]
@@ -3600,7 +3990,8 @@
     const key = spec ? JSON.stringify({
       scene: scene, albumId: inspect.albumId, open: inspect.open, discOut: inspect.discOut,
       deck: player.deckActive, busy: packing.busy || busy || inspect.locked, label: spec.label,
-      empty: recState.emptyOpen, rec: recState.currentId, origin: inspect.origin
+      empty: recState.emptyOpen, rec: recState.currentId, origin: inspect.origin,
+      disc: scene === 'inspect' && inspect.albumId != null && caseIsMulti(inspect.albumId) ? caseCurrentDisc() : 0
     }) : 'none';
     if (key === dockSpecKey) return;
     dockSpecKey = key;
@@ -3834,8 +4225,11 @@
     const remaining = plainDuration() - elapsedRaw();
     if (!(remaining > 0 && remaining <= NEXT_TRACK_PREFETCH_LEAD)) return;
     const album = info.album;
-    const nextIndex = player.trackIndex + 1;
-    if (nextIndex >= album.tracks.length) return;
+    /* prefetch what will play next: next track on this disc, or the first
+       track of the next disc when auto-change ends this disc */
+    const nextIndex = nextAutoDiscIndex(album, player.trackIndex);
+    if (nextIndex === player.trackIndex) return;
+    if (nextIndex < 0 || nextIndex >= album.tracks.length) return;
     const nextTrack = album.tracks[nextIndex];
     if (!nextTrack || !nextTrack.id) return;
     const key = audioCacheKey(album.id, nextIndex);
@@ -4181,6 +4575,162 @@
     }
   }
 
+  /* ==========================================================================
+     MULTI-DISC PLAYBACK (1.1.2) — one disc on the deck at a time.
+     Track rules are closed per disc: next/prev stay on the disc currently on
+     the deck; crossing to another disc is the swap flow below.
+     ========================================================================== */
+  function discPlaybackModel(album) {
+    if (!album || !Array.isArray(album.tracks) || !album.tracks.length) return { discs: [1], byDisc: { 1: [] }, multi: false };
+    if (typeof tracksByDisc === 'function') {
+      try { return tracksByDisc(album); } catch (err) { /* fall through to the local copy */ }
+    }
+    const tracks = album.tracks;
+    const discOf = function (t) {
+      const raw = t && (t.disc != null ? t.disc : t.cd);
+      const n = parseInt(String(raw == null ? '' : raw).split('/')[0], 10);
+      return isFinite(n) && n > 0 ? Math.min(99, Math.trunc(n)) : 1;
+    };
+    let max = 1;
+    tracks.forEach(function (t) { const d = discOf(t); if (d > max) max = d; });
+    const discs = []; const byDisc = {};
+    for (let n = 1; n <= max; n++) { discs.push(n); byDisc[n] = []; }
+    tracks.map(function (t, i) { return { i: i, disc: discOf(t), no: Number(t && t.no) || 0 }; })
+      .sort(function (a, b) { return (a.disc - b.disc) || (a.no - b.no) || (a.i - b.i); })
+      .forEach(function (x) { if (byDisc[x.disc]) byDisc[x.disc].push(x.i); });
+    return { discs: discs, byDisc: byDisc, multi: discs.length > 1 };
+  }
+  function isMultiDiscAlbum(album) {
+    return !!discPlaybackModel(album).multi;
+  }
+  function discOfTrackIndex(album, index) {
+    const tracks = album && Array.isArray(album.tracks) ? album.tracks : [];
+    const t = tracks[index];
+    if (!t) return 1;
+    if (typeof discOfTrack === 'function') {
+      try { return discOfTrack(t); } catch (err) { /* ignore */ }
+    }
+    const raw = t.disc != null ? t.disc : t.cd;
+    const n = parseInt(String(raw == null ? '' : raw).split('/')[0], 10);
+    return isFinite(n) && n > 0 ? Math.min(99, Math.trunc(n)) : 1;
+  }
+  function discIndexesOf(album, disc) {
+    const model = discPlaybackModel(album);
+    return model.byDisc[disc] || [];
+  }
+  function firstIndexOnDisc(album, disc) {
+    const list = discIndexesOf(album, disc);
+    return list.length ? list[0] : -1;
+  }
+  function nextDiscNumber(album, disc) {
+    const discs = discPlaybackModel(album).discs;
+    const at = discs.indexOf(disc);
+    return discs[(at >= 0 ? at + 1 : 0) % discs.length] || 1;
+  }
+  /* Next track when the current one ends (or Next is pressed). Same disc;
+     at the disc's last track: auto-change on + multi-disc -> next disc's first
+     track, otherwise loop back to this disc's first track (never the album's). */
+  function nextPlaybackIndex(album, index, auto) {
+    if (!album || !Array.isArray(album.tracks) || !album.tracks.length) return 0;
+    const disc = discOfTrackIndex(album, index);
+    const list = discIndexesOf(album, disc);
+    const at = list.indexOf(index);
+    if (at >= 0 && at + 1 < list.length) return list[at + 1];
+    const model = discPlaybackModel(album);
+    if (auto && model.multi) {
+      const first = firstIndexOnDisc(album, nextDiscNumber(album, disc));
+      if (first >= 0) return first;
+    }
+    return list.length ? list[0] : 0;
+  }
+  /* Prev stays on the disc: first track -> last track of the same disc. */
+  function prevPlaybackIndex(album, index) {
+    if (!album || !Array.isArray(album.tracks) || !album.tracks.length) return 0;
+    const list = discIndexesOf(album, discOfTrackIndex(album, index));
+    const at = list.indexOf(index);
+    return at > 0 ? list[at - 1] : (list.length ? list[list.length - 1] : 0);
+  }
+  function nextAutoDiscIndex(album, index) {
+    return nextPlaybackIndex(album, index, state.autoChangeDisc === true);
+  }
+
+  /* ---- shelf case API (optional: shelf may land it later) ------------------
+     Calls the contract helpers by name; until they exist the flow degrades to
+     the single-disc tray helpers so playback never breaks. */
+  function caseApiFn(name) {
+    const fn = window[name];
+    return typeof fn === 'function' ? fn : null;
+  }
+  function caseEnsureOnTop(album, disc) {
+    const fn = caseApiFn('caseEnsureDiscOnTop');
+    if (!fn) return Promise.resolve(caseDiscInfoSafe(disc));
+    try {
+      const r = fn(album, disc);
+      if (r && typeof r.then === 'function') {
+        return r.then(function (info) { return info || caseDiscInfoSafe(disc); }, function () { return caseDiscInfoSafe(disc); });
+      }
+      return Promise.resolve(r || caseDiscInfoSafe(disc));
+    } catch (err) { return Promise.resolve(caseDiscInfoSafe(disc)); }
+  }
+  function caseDiscInfoSafe(disc) {
+    const fn = caseApiFn('caseDiscInfo');
+    if (fn) {
+      try { const info = fn(disc); if (info) return info; } catch (err) { /* ignore */ }
+    }
+    return trayDiscInfo();
+  }
+  function caseRevealDisc(disc) {
+    const fn = caseApiFn('caseShowDisc');
+    if (fn) {
+      try { fn(disc); return; } catch (err) { /* ignore */ }
+    }
+    revealTrayDiscInstant();
+  }
+  function caseHideDiscForFlight(disc) {
+    const fn = caseApiFn('caseHideDisc');
+    if (fn) {
+      try { fn(disc); return; } catch (err) { /* ignore */ }
+    }
+    const els = getInspectEls();
+    if (els && els.trayWrap) els.trayWrap.classList.add('is-away');
+  }
+  function currentDeckDiscNumber(album) {
+    const n = Number(player.disc);
+    if (Number.isFinite(n) && n > 0) return Math.trunc(n);
+    return discOfTrackIndex(album, player.trackIndex);
+  }
+
+  /* ---- auto-change-disc button (#autoDiscBtn) ----------------------------- */
+  const AUTO_DISC_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 9.4A7.6 7.6 0 0 1 18.7 6.1"/><path d="M18.9 3.8v3.5h-3.5"/><path d="M19.4 14.6A7.6 7.6 0 0 1 5.3 17.9"/><path d="M5.1 20.2v-3.5h3.5"/><circle cx="12" cy="12" r="2.9"/><circle cx="12" cy="12" r="0.7"/></svg>';
+
+  function syncAutoDiscButton() {
+    const btn = byId('autoDiscBtn');
+    if (!btn) return;
+    const album = player.deckActive ? getAlbum(player.albumId) : null;
+    const multi = !!(album && isMultiDiscAlbum(album));
+    const on = state.autoChangeDisc === true;
+    btn.hidden = !multi;
+    btn.classList.toggle('is-on', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    const ico = byId('autoDiscIco');
+    if (ico && ico.dataset.echosIcon !== 'auto-disc') {
+      ico.innerHTML = AUTO_DISC_ICON;
+      ico.dataset.echosIcon = 'auto-disc';
+    }
+    btn.disabled = !multi || packing.active || busy || player.state === 'loading';
+  }
+  function toggleAutoChangeDisc() {
+    const album = player.deckActive ? getAlbum(player.albumId) : null;
+    if (!album || !isMultiDiscAlbum(album) || packing.active || busy) return;
+    state.autoChangeDisc = !(state.autoChangeDisc === true);
+    try {
+      if (typeof saveState === 'function') saveState();
+      else if (window.Echos && typeof window.Echos.saveState === 'function') window.Echos.saveState();
+    } catch (err) { /* storage blocked — the session setting still applies */ }
+    syncPlayerUI();
+    announce(state.autoChangeDisc ? '自动换碟已开启' : '自动换碟已关闭');
+  }
+
   async function switchTrack(index, opts) {
     opts = opts || {};
     if (!player.deckActive || !player.albumId || !player.discOnDeck || packing.active) return;
@@ -4188,6 +4738,11 @@
     if (!album || !album.tracks.length) return;
     const len = album.tracks.length;
     const next = ((Math.trunc(Number(index) || 0) % len) + len) % len;
+    /* one disc at a time: a track on another disc goes through the swap flow */
+    if (discOfTrackIndex(album, next) !== discOfTrackIndex(album, player.trackIndex)) {
+      if (isMultiDiscAlbum(album)) swapDiscOnDeck(discOfTrackIndex(album, next), next, { auto: false });
+      return;
+    }
     const gen = ++player.gen;
     stopTicker();
     player.isPlaying = false;
@@ -4220,17 +4775,36 @@
   }
 
   function nextTrackAuto() {
-    if (!player.deckActive || !player.albumId || !player.discOnDeck || player.state !== 'playing' || packing.active) return;
-    switchTrack(player.trackIndex + 1, { auto: true });
+    if (!player.deckActive || !player.albumId || !player.discOnDeck || player.state !== 'playing' || packing.active || busy) return;
+    const album = getAlbum(player.albumId);
+    if (!album || !album.tracks.length) return;
+    const target = nextAutoDiscIndex(album, player.trackIndex);
+    const targetDisc = discOfTrackIndex(album, target);
+    if (targetDisc !== currentDeckDiscNumber(album)) {
+      /* disc end with auto-change on: pause, send the disc home, bring the next over */
+      swapDiscOnDeck(targetDisc, target, { auto: true });
+      return;
+    }
+    switchTrack(target, { auto: true });
   }
   function nextTrack() {
-    if (!player.deckActive || !player.discOnDeck || player.albumId == null || player.state === 'loading' || packing.active) return;
-    switchTrack(player.trackIndex + 1);
+    if (!player.deckActive || !player.discOnDeck || player.albumId == null || player.state === 'loading' || packing.active || busy) return;
+    const album = getAlbum(player.albumId);
+    if (!album || !album.tracks.length) return;
+    const target = nextAutoDiscIndex(album, player.trackIndex);
+    const targetDisc = discOfTrackIndex(album, target);
+    if (targetDisc !== currentDeckDiscNumber(album)) {
+      swapDiscOnDeck(targetDisc, target, { auto: false });
+      return;
+    }
+    switchTrack(target);
   }
   function prevTrack() {
-    if (!player.deckActive || !player.discOnDeck || player.albumId == null || player.state === 'loading' || packing.active) return;
+    if (!player.deckActive || !player.discOnDeck || player.albumId == null || player.state === 'loading' || packing.active || busy) return;
     if (elapsedNow() > 3) { seekTo(0); return; }
-    switchTrack(player.trackIndex - 1);
+    const album = getAlbum(player.albumId);
+    if (!album || !album.tracks.length) return;
+    switchTrack(prevPlaybackIndex(album, player.trackIndex));
   }
 
   function seekTo(seconds) {
@@ -4258,6 +4832,150 @@
     return player.state === 'playing' ? '▶ ' : player.state === 'paused' ? '❚❚ ' : '';
   }
 
+  /* ==========================================================================
+     SWAP THE DISC ON THE DECK (multi-disc)
+     One disc lives on the platter at a time. The disc currently playing goes
+     home to its tray, the case flips to the tray of the wanted disc, and that
+     disc is carried over. Used by: selecting a track on another disc (panel /
+     next / prev), the end of a disc with auto-change on, and a case disc
+     dropped onto an occupied deck (shelf drag handler calls this function).
+     ========================================================================== */
+  let swapSeq = 0;
+
+  async function swapDiscOnDeck(newDisc, startIndex, opts) {
+    opts = opts || {};
+    const album = player.deckActive ? getAlbum(player.albumId) : null;
+    if (!album || !isMultiDiscAlbum(album)) return false;
+    if (packing.active || busy || inspect.locked || !player.deckActive || !player.discOnDeck) return false;
+    newDisc = Math.trunc(Number(newDisc) || 1);
+    if (!discIndexesOf(album, newDisc).length) return false;
+    const oldDisc = currentDeckDiscNumber(album);
+    const oldIndex = player.trackIndex;
+    let targetIndex = Math.trunc(Number(startIndex));
+    if (!isFinite(targetIndex) || targetIndex < 0 || targetIndex >= album.tracks.length || discOfTrackIndex(album, targetIndex) !== newDisc) {
+      targetIndex = firstIndexOnDisc(album, newDisc);
+    }
+    if (targetIndex < 0) return false;
+    const carriedGhost = opts.ghost && opts.ghost.isConnected ? opts.ghost : null;
+    const carriedInner = carriedGhost ? (opts.ghostInner || carriedGhost.querySelector('.disc')) : null;
+    const carriedSize = carriedGhost ? (opts.ghostSize || carriedGhost.offsetWidth) : 0;
+    if (newDisc === oldDisc) {
+      /* same disc: no travel needed, just start the track */
+      if (carriedGhost) { try { carriedGhost.remove(); } catch (err) { /* ignore */ } }
+      switchTrack(targetIndex, { auto: !!opts.auto });
+      return true;
+    }
+    const seq = ++swapSeq;
+    let lifted = false;
+    busy = true;
+    inspect.locked = true;
+    try {
+      /* freeze the transport while the two discs travel */
+      player.gen++;
+      stopTicker();
+      stopAudioHard();
+      player.isPlaying = false;
+      player.ready = false;
+      player.engine = 'none';
+      player.state = 'loading';
+      player.error = '';
+      dom.deck.classList.remove('is-disc-dragging');
+      dom.deckDisc.classList.remove('is-spinning', 'is-paused');
+      syncPlayerUI();
+      updateDockVisibility();
+      updateEdgePeek();
+
+      if (carriedGhost) {
+        /* hold the carried disc just above the platter while its predecessor leaves */
+        const hold = deckDiscInfo();
+        if (hold) {
+          await flyGhostTo(carriedGhost, { cx: hold.cx, cy: hold.cy - Math.max(22, hold.faceOn * 0.16), size: hold.faceOn }, 320, 0);
+        }
+      }
+      if (seq !== swapSeq) { if (carriedGhost) { try { carriedGhost.remove(); } catch (err) { /* ignore */ } } return false; }
+
+      /* 1. the current disc goes home to the tray of its own page */
+      await caseEnsureOnTop(album, oldDisc);
+      const deckInfo = deckDiscInfo();
+      const homeInfo = caseDiscInfoSafe(oldDisc);
+      if (deckInfo && homeInfo && !reduceMotion.matches) {
+        dom.deckDisc.classList.add('is-lifted');
+        lifted = true;
+        await flyAlbumDiscTo(album, deckInfo, homeInfo, { duration: 620 });
+      }
+      dom.deckDisc.classList.remove('is-lifted');
+      lifted = false;
+      if (seq !== swapSeq) return false;
+      caseRevealDisc(oldDisc);
+
+      /* 2. the case flips to the tray of the next disc, which then comes over */
+      await caseEnsureOnTop(album, newDisc);
+      if (seq !== swapSeq) return false;
+      const sourceInfo = carriedGhost
+        ? carriedDiscInfo({ ghost: carriedGhost, inner: carriedInner, size: carriedSize, carriedFrom: '' })
+        : caseDiscInfoSafe(newDisc);
+      if (carriedGhost) {
+        try { carriedGhost.remove(); } catch (err) { /* ignore */ }
+      } else {
+        caseHideDiscForFlight(newDisc);
+      }
+      dom.deckDisc.classList.remove('is-on', 'is-spinning', 'is-paused');
+      const landInfo = deckDiscInfo();
+      if (sourceInfo && landInfo && !reduceMotion.matches) {
+        await flyAlbumDiscTo(album, sourceInfo, landInfo, { duration: carriedGhost ? 560 : 700 });
+      }
+      if (seq !== swapSeq) return false;
+
+      /* 3. repaint the platter with the new disc */
+      const pv = paletteVars(album.palette, album.focal);
+      setVars(dom.deck, pv);
+      setVars(dom.deckDisc, pv);
+      dom.deckDisc.innerHTML = discInnerMarkup(album);
+      dom.deckDisc.style.transform = '';
+      player.deckRx = 16;
+      player.deckRy = -18;
+      applyDeckPose();
+      player.disc = newDisc;
+      player.trackIndex = targetIndex;
+      player.discOnDeck = true;
+      revealDeckDiscInstant();
+      /* an open inspector follows the new disc */
+      if (inspect.open) {
+        const caseShow = caseApiFn('caseEnsureDiscOnTop');
+        if (caseShow) { try { const r = caseShow(album, newDisc); if (r && typeof r.catch === 'function') r.catch(function () {}); } catch (err) { /* ignore */ } }
+        else if (typeof inspect.page === 'number') { inspect.page = Math.floor((newDisc - 1) / 2); inspect.selectedDisc = newDisc; }
+      }
+      busy = false;
+      inspect.locked = false;
+      syncPlayerUI();
+      updateDockVisibility();
+      updateEdgePeek();
+      await switchTrack(targetIndex, { auto: !!opts.auto, fromSwap: true });
+      return true;
+    } catch (err) {
+      /* put the old disc's state back if anything above failed */
+      if (seq === swapSeq) {
+        try {
+          dom.deckDisc.classList.remove('is-lifted');
+          if (!dom.deckDisc.classList.contains('is-on')) revealDeckDiscInstant();
+          player.disc = oldDisc;
+          player.trackIndex = oldIndex;
+          if (player.discOnDeck) revealTrayDiscInstant();
+        } catch (e2) { /* ignore */ }
+      }
+      return false;
+    } finally {
+      if (lifted) { try { dom.deckDisc.classList.remove('is-lifted'); } catch (err) { /* ignore */ } }
+      if (seq === swapSeq) {
+        busy = false;
+        inspect.locked = false;
+        syncPlayerUI();
+        updateDockVisibility();
+        updateEdgePeek();
+      }
+    }
+  }
+
   async function enterPlaying(albumId, startIndex, opts) {
     opts = opts || {};
     const reentry = scene === 'playing' && player.deckActive && !player.discOnDeck;
@@ -4270,6 +4988,10 @@
     if (!album.tracks.length) { showToast('这张专辑没有可播放的曲目。', { icon: 'info' }); return; }
     startIndex = Math.trunc(Number(startIndex) || 0);
     if (startIndex < 0 || startIndex >= album.tracks.length) startIndex = 0;
+    const startDisc = discOfTrackIndex(album, startIndex);
+    /* multi-disc: make sure the sheet holding the wanted disc faces the
+       viewer before we measure/land the disc on the deck */
+    if (isMultiDiscAlbum(album)) await caseEnsureOnTop(album, startDisc);
     /* a disc dropped straight from the pointer: land it on the machine where it
        currently sits first, then reveal the playing layout with an eased move.
        Nothing may relocate the deck while the carried disc is still in the air. */
@@ -4300,6 +5022,7 @@
     player.deckActive = true;
     player.albumId = album.id;
     player.trackIndex = startIndex;
+    player.disc = startDisc;
     player.state = 'loading';
     player.isPlaying = false;
     player.ready = false;
@@ -4820,13 +5543,14 @@
   }
 
   /* the case was already open: drop the carried disc into it and let it fly home */
-  function dropDeckDiscIntoOpenCase(d) {
+  async function dropDeckDiscIntoOpenCase(d) {
     inspect.locked = true;
     const album = getAlbum(player.albumId) || getAlbum(inspect.albumId);
+    const deckDiscNo = Math.max(1, Math.round(Number(player.disc) || 1));
     const source = carriedDiscInfo(d);
     const finish = function () {
       dom.deckDisc.classList.remove('is-lifted');
-      revealTrayDiscInstant();
+      revealTrayDiscInstant(deckDiscNo);
       resetDiscCatch();
       inspect.locked = false;
       /* the disc is safely in the tray: now let the case ease out of the deck
@@ -4843,8 +5567,16 @@
     /* keep the playing-stage layout frozen while the disc flies to the tray,
        otherwise commitDiscReturn moves the case and the target is left behind */
     inspect.holdStage = true;
+    /* multi-disc: bring the page holding this disc to the top first, then aim
+       the flight at its real tray (not the disc that happened to be on top) */
+    if (album && caseIsMulti(album) && caseDiscs(album).indexOf(deckDiscNo) >= 0) {
+      if (caseFlipsForDisc(album, deckDiscNo) !== clamp(inspect.page, 0, caseMaxPage(album))) {
+        await caseEnsureDiscOnTop(album, deckDiscNo);
+      }
+      inspect.selectedDisc = deckDiscNo;
+    }
     commitDiscReturn({ keepTrayHidden: true });
-    const target = trayDiscInfo();
+    const target = (album && caseIsMulti(album) ? trayDiscInfo(deckDiscNo) : null) || trayDiscInfo();
     if (album && source && target && !reduceMotion.matches) {
       flyAlbumDiscTo(album, source, target, { duration: 620 }).then(finish);
       return;
@@ -4859,6 +5591,17 @@
     window.clearTimeout(lidTimer);
     lidClosing = false;
     resetDiscCatch();
+    const album = getAlbum(player.albumId) || getAlbum(inspect.albumId);
+    const deckDiscNo = Math.max(1, Math.round(Number(player.disc) || 1));
+    /* multi-disc: the case opens straight at the page holding the returning
+       disc so the carried disc never lands on the wrong sleeve */
+    if (album && caseIsMulti(album) && caseDiscs(album).indexOf(deckDiscNo) >= 0) {
+      const wantPage = caseFlipsForDisc(album, deckDiscNo);
+      if (wantPage !== clamp(inspect.page, 0, caseMaxPage(album))) {
+        await caseSetPage(album, wantPage, { instant: true });
+      }
+      inspect.selectedDisc = deckDiscNo;
+    }
     const aim = ghostTargetPose('case');
     if (aim) aimCarriedGhost(d, aim, 'case', 500);
     inspect.open = true;
@@ -4868,7 +5611,6 @@
     updateEdgePeek();
     await wait(reduceMotion.matches ? 30 : 760);
     if (!d.ghost) { busy = false; inspect.locked = false; return; }
-    const album = getAlbum(player.albumId) || getAlbum(inspect.albumId);
     const source = carriedDiscInfo(d);
     /* hand the carried disc over to a fresh flight from its exact current pose;
        the case stays open underneath so the landing reveals a real tray disc */
@@ -4877,17 +5619,20 @@
     /* freeze the deck-stage layout so the tray target stays where it is while
        the disc flies in; the case only moves once the disc has landed */
     inspect.holdStage = true;
+    if (album && caseIsMulti(album)) inspect.selectedDisc = deckDiscNo;
     commitDiscReturn({ keepTrayHidden: true });
-    const target = trayDiscInfo();
+    const target = (album && caseIsMulti(album) ? trayDiscInfo(deckDiscNo) : null) || trayDiscInfo();
     if (album && source && target && !reduceMotion.matches) {
       await flyAlbumDiscTo(album, source, target, { duration: 600 });
     }
     dom.deckDisc.classList.remove('is-lifted');
-    revealTrayDiscInstant();
+    revealTrayDiscInstant(deckDiscNo);
     syncPlayerUI();
     updateEdgePeek();
     await wait(reduceMotion.matches ? 20 : 220);
-    /* fold the lid shut again, just as if the listener had closed it */
+    /* fold turned pages back to the right stack, then fold the lid shut again,
+       just as if the listener had closed it */
+    foldPagesInstant();
     inspect.open = false;
     const els3 = getInspectEls();
     if (els3.caseEl) els3.caseEl.classList.remove('is-open', 'is-closing-fast');
@@ -4937,6 +5682,16 @@
     clearStageAmbient();
     if (player.discOnDeck) {
       const album = getAlbum(player.albumId);
+      const deckDiscNo = Math.max(1, Math.round(Number(player.disc) || 1));
+      /* multi-disc: turn to the page holding the playing disc before the lid
+         opens, so the disc flies home to its own tray (not the top page) */
+      if (album && caseIsMulti(album) && caseDiscs(album).indexOf(deckDiscNo) >= 0) {
+        const wantPage = caseFlipsForDisc(album, deckDiscNo);
+        if (wantPage !== clamp(inspect.page, 0, caseMaxPage(album))) {
+          await caseSetPage(album, wantPage, { instant: true });
+        }
+        inspect.selectedDisc = deckDiscNo;
+      }
       const els = getInspectEls();
       if (player.isPlaying || player.state === 'loading') {
         player.gen++;
@@ -4964,17 +5719,19 @@
       /* keep the case in the deck composition until the disc has landed and the
          lid is shut, so the flew-to point cannot slide away mid-flight */
       inspect.holdStage = true;
+      if (album && caseIsMulti(album)) inspect.selectedDisc = deckDiscNo;
       commitDiscReturn({ keepTrayHidden: true });
-      const target = trayDiscInfo();
+      const target = (album && caseIsMulti(album) ? trayDiscInfo(deckDiscNo) : null) || trayDiscInfo();
       if (album && source && target && !reduceMotion.matches) {
         await flyAlbumDiscTo(album, source, target, { duration: 700 });
       }
       dom.deckDisc.classList.remove('is-lifted');
-      revealTrayDiscInstant();
+      revealTrayDiscInstant(deckDiscNo);
       syncPlayerUI();
       updateEdgePeek();
     }
     if (inspect.open) {
+      foldPagesInstant();
       const els = getInspectEls();
       inspect.open = false;
       if (els && els.caseEl) {
@@ -5005,6 +5762,7 @@
     player.state = 'eject';
     player.albumId = null;
     player.trackIndex = 0;
+    player.disc = 1;
     player.deckActive = false;
     player.discOnDeck = false;
     player.clockBase = 0;
@@ -5059,11 +5817,15 @@
     normalizeInspectAngleSilently(els);
     if (inspect.discOut) {
       inspect.discOut = false;
+      inspect.discOutDisc = null;
       dom.discOut.classList.remove('is-visible');
       dom.discOut.hidden = true;
       if (els && els.trayWrap) els.trayWrap.classList.remove('is-away');
       applyDiscPoseToTray();
     }
+    /* a turned sleeve page must be folded back before the case pose is cloned,
+       otherwise it rides along on top of the closed lid in the return flight */
+    foldPagesInstant();
     /* Capture the pose while the lid is still open: the return flight clone
        starts from this exact orientation and carries the printed booklet. */
     const returnOrigin = els && els.caseEl ? shelfReturnOrigin(els.caseEl) : null;
@@ -5096,6 +5858,7 @@
       lidClosing = false;
       packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
       inspect.albumId = null; inspect.open = false; inspect.discOut = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
+      inspect.page = 0; inspect.selectedDisc = 1; inspect.discOutDisc = null;
       inspect.rx = -4; inspect.ry = -14; inspect.rz = 0;
       inspect.discRx = 0; inspect.discRy = 0;
       busy = false;
@@ -5303,6 +6066,7 @@
       clearStageAmbient();
       packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
       inspect.albumId = null; inspect.open = false; inspect.discOut = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
+      inspect.page = 0; inspect.selectedDisc = 1; inspect.discOutDisc = null;
       busy = false;
       const view = originView === 'wall' ? 'wall' : 'shelf';
       state.view = view;
@@ -5572,6 +6336,7 @@
     inspect.locked = false;
     inspect.origin = 'recommend';
     inspect.discOut = false;
+    inspect.page = 0; inspect.selectedDisc = 1; inspect.discOutDisc = null;
     dom.inspectLayer.hidden = true;
     dom.playerLayer.hidden = true;
     hidePanel();
@@ -5831,6 +6596,7 @@
       lidClosing = false;
       packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
       inspect.albumId = null; inspect.open = false; inspect.discOut = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
+      inspect.page = 0; inspect.selectedDisc = 1; inspect.discOutDisc = null;
       inspect.rx = -4; inspect.ry = -14; inspect.rz = 0; inspect.discRx = 0; inspect.discRy = 0;
       busy = false;
       playFlow++;
@@ -5889,6 +6655,7 @@
     recState.railPinnedUntil = 0;
     packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
     inspect.albumId = null; inspect.open = false; inspect.discOut = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
+    inspect.page = 0; inspect.selectedDisc = 1; inspect.discOutDisc = null;
     inspect.rx = -4; inspect.ry = -14; inspect.rz = 0; inspect.discRx = 0; inspect.discRy = 0;
     busy = false;
     playFlow++;
@@ -6073,6 +6840,7 @@
         t = t || {};
         return {
           id: String(t.id != null ? t.id : ''),
+          disc: Math.max(1, Number(t.disc) || 1),
           no: Number(t.no) > 0 ? Number(t.no) : i + 1,
           name: String(t.name || t.title || '未知曲目'),
           artist: String(t.artist || ''),
@@ -6442,6 +7210,11 @@
     const idx = Number(btn.dataset.trackIndex);
     if (!isFinite(idx)) return;
     if (idx === player.trackIndex) { togglePlayPause(); return; }
+    const album = getAlbum(player.albumId);
+    if (album && isMultiDiscAlbum(album) && discOfTrackIndex(album, idx) !== currentDeckDiscNumber(album)) {
+      swapDiscOnDeck(discOfTrackIndex(album, idx), idx, { auto: false });
+      return;
+    }
     switchTrack(idx, { auto: false });
   }
   function progressRatioFromEvent(e) {
@@ -6791,6 +7564,17 @@
       applyParallaxToAll();
     }
     syncHoverCardAfterLayout();
+  }
+
+  /* v1.1.2: one-shot legacy repair for multi-disc albums saved before the
+     disc field was persisted by the client (runs in the background). */
+  async function repairStaleDiscsOnBoot() {
+    if (!window.Echos || typeof window.Echos.repairStaleDiscs !== 'function') return;
+    try {
+      const result = await window.Echos.repairStaleDiscs();
+      if (!result || !result.repaired || !result.repaired.length) return;
+      refreshLibraryAfterChange();
+    } catch (err) { /* offline / source failure: keep the saved data as-is */ }
   }
 
   function viewAlbumFromToast(albumId) {
@@ -7617,6 +8401,8 @@
     on(dom.playBtn, 'click', togglePlayPause);
     on(dom.prevBtn, 'click', prevTrack);
     on(dom.nextBtn, 'click', nextTrack);
+    const autoDiscBtn = byId('autoDiscBtn');
+    if (autoDiscBtn) on(autoDiscBtn, 'click', toggleAutoChangeDisc);
     on(dom.muteBtn, 'click', toggleMute);
     on(dom.volume, 'input', function () { setVolume(dom.volume.value, { silent: true }); });
     on(dom.packAllBtn, 'click', function () { putAwayAll(); });
@@ -7741,6 +8527,7 @@
       setBootReady();
       refreshLoginStatus();
       ensurePublicRecommendations();
+      repairStaleDiscsOnBoot();
     } catch (err) {
       showBootError(err);
     }

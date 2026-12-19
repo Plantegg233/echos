@@ -1,0 +1,320 @@
+/* ==========================================================================
+   ECHOS — CD inner-page artwork (discart.css)
+   Scope: every rule is prefixed ".cda-" (plus cda-* keyframes). No reset,
+   no external assets, no element/ID selectors. Colours follow the page
+   palette: --p-bg / --p-text / --p-accent / --p-alt.
+   Geometry: page 340 x 300, tray well 232px (r 116) centred at 170,150,
+   disc 178px, notch right:22px 30 x 54px. Art keeps clear of all three.
+   Decoration: one of six palette-driven motifs (flora / celestial / geometric
+   / tide / confetti / sound) — see discart.js, root carries data-motif.
+   ========================================================================== */
+
+.cda-layer {
+  --cda-ink: var(--p-text, #241d17);
+  --cda-paper: var(--p-bg, #f0e6d8);
+  --cda-accent: var(--p-accent, #b07a55);
+  --cda-alt: var(--p-alt, #8a7a66);
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  isolation: isolate;
+  color: var(--cda-ink);
+  font-family: var(--font-mono, 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace);
+  -webkit-font-smoothing: antialiased;
+  animation: cda-fade .55s var(--ease, cubic-bezier(.22, .75, .2, 1)) both;
+}
+.cda-layer * { box-sizing: border-box; }
+
+/* ---- paper ground -------------------------------------------------------- */
+.cda-paper {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background:
+    radial-gradient(120% 95% at 20% 12%, color-mix(in srgb, var(--cda-ink) 7%, transparent), transparent 60%),
+    radial-gradient(95% 85% at 86% 90%, color-mix(in srgb, var(--cda-accent) 13%, transparent), transparent 62%),
+    linear-gradient(158deg, color-mix(in srgb, var(--cda-paper) 95%, var(--cda-ink) 5%) 0%, var(--cda-paper) 46%, color-mix(in srgb, var(--cda-paper) 86%, var(--cda-ink) 14%) 100%);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--cda-ink) 9%, transparent),
+    inset 0 0 46px color-mix(in srgb, var(--cda-ink) 9%, transparent);
+}
+
+/* ---- SVG layer: frame, rings, lettering, botanicals, stars --------------- */
+.cda-svg {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.cda-frame { fill: none; stroke: color-mix(in srgb, var(--cda-ink) 30%, transparent); stroke-width: .8px; }
+.cda-frame--inner { stroke: color-mix(in srgb, var(--cda-ink) 15%, transparent); stroke-width: .6px; }
+.cda-ring { fill: none; stroke: color-mix(in srgb, var(--cda-ink) 20%, transparent); stroke-width: .6px; }
+.cda-tick { fill: none; stroke: color-mix(in srgb, var(--cda-ink) 38%, transparent); stroke-width: .7px; stroke-linecap: round; }
+.cda-arc {
+  font-family: var(--font-mono, 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace);
+  font-size: 5.9px;
+  letter-spacing: .06em;
+  fill: color-mix(in srgb, var(--cda-ink) 62%, transparent);
+}
+
+/* botanicals */
+.cda-stem {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-alt) 72%, var(--cda-ink));
+  stroke-width: .95px;
+  stroke-linecap: round;
+}
+.cda-stem--thin { stroke-width: .7px; }
+.cda-leaf-shape {
+  fill: color-mix(in srgb, var(--cda-alt) 56%, var(--cda-paper));
+  stroke: color-mix(in srgb, var(--cda-alt) 74%, var(--cda-ink));
+  stroke-width: .55px;
+}
+.cda-leaf-vein {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 34%, transparent);
+  stroke-width: .45px;
+  stroke-linecap: round;
+}
+.cda-petal {
+  fill: color-mix(in srgb, var(--cda-accent) 46%, var(--cda-paper));
+  stroke: color-mix(in srgb, var(--cda-accent) 78%, var(--cda-ink));
+  stroke-width: .55px;
+}
+.cda-petal--in {
+  fill: color-mix(in srgb, var(--cda-paper) 55%, var(--cda-accent));
+  stroke: color-mix(in srgb, var(--cda-accent) 62%, var(--cda-ink));
+  stroke-width: .5px;
+}
+.cda-core { fill: color-mix(in srgb, var(--cda-accent) 68%, var(--cda-ink)); stroke: none; }
+.cda-bud {
+  fill: color-mix(in srgb, var(--cda-accent) 68%, var(--cda-paper));
+  stroke: color-mix(in srgb, var(--cda-accent) 80%, var(--cda-ink));
+  stroke-width: .5px;
+}
+.cda-star { fill: color-mix(in srgb, var(--cda-ink) 52%, transparent); }
+.cda-stars .cda-star:first-child { fill: color-mix(in srgb, var(--cda-accent) 76%, transparent); }
+.cda-stars .cda-star:nth-of-type(2n) { animation-delay: -1.8s; }
+.cda-stars .cda-star:nth-of-type(3n) { animation-delay: -3.1s; }
+
+/* ---- motif primitives: orbs, chips, moons, rays, waves, notes, vinyl ----- */
+.cda-deco { pointer-events: none; }
+.cda-orb { fill: color-mix(in srgb, var(--cda-accent) 72%, transparent); }
+.cda-orb--accent { fill: color-mix(in srgb, var(--cda-accent) 76%, transparent); }
+.cda-orb--alt { fill: color-mix(in srgb, var(--cda-alt) 88%, transparent); }
+.cda-orb--ink { fill: color-mix(in srgb, var(--cda-ink) 44%, transparent); }
+.cda-ringlet {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-accent) 58%, transparent);
+  stroke-width: .7px;
+}
+.cda-ringlet--ink { stroke: color-mix(in srgb, var(--cda-ink) 32%, transparent); }
+.cda-ringlet--alt { stroke: color-mix(in srgb, var(--cda-alt) 84%, transparent); }
+.cda-chip { fill: color-mix(in srgb, var(--cda-accent) 64%, transparent); }
+.cda-chip--accent { fill: color-mix(in srgb, var(--cda-accent) 64%, transparent); }
+.cda-chip--alt { fill: color-mix(in srgb, var(--cda-alt) 84%, transparent); }
+.cda-chip--ink { fill: color-mix(in srgb, var(--cda-ink) 30%, transparent); }
+.cda-plus,
+.cda-dash {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 40%, transparent);
+  stroke-width: .8px;
+  stroke-linecap: round;
+}
+.cda-const-line {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 24%, transparent);
+  stroke-width: .45px;
+  stroke-linecap: round;
+}
+.cda-moon { fill: color-mix(in srgb, var(--cda-ink) 62%, transparent); }
+.cda-moon--accent { fill: color-mix(in srgb, var(--cda-accent) 80%, transparent); }
+.cda-moon--ring {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 38%, transparent);
+  stroke-width: .65px;
+}
+.cda-ray {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 22%, transparent);
+  stroke-width: .55px;
+  stroke-linecap: round;
+}
+.cda-ray--accent { stroke: color-mix(in srgb, var(--cda-accent) 52%, transparent); }
+.cda-fanarc {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 18%, transparent);
+  stroke-width: .55px;
+}
+.cda-fanarc--accent { stroke: color-mix(in srgb, var(--cda-accent) 42%, transparent); }
+.cda-wave {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 22%, transparent);
+  stroke-width: .6px;
+  stroke-linecap: round;
+}
+.cda-wave--accent { stroke: color-mix(in srgb, var(--cda-accent) 46%, transparent); }
+.cda-note { fill: color-mix(in srgb, var(--cda-ink) 68%, transparent); }
+.cda-note--accent { fill: color-mix(in srgb, var(--cda-accent) 84%, transparent); }
+.cda-note--alt { fill: color-mix(in srgb, var(--cda-alt) 86%, transparent); }
+.cda-note-stem {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 64%, transparent);
+  stroke-width: 1.05px;
+  stroke-linecap: round;
+}
+.cda-note--accent .cda-note-stem { stroke: color-mix(in srgb, var(--cda-accent) 84%, transparent); }
+.cda-note--alt .cda-note-stem { stroke: color-mix(in srgb, var(--cda-alt) 88%, transparent); }
+.cda-note-beam { fill: color-mix(in srgb, var(--cda-ink) 64%, transparent); }
+.cda-note--accent .cda-note-beam { fill: color-mix(in srgb, var(--cda-accent) 84%, transparent); }
+.cda-note--alt .cda-note-beam { fill: color-mix(in srgb, var(--cda-alt) 88%, transparent); }
+.cda-vinyl {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 34%, transparent);
+  stroke-width: .6px;
+}
+.cda-vinyl--accent { stroke: color-mix(in srgb, var(--cda-accent) 50%, transparent); }
+.cda-bar { fill: color-mix(in srgb, var(--cda-accent) 62%, transparent); }
+.cda-bar:nth-of-type(2n) { fill: color-mix(in srgb, var(--cda-ink) 32%, transparent); }
+
+/* ---- top-right block: disc / side / year / catalogue --------------------- */
+.cda-id {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+  white-space: nowrap;
+  line-height: 1.25;
+}
+.cda-disc {
+  font-size: 7.4px;
+  font-weight: 500;
+  letter-spacing: .28em;
+  margin-right: -.28em;
+  color: var(--cda-ink);
+}
+.cda-side {
+  font-size: 6.2px;
+  letter-spacing: .22em;
+  margin-right: -.22em;
+  color: color-mix(in srgb, var(--cda-ink) 76%, transparent);
+}
+.cda-id-rule {
+  width: 30px;
+  height: 1px;
+  margin: 5px 0;
+  background: color-mix(in srgb, var(--cda-ink) 34%, transparent);
+}
+.cda-year,
+.cda-cat {
+  font-size: 5.8px;
+  letter-spacing: .2em;
+  margin-right: -.2em;
+  color: color-mix(in srgb, var(--cda-ink) 70%, transparent);
+}
+
+/* ---- bottom-left block: artist + fitted title ---------------------------- */
+.cda-title {
+  position: absolute;
+  left: 13px;
+  bottom: 12px;
+  z-index: 2;
+  width: 76px;
+  text-align: left;
+  color: var(--cda-ink);
+}
+.cda-kicker {
+  margin: 0 0 3px;
+  font-family: var(--font-mono, 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace);
+  font-size: 5.9px;
+  line-height: 1.3;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: color-mix(in srgb, var(--cda-ink) 72%, transparent);
+}
+.cda-name {
+  margin: 0;
+  font-family: var(--font-serif, 'Instrument Serif', 'Noto Serif SC', 'Songti SC', 'SimSun', serif);
+  font-weight: 400;
+  line-height: 1.06;
+  letter-spacing: .005em;
+  font-feature-settings: 'liga' 1, 'kern' 1;
+  overflow-wrap: normal;
+  word-break: normal;
+  color: var(--cda-ink);
+}
+.cda-title--17 .cda-name { font-size: 17px; }
+.cda-title--16 .cda-name { font-size: 16px; }
+.cda-title--15 .cda-name { font-size: 15px; }
+.cda-title--14 .cda-name { font-size: 14px; }
+.cda-title--13 .cda-name { font-size: 13px; }
+.cda-title--12 .cda-name { font-size: 12px; }
+.cda-title--11 .cda-name { font-size: 11px; }
+.cda-title--10 .cda-name { font-size: 10px; }
+
+/* ---- bottom-right block: palette swatches + name ------------------------- */
+.cda-pal {
+  position: absolute;
+  right: 14px;
+  bottom: 52px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.cda-swatches { display: flex; gap: 3px; }
+.cda-sw {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cda-accent);
+  box-shadow: 0 0 0 .5px color-mix(in srgb, var(--cda-ink) 30%, transparent);
+}
+.cda-sw--bg { background: var(--cda-paper); }
+.cda-sw--accent { background: var(--cda-accent); }
+.cda-sw--alt { background: var(--cda-alt); }
+.cda-sw--text { background: var(--cda-ink); }
+.cda-palname {
+  font-size: 5.8px;
+  letter-spacing: .16em;
+  margin-right: -.16em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--cda-ink) 68%, transparent);
+}
+
+/* ---- motion: a quiet fade-in and a slow star twinkle --------------------- */
+@keyframes cda-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes cda-twinkle {
+  0%, 100% { opacity: .48; }
+  50% { opacity: 1; }
+}
+.cda-star { animation: cda-twinkle 5.4s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cda-layer,
+  .cda-star {
+    animation: none !important;
+  }
+}

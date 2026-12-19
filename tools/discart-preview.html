@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ECHOS · CD 内页装饰预览</title>
+<link rel="stylesheet" href="../discart.css">
+<style>
+  @font-face { font-family: 'Instrument Serif'; src: url('../assets/fonts/InstrumentSerif-normal-400.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+  @font-face { font-family: 'DM Mono'; src: url('../assets/fonts/DMMono-normal-400.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+  @font-face { font-family: 'DM Mono'; src: url('../assets/fonts/DMMono-normal-500.woff2') format('woff2'); font-weight: 500; font-style: normal; font-display: swap; }
+  @font-face { font-family: 'Noto Serif SC'; src: url('../assets/fonts/NotoSerifSC-VF.ttf') format('truetype'); font-weight: 200 900; font-style: normal; font-display: swap; }
+
+  :root {
+    --font-serif: 'Instrument Serif', 'Noto Serif SC', 'Songti SC', 'SimSun', serif;
+    --font-mono: 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    --ease: cubic-bezier(.22, .75, .2, 1);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 30px 24px 70px;
+    background: #e7e1d6;
+    color: #26201a;
+    font-family: var(--font-mono);
+    -webkit-font-smoothing: antialiased;
+  }
+  header { max-width: 1180px; margin: 0 auto 26px; }
+  header h1 { margin: 0 0 6px; font-family: var(--font-serif); font-weight: 400; font-size: 30px; letter-spacing: .01em; }
+  header p { margin: 0; font-size: 11px; line-height: 1.7; letter-spacing: .04em; color: #6b6155; }
+  #status { margin-top: 10px; font-size: 10.5px; color: #8a5a3c; }
+
+  .album { max-width: 1180px; margin: 0 auto 36px; }
+  .album-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin: 0 2px 12px; }
+  .album-head h2 { margin: 0; font-family: var(--font-serif); font-weight: 400; font-size: 22px; }
+  .album-head .meta { font-size: 10px; letter-spacing: .08em; color: #6b6155; }
+  .album-head .pal { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; letter-spacing: .06em; color: #6b6155; }
+  .album-head .pal i { width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .28); }
+
+  .rows { display: flex; flex-direction: column; gap: 14px; }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px 26px; padding: 20px 22px 24px; border-radius: 18px; }
+  .row.light { background: #f4efe7; }
+  .row.dark { background: #15130f; }
+  .cell { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+  .cell figcaption { font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; color: #83786a; }
+  .row.dark .cell figcaption { color: #8f8576; }
+
+  /* ---- 340 x 300 page, mirroring the app's inspect geometry --------------- */
+  .cd {
+    position: relative;
+    width: 340px;
+    height: 300px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #f1ece2;
+    box-shadow: 0 16px 36px -20px rgba(18, 14, 9, .65), 0 0 0 1px rgba(18, 14, 9, .08);
+    transform: translateZ(0);
+  }
+  .tray-well {
+    position: absolute; left: 50%; top: 50%; z-index: 1;
+    width: 232px; height: 232px; margin: -116px 0 0 -116px; border-radius: 50%;
+    background:
+      radial-gradient(circle at 36% 30%, color-mix(in srgb, var(--p-bg, #eee) 86%, #fff 14%), transparent 58%),
+      radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--p-bg, #eee) 82%, #1c1712 18%) 58%, color-mix(in srgb, var(--p-bg, #eee) 62%, #1c1712 38%) 100%);
+    box-shadow: inset 0 2px 5px rgba(255, 255, 255, .5), inset 0 -9px 20px rgba(15, 12, 8, .3), 0 12px 24px -12px rgba(20, 16, 10, .55);
+  }
+  .tray-well::after { content: ''; position: absolute; inset: 13px; border-radius: 50%; border: 1px dashed rgba(28, 22, 16, .26); }
+  .tray-notch {
+    position: absolute; right: 22px; top: 50%; z-index: 2;
+    width: 30px; height: 54px; margin-top: -27px; border-radius: 7px;
+    background: rgba(20, 16, 12, .34);
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, .38);
+  }
+  .tray-hub {
+    position: absolute; left: 50%; top: 50%; z-index: 4;
+    width: 42px; height: 42px; margin: -21px 0 0 -21px; border-radius: 50%;
+    background: radial-gradient(circle at 50% 50%, #2a221b 0 23%, #17120e 24% 40%, color-mix(in srgb, var(--p-accent, #999) 60%, #17120e) 41% 100%);
+    box-shadow: 0 4px 8px -3px rgba(0, 0, 0, .6), inset 0 1px 1px rgba(255, 255, 255, .18);
+  }
+  .in-tray { position: absolute; left: 50%; top: 50%; z-index: 3; width: 178px; height: 178px; transform: translate(-50%, -50%); }
+  .disc {
+    position: relative; width: 100%; height: 100%; border-radius: 50%; overflow: hidden;
+    background:
+      radial-gradient(circle at 50% 50%, transparent 0 33%, rgba(255, 255, 255, .1) 34% 34.5%, transparent 35%),
+      radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--p-bg, #eee) 88%, #fff 12%) 0 44%, color-mix(in srgb, var(--p-accent, #999) 62%, #2a241d) 45% 72%, color-mix(in srgb, var(--p-accent, #999) 42%, #1d1813) 73% 100%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .26), inset 0 0 26px rgba(0, 0, 0, .26), 0 10px 20px -9px rgba(0, 0, 0, .6);
+  }
+  .disc::before {
+    content: ''; position: absolute; inset: 0; border-radius: 50%;
+    background: repeating-radial-gradient(circle at 50% 50%, transparent 0 2px, rgba(255, 255, 255, .055) 2px 3px);
+  }
+  .disc::after {
+    content: ''; position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(from 200deg, rgba(255, 255, 255, .2), transparent 16%, transparent 30%, rgba(255, 255, 255, .13) 38%, transparent 52%, transparent 68%, rgba(255, 255, 255, .1) 78%, transparent 92%);
+  }
+  .disc-label {
+    position: absolute; inset: 28px; z-index: 1; border-radius: 50%;
+    display: flex; flex-direction: column; justify-content: space-between; align-items: center;
+    padding: 14px 22px 15px; text-align: center;
+    background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--p-bg, #eee) 88%, #fff 12%), color-mix(in srgb, var(--p-bg, #eee) 84%, #2a221b 16%) 82%);
+    color: var(--p-text, #221c16);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4), inset 0 4px 10px rgba(255, 255, 255, .28);
+    font-family: var(--font-mono);
+  }
+  .disc-label b { display: block; font-family: var(--font-serif); font-weight: 400; font-size: 12.5px; line-height: 1.05; letter-spacing: .005em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .disc-label i { font-style: normal; font-size: 6px; letter-spacing: .26em; text-transform: uppercase; opacity: .7; }
+  .cd.bare .tray-well, .cd.bare .tray-notch, .cd.bare .tray-hub, .cd.bare .in-tray { display: none; }
+
+  .empty { max-width: 1180px; margin: 0 auto 16px; padding: 14px 16px; border-radius: 12px; background: #f3ede3; font-size: 11px; line-height: 1.6; color: #6b6155; }
+
+  @media (max-width: 760px) {
+    body { padding: 18px 10px 50px; }
+    .row { padding: 14px 10px 18px; gap: 16px; }
+    .cd { width: 300px; height: 264.7px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>CD 内页装饰 · EchosDiscArt.pageArt()</h1>
+  <p>340 × 300 页面 · 托盘直径 232px · 盘 178px · 右中缺口 30×54px。装饰母题由调色板与专辑决定（flora 花卉 / celestial 星月 / geometric 几何 / tide 潮汐 / confetti 彩纸 / sound 声纹），每碟轮换。<br>每张专辑：带托盘（日 / 夜）+ 裸页（日 / 夜），每碟各一页。</p>
+  <div id="status">正在加载专辑…</div>
+</header>
+<main id="albums"></main>
+
+<script src="../palette.js"></script>
+<script src="../discart.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var esc = function (s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  };
+
+  /* Seed palettes (matches data/seed-data.js). Fetched albums extract theirs. */
+  var SEEDS = {
+    '284075851': {
+      name: 'SWAG II', artist: 'Justin Bieber', releaseYear: 2025, catalog: 'ECH-003', discs: [23, 21],
+      palette: { nameZh: '珊瑚晴昼', nameEn: 'Coral Daylight', bg: '#F4BAC8', text: '#1B1612', accent: '#CD7085', alt: '#B88794', swatch: ['#F4BAC8', '#CD7085', '#B88794', '#1B1612'] }
+    },
+    '15196': {
+      name: "I'm OK", artist: '陶喆', releaseYear: 1999, catalog: 'ECH-001', discs: [13],
+      palette: { nameZh: '琥珀午后', nameEn: 'Amber Afternoon', bg: '#D7C423', text: '#1B1612', accent: '#948624', alt: '#665B29', swatch: ['#D7C423', '#948624', '#665B29', '#1B1612'] }
+    },
+    '1958163': {
+      name: 'Bad', artist: 'Michael Jackson', releaseYear: 1987, catalog: 'ECH-002', discs: [11],
+      palette: { nameZh: '石膏晴昼', nameEn: 'Plaster Daylight', bg: '#E5E3E1', text: '#1B1612', accent: '#88303E', alt: '#D9CCBF', swatch: ['#E5E3E1', '#88303E', '#D9CCBF', '#1B1612'] }
+    }
+  };
+
+  var TARGETS = [
+    { id: '284075851', catalog: 'ECH-003' },
+    { id: '428476', catalog: 'ECH-004' },
+    { id: '34875705', catalog: 'ECH-005' },
+    { id: '1958163', catalog: 'ECH-002' },
+    { id: '15196', catalog: 'ECH-001' },
+    { id: 'synth:neon', catalog: 'SYN-01', synth: {
+      name: 'Sugar Rush', artist: 'Echo Pop', releaseYear: 2024, discs: [4, 4],
+      palette: { nameZh: '霓虹糖纸', nameEn: 'Neon Candy Pop', bg: '#FFB3D9', text: '#2A1030', accent: '#FF4FA3', alt: '#7A5CFF', swatch: ['#FFB3D9', '#FF4FA3', '#7A5CFF', '#2A1030'] }
+    } },
+    { id: 'synth:vinyl', catalog: 'SYN-02', synth: {
+      name: 'Sessions at the Roundhouse', artist: 'The Echos', releaseYear: 2023, discs: [6, 5],
+      palette: { nameZh: '唱片律动', nameEn: 'Vinyl Groove', bg: '#4A3428', text: '#F2E7D8', accent: '#C98B4B', alt: '#8C6A4F', swatch: ['#4A3428', '#C98B4B', '#8C6A4F', '#F2E7D8'] }
+    } }
+  ];
+
+  function withParam(url, param) {
+    return url + (url.indexOf('?') >= 0 ? '&' : '?') + param;
+  }
+
+  async function loadAlbum(target) {
+    var id = target.id;
+    if (target.synth) {
+      var s = target.synth, st = [];
+      s.discs.forEach(function (count, di) {
+        for (var si = 0; si < count; si++) st.push({ disc: di + 1, no: si + 1 });
+      });
+      return {
+        id: id, name: s.name, artist: s.artist, releaseYear: s.releaseYear, catalog: target.catalog, tracks: st,
+        palette: window.EchosPalette.normalizePalette(s.palette, s.name)
+      };
+    }
+    var seed = SEEDS[id];
+    if (seed) {
+      var tracks = [];
+      seed.discs.forEach(function (count, di) {
+        for (var i = 0; i < count; i++) tracks.push({ disc: di + 1, no: i + 1 });
+      });
+      return {
+        id: 'seed:' + id, neteaseId: Number(id), name: seed.name, artist: seed.artist,
+        releaseYear: seed.releaseYear, catalog: target.catalog, tracks: tracks,
+        palette: window.EchosPalette.normalizePalette(seed.palette, seed.name)
+      };
+    }
+    var res = await fetch('/api/netease/album/' + id);
+    if (!res.ok) throw new Error('album ' + id + ' HTTP ' + res.status);
+    var json = await res.json();
+    var raw = json.album || json;
+    var cover = raw.cover || '';
+    var pal = null;
+    if (cover) {
+      try {
+        var sized = withParam(cover, 'param=600y600');
+        pal = await window.EchosPalette.extractFromUrl('/api/netease/cover?url=' + encodeURIComponent(sized), 9000);
+      } catch (err) { console.warn('palette extract failed', id, err); }
+    }
+    pal = window.EchosPalette.normalizePalette(pal || window.EchosPalette.fallbackForTitle(raw.name || 'echos'), raw.name || 'echos');
+    return {
+      id: raw.id || id, neteaseId: Number(id),
+      name: raw.name || '', artist: raw.artist || (raw.artists || []).join(' / '),
+      releaseYear: raw.year != null ? raw.year : raw.releaseYear,
+      catalog: target.catalog, tracks: raw.tracks || [], palette: pal
+    };
+  }
+
+  function trayMarkup(album, disc) {
+    return '<div class="tray-well"></div><div class="tray-notch"></div><div class="tray-hub"></div>' +
+      '<div class="in-tray"><div class="disc"><span class="disc-label"><b>' + esc(album.name) + '</b><i>DISC ' + (disc < 10 ? '0' : '') + disc + '</i></span></div></div>';
+  }
+
+  function makeCell(album, disc, bare, label) {
+    var fig = document.createElement('figure');
+    fig.className = 'cell';
+    var cd = document.createElement('div');
+    cd.className = 'cd' + (bare ? ' bare' : '');
+    var pal = album.palette || {};
+    if (pal.bg) cd.style.setProperty('--p-bg', pal.bg);
+    if (pal.text) cd.style.setProperty('--p-text', pal.text);
+    if (pal.accent) cd.style.setProperty('--p-accent', pal.accent);
+    if (pal.alt) cd.style.setProperty('--p-alt', pal.alt);
+    cd.innerHTML = window.EchosDiscArt.pageArt(album, disc) + (bare ? '' : trayMarkup(album, disc));
+    cd.setAttribute('data-motif', window.EchosDiscArt.motifOf(album, disc));
+    var cap = document.createElement('figcaption');
+    cap.textContent = label + ' · ' + window.EchosDiscArt.motifOf(album, disc);
+    fig.appendChild(cd);
+    fig.appendChild(cap);
+    return fig;
+  }
+
+  function row(album, mode, discs, withTray) {
+    var r = document.createElement('div');
+    r.className = 'row ' + mode;
+    discs.forEach(function (disc) {
+      var parts = ['DISC ' + (disc < 10 ? '0' : '') + disc];
+      if (withTray) {
+        r.appendChild(makeCell(album, disc, false, parts.join(' · ') + ' · 日' + (mode === 'dark' ? ' / 暗底' : '')));
+      } else {
+        r.appendChild(makeCell(album, disc, true, parts.join(' · ') + ' · 裸页'));
+      }
+    });
+    return r;
+  }
+
+  function renderAlbum(album) {
+    var discs = [];
+    var maxDisc = 1;
+    (album.tracks || []).forEach(function (t) {
+      var d = Number(t.disc);
+      if (isFinite(d) && d >= 1) maxDisc = Math.max(maxDisc, Math.floor(d));
+    });
+    for (var d = 1; d <= maxDisc; d++) discs.push(d);
+
+    var section = document.createElement('section');
+    section.className = 'album';
+    section.setAttribute('data-album', String(album.name || ''));
+
+    var pal = album.palette || {};
+    var sw = (pal.swatch || []).map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('');
+    var head = document.createElement('div');
+    head.className = 'album-head';
+    head.innerHTML = '<h2>' + esc(album.name) + '</h2>' +
+      '<span class="meta">' + esc(album.artist) + ' · ' + esc(album.releaseYear || '—') + ' · ' + discs.length + ' 碟 · ' + esc(album.catalog || '') + ' · ' + (album.tracks ? album.tracks.length : 0) + ' 首</span>' +
+      '<span class="pal">' + sw + ' ' + esc(pal.nameEn || '') + ' <span style="opacity:.55">' + esc(pal.nameZh || '') + '</span></span>';
+    section.appendChild(head);
+
+    var rows = document.createElement('div');
+    rows.className = 'rows';
+    rows.appendChild(row(album, 'light', discs, true));
+    rows.appendChild(row(album, 'dark', discs, true));
+    rows.appendChild(row(album, 'light', [1], false));
+    rows.appendChild(row(album, 'dark', [1], false));
+    section.appendChild(rows);
+    return section;
+  }
+
+  (async function () {
+    var status = document.getElementById('status');
+    var host = document.getElementById('albums');
+    var results = [];
+    for (var i = 0; i < TARGETS.length; i++) {
+      try {
+        var album = await loadAlbum(TARGETS[i]);
+        host.appendChild(renderAlbum(album));
+        results.push({ id: TARGETS[i].id, ok: true, name: album.name, motif: window.EchosDiscArt.motifOf(album, 1), palette: album.palette ? { nameEn: album.palette.nameEn, nameZh: album.palette.nameZh, bg: album.palette.bg } : null });
+      } catch (err) {
+        console.error(err);
+        results.push({ id: TARGETS[i].id, ok: false, error: String(err && err.message || err) });
+        var note = document.createElement('div');
+        note.className = 'empty';
+        note.textContent = '专辑 ' + TARGETS[i].id + ' 加载失败：' + (err && err.message || err);
+        host.appendChild(note);
+      }
+    }
+    window.__PREVIEW_RESULTS = results;
+    status.textContent = results.every(function (r) { return r.ok; }) ? '全部专辑已渲染。' : '部分专辑加载失败，见上方提示。';
+    if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) {} }
+    window.__PREVIEW_READY = true;
+  })();
+})();
+</script>
+</body>
+</html>

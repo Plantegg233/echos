@@ -199,7 +199,10 @@
     layout: 'front',
     view: 'shelf',
     volume: 0.8,
-    muted: false
+    muted: false,
+    /* 1.1.2/1.1.3: when a disc finishes (or the listener skips across a disc
+       boundary) automatically move the next disc onto the deck; off by default */
+    autoChangeDisc: false
   };
 
   let seedAlbums = [];
@@ -237,6 +240,10 @@
   const inspect = {
     albumId: null, origin: 'shelf', open: false, rx: -4, ry: -14, rz: 0,
     discOut: false, discRx: 0, discRy: 0, locked: false,
+    /* 1.1.2/1.1.3 multi-disc state: page = 0-based spread page (discs 2p+1 /
+       2p+2), selectedDisc = disc whose face is shown, discOutDisc = disc
+       currently "out" of the tray (null when none) */
+    page: 0, selectedDisc: 1, discOutDisc: null,
     /* while a disc flies home the stage keeps the deck layout so the tray target
        does not move underneath the flight; released only after the disc lands */
     holdStage: false
@@ -253,7 +260,7 @@
   const packing = { active: false, step: 0, auto: false, busy: false };
 
   const player = {
-    albumId: null, trackIndex: 0, state: 'eject', isPlaying: false, loading: false,
+    albumId: null, trackIndex: 0, disc: 1, state: 'eject', isPlaying: false, loading: false,
     engine: 'none', deckActive: false, discOnDeck: false, gen: 0, clockBase: 0,
     clockStart: 0, duration: 0, ready: false, source: '', skipSources: [], error: '',
     preview: false, deckRx: 16, deckRy: -18
@@ -293,6 +300,7 @@
     state.layout = LAYOUTS.includes(src.layout) ? src.layout : 'front';
     state.volume = clamp(typeof src.volume === 'number' && isFinite(src.volume) ? src.volume : 0.8, 0, 1);
     state.muted = !!src.muted;
+    state.autoChangeDisc = src.autoChangeDisc === true;
     state.view = 'shelf';
     removedSeeds = new Set(Array.isArray(src.removedSeeds) ? src.removedSeeds.map(String) : []);
     customRaw = [];
@@ -313,6 +321,7 @@
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         version: 2, theme: state.theme, sort: state.sort, layout: state.layout, volume: state.volume, muted: state.muted,
+        autoChangeDisc: state.autoChangeDisc === true,
         removedSeeds: Array.from(removedSeeds), customAlbums: customAlbums.map(serializeAlbum)
       }));
     } catch (err) { /* storage can be full or blocked — the session still works */ }
@@ -357,7 +366,14 @@
     const tracks = rawTracks.map(function (t, i) {
       t = t || {};
       const discRaw = t.disc != null ? t.disc : t.cd;
-      const disc = Math.max(1, parseInt(String(discRaw != null && String(discRaw).trim() !== '' ? discRaw : '1').split('/')[0], 10) || 1);
+      /* NetEase sends "1" | "1/2" | 1; old snapshots have no disc at all. The
+         parse stays inline so normalizeAlbum can still be extracted in
+         isolation by the test harness (no outer helper dependency). */
+      const discText = typeof discRaw === 'number' && isFinite(discRaw)
+        ? String(Math.trunc(discRaw))
+        : (typeof discRaw === 'string' ? discRaw.trim() : '');
+      const discNum = parseInt((discText || '1').split('/')[0].trim(), 10);
+      const disc = isFinite(discNum) && discNum > 0 ? Math.min(99, discNum) : 1;
       return {
         id: String(t.id != null ? t.id : (t.songId != null ? t.songId : '')),
         disc: disc,
@@ -396,6 +412,221 @@
   function totalDuration(album) {
     if (!album || !Array.isArray(album.tracks)) return 0;
     return album.tracks.reduce(function (sum, t) { return sum + (Number(t.durationMs) || 0) / 1000; }, 0);
+  }
+
+  /* --------------------------------------------------------------------------
+     multi-disc helpers (1.1.3)
+     album.tracks is one flat array ordered by (disc, no). A disc number is a
+     1-based integer; single-disc albums and legacy data use disc 1.
+     -------------------------------------------------------------------------- */
+  function parseDiscValue(raw) {
+    let s = '';
+    if (typeof raw === 'number' && isFinite(raw)) s = String(Math.trunc(raw));
+    else if (typeof raw === 'string') s = raw.trim();
+    if (!s) return 1;
+    const n = parseInt(s.split('/')[0].trim(), 10);
+    return isFinite(n) && n > 0 ? Math.min(99, n) : 1;
+  }
+
+  function discOfTrack(track) {
+    if (!track || typeof track !== 'object') return 1;
+    return parseDiscValue(track.disc != null ? track.disc : track.cd);
+  }
+
+  /* contiguous [1..maxDisc]; [1] for empty / single-disc albums */
+  function albumDiscs(album) {
+    const tracks = album && Array.isArray(album.tracks) ? album.tracks : [];
+    let max = 1;
+    for (let i = 0; i < tracks.length; i++) {
+      const d = discOfTrack(tracks[i]);
+      if (d > max) max = d;
+    }
+    const discs = [];
+    for (let n = 1; n <= max; n++) discs.push(n);
+    return discs;
+  }
+
+  /* -> { discs:[1,2,...], byDisc:{ 1:[trackIndex,...], ... }, multi:boolean }
+     byDisc indexes always follow the authoritative (disc, no, originalIndex)
+     order so a caller can jump to any disc even if the array was saved
+     unsorted. */
+  function tracksByDisc(album) {
+    const tracks = album && Array.isArray(album.tracks) ? album.tracks : [];
+    const discs = albumDiscs(album);
+    const byDisc = {};
+    discs.forEach(function (d) { byDisc[d] = []; });
+    tracks
+      .map(function (t, i) { return { i: i, disc: discOfTrack(t), no: Number(t && t.no) || 0 }; })
+      .sort(function (a, b) { return (a.disc - b.disc) || (a.no - b.no) || (a.i - b.i); })
+      .forEach(function (x) { if (byDisc[x.disc]) byDisc[x.disc].push(x.i); });
+    return { discs: discs, byDisc: byDisc, multi: discs.length > 1 };
+  }
+
+  /* index in album.tracks of the first track on `disc`; -1 when absent */
+  function firstIndexOfDisc(album, disc) {
+    const d = parseDiscValue(disc);
+    const info = tracksByDisc(album);
+    const list = info.byDisc[d];
+    return list && list.length ? list[0] : -1;
+  }
+
+  /* ---- stale snapshot detection / repair (1.1.3) -------------------------
+     Saved custom albums written before discs existed have no `disc` and their
+     per-disc track numbers were interleaved by the old no-only sort. They can
+     only be restored from the source, so repairStaleDiscs() refetches them by
+     neteaseId. Single-disc albums already in plain track order are left
+     untouched (never a pointless network request), and a failed or offline
+     refetch keeps the saved snapshot exactly as it was. */
+
+  /* explicit disc number carried by a track, or null when absent/invalid */
+  function explicitTrackDisc(track) {
+    if (!track || typeof track !== 'object') return null;
+    const raw = track.disc != null ? track.disc : track.cd;
+    let s = '';
+    if (typeof raw === 'number' && isFinite(raw)) s = String(Math.trunc(raw));
+    else if (typeof raw === 'string') s = raw.trim();
+    if (!s) return null;
+    const n = parseInt(s.split('/')[0].trim(), 10);
+    return isFinite(n) && n > 0 ? Math.min(99, n) : null;
+  }
+
+  function validTrackNo(no) {
+    const n = typeof no === 'number' ? no : Number(String(no == null ? '' : no).trim());
+    return isFinite(n) && n > 0;
+  }
+
+  function tracksOrderedByDiscNo(tracks) {
+    for (let i = 1; i < tracks.length; i++) {
+      const ad = explicitTrackDisc(tracks[i - 1]) || 1;
+      const bd = explicitTrackDisc(tracks[i]) || 1;
+      if (ad > bd) return false;
+      if (ad === bd) {
+        const an = Number(tracks[i - 1] && tracks[i - 1].no) || 0;
+        const bn = Number(tracks[i] && tracks[i].no) || 0;
+        if (an > bn) return false;
+      }
+    }
+    return true;
+  }
+
+  function albumNeedsDiscRepair(album) {
+    const tracks = album && Array.isArray(album.tracks) ? album.tracks : null;
+    if (!tracks || !tracks.length) return false;
+    let explicitCount = 0;
+    for (let i = 0; i < tracks.length; i++) {
+      if (explicitTrackDisc(tracks[i]) != null) explicitCount += 1;
+    }
+    const ordered = tracksOrderedByDiscNo(tracks);
+    const nosValid = tracks.every(function (t) { return validTrackNo(t && t.no); });
+    /* Duplicate (disc, no) positions are the fingerprint of an old multi-disc
+       snapshot flattened to one disc: normalizeAlbum() fills in disc=1 for
+       legacy tracks, so the missing `disc` itself is no longer visible after a
+       load — the repeated per-disc track numbers are. A genuine single-disc
+       album has unique track numbers and is never flagged. */
+    const seenPos = {};
+    let duplicatePos = false;
+    for (let k = 0; k < tracks.length; k++) {
+      const key = (explicitTrackDisc(tracks[k]) || 1) + ':' + (Number(tracks[k] && tracks[k].no) || 0);
+      if (seenPos[key]) { duplicatePos = true; break; }
+      seenPos[key] = true;
+    }
+    if (explicitCount === tracks.length) {
+      /* new-format snapshot: clean only when every track has a disc, the array
+         is already in (disc, no) order and no two tracks share a position */
+      return !(ordered && nosValid) || duplicatePos;
+    }
+    if (explicitCount === 0) {
+      /* legacy snapshot: duplicate track numbers (or a descending order) are
+         the fingerprint of a multi-disc album flattened to disc 1; a single
+         disc already in 1..n order is left alone */
+      if (!nosValid || !ordered) return true;
+      const seen = {};
+      for (let j = 0; j < tracks.length; j++) {
+        const no = Number(tracks[j].no);
+        if (seen[no]) return true;
+        seen[no] = true;
+      }
+      return false;
+    }
+    /* mixed (some tracks have disc, some do not) can only be fixed from source */
+    return true;
+  }
+
+  function repairNeteaseId(album) {
+    if (!album) return '';
+    const nid = album.neteaseId != null ? String(album.neteaseId).trim() : '';
+    if (/^\d{1,15}$/.test(nid)) return nid;
+    const id = String(album.id == null ? '' : album.id).trim();
+    const m = /^ne(\d{1,15})$/.exec(id);
+    if (m) return m[1];
+    if (/^\d{1,15}$/.test(id)) return id;
+    return '';
+  }
+
+  function normalizeRepairedTracks(rawTracks, fallbackArtist) {
+    const list = [];
+    (Array.isArray(rawTracks) ? rawTracks : []).forEach(function (t) {
+      if (!t || typeof t !== 'object') return;
+      const disc = explicitTrackDisc(t) || 1;
+      const noRaw = Number(t.no);
+      const no = isFinite(noRaw) && noRaw > 0 ? Math.trunc(noRaw) : list.length + 1;
+      const durRaw = Number(t.durationMs != null ? t.durationMs : (t.duration != null ? t.duration : 0));
+      list.push({
+        id: String(t.id != null ? t.id : (t.songId != null ? t.songId : '')),
+        disc: disc,
+        no: no,
+        name: String(t.name || t.title || 'Untitled track'),
+        artist: String(t.artist || fallbackArtist || 'Unknown artist'),
+        durationMs: isFinite(durRaw) && durRaw > 0 ? Math.trunc(durRaw) : 0
+      });
+    });
+    return list
+      .map(function (t, i) { return { t: t, i: i }; })
+      .sort(function (a, b) { return (a.t.disc - b.t.disc) || (a.t.no - b.t.no) || (a.i - b.i); })
+      .map(function (x) { return x.t; });
+  }
+
+  let discRepairPromise = null;
+  /* refetch stale custom albums and persist the restored tracks.
+     options.fetchAlbum(id, album) may inject a loader (tests); it returns the
+     album API payload (or an already-normalised album). Returns
+     { repaired:[albumId,...], failed:[albumId,...] }. */
+  function repairStaleDiscs(options) {
+    options = options || {};
+    if (discRepairPromise) return discRepairPromise;
+    const fetchAlbum = typeof options.fetchAlbum === 'function'
+      ? options.fetchAlbum
+      : function (id) { return apiGet('/api/netease/album/' + encodeURIComponent(id), { timeout: 15000 }); };
+    const run = (async function () {
+      const repaired = [];
+      const failed = [];
+      const targets = customAlbums.filter(albumNeedsDiscRepair);
+      for (let i = 0; i < targets.length; i++) {
+        const album = targets[i];
+        const nid = repairNeteaseId(album);
+        if (!nid) { failed.push(album.id); continue; }
+        try {
+          const data = await fetchAlbum(nid, album);
+          const detail = data && data.album && typeof data.album === 'object' ? data.album : data;
+          const rawTracks = detail && Array.isArray(detail.tracks) ? detail.tracks : null;
+          const fixed = rawTracks ? normalizeRepairedTracks(rawTracks, album.artist) : [];
+          if (!fixed.length) { failed.push(album.id); continue; }
+          /* mutate only after a complete refetch succeeded */
+          album.tracks = fixed;
+          repaired.push(album.id);
+        } catch (err) {
+          failed.push(album.id);
+        }
+      }
+      if (repaired.length) saveState();
+      return { repaired: repaired, failed: failed };
+    })();
+    if (typeof options.fetchAlbum === 'function') return run;
+    discRepairPromise = run.then(
+      function (result) { discRepairPromise = null; return result; },
+      function (err) { discRepairPromise = null; throw err; }
+    );
+    return discRepairPromise;
   }
 
   function fetchJson(url, timeoutMs) {
@@ -1682,6 +1913,15 @@
     allAlbums: allAlbums,
     registerRecommendationAlbum: registerRecommendationAlbum,
     recommendApi: recommendApi,
+    /* multi-disc helpers (1.1.3) */
+    discOfTrack: discOfTrack,
+    albumDiscs: albumDiscs,
+    discsOfAlbum: albumDiscs,
+    tracksByDisc: tracksByDisc,
+    firstIndexOfDisc: firstIndexOfDisc,
+    albumNeedsDiscRepair: albumNeedsDiscRepair,
+    repairStaleDiscs: repairStaleDiscs,
+    saveState: saveState,
     fmtTime: fmtTime, shortError: shortError
   };
   /* extras.js's liner reader resolves albums through window.getAlbum; keep

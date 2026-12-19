@@ -832,6 +832,16 @@ html[data-theme="night"] .deck-shadow { background: radial-gradient(ellipse at 5
 .t-ico { display: inline-flex; align-items: center; justify-content: center; }
 .t-btn--small { width: 30px; height: 30px; }
 .t-btn--small svg { width: 15px; height: 15px; }
+/* v1.1.2: multi-disc auto-change toggle (hidden for single-disc albums) */
+.t-btn--auto { width: 30px; height: 30px; color: var(--ink-faint); }
+.t-btn--auto[hidden] { display: none; }
+.t-btn--auto svg { width: 16px; height: 16px; }
+.t-btn--auto .t-ico { width: 16px; height: 16px; }
+.t-btn--auto:hover { color: var(--ink); }
+.t-btn--auto.is-on { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); border-color: color-mix(in srgb, var(--accent) 34%, transparent); }
+.t-btn--auto.is-on:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: color-mix(in srgb, var(--accent) 44%, transparent); }
+.t-btn--auto:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.t-btn--auto:disabled { opacity: .3; }
 .transport-side { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .volume { -webkit-appearance: none; appearance: none; width: 64px; height: 2px; border-radius: 2px; cursor: pointer; background: linear-gradient(to right, var(--ink) 0 var(--vol, 80%), var(--line-strong) var(--vol, 80%) 100%); outline: none; }
 .volume::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 3px var(--paper); cursor: pointer; }
@@ -4083,4 +4093,78 @@ html[data-theme="night"] .deck .deck-console {
   .hover-title.is-xlong { font-size: 19px; }
   .booklet-title.is-long { font-size: 29px; }
   .booklet-title.is-xlong { font-size: 24px; }
+}
+
+/* ==========================================================================
+   v9 · MULTI-DISC SLEEVE PAGES + PRINTED INNER PAGE
+   The case reads as a little book: page p carries disc 2p+1 on its front face
+   and disc 2p+2 on its back face. Pages hinge on the left spine like the lid;
+   JS (caseSyncPages) keeps the visible leaf on top of its stack via --page-z.
+   ========================================================================== */
+/* single-disc: the printed inner page sits over the plastic front of the base
+   and under the tray (well/notch/hub/disc sit at translateZ 9..12px). */
+@property --page-z {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 12px;
+}
+.insp-base > .cda-layer {
+  pointer-events: none;
+  border-radius: 6px;
+  overflow: hidden;
+  transform: translateZ(8.4px);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .28), inset 0 0 40px rgba(0, 0, 0, .16);
+}
+.inspect-case.is-multi .cd-page {
+  position: absolute; left: 0; top: 0; width: 340px; height: 300px;
+  transform-style: preserve-3d;
+  transform-origin: 0% 50%;
+  transform: translateZ(var(--page-z, 12px)) rotateY(var(--page-rot, 0deg));
+  transition: transform .85s var(--ease), --page-z .85s var(--ease);
+  pointer-events: auto;
+}
+/* A turned page rests on the open lid (-112deg, same as the lid) and sits
+   4px in front of the lid's inside face: --page-z rises to 23px in
+   caseSyncPages so the turned page paints and hit-tests above the lid, and
+   the registered @property lets the depth ease back as the page returns. */
+.inspect-case.is-multi .cd-page.is-flipped { --page-rot: -112deg; --page-z: 23px; }
+/* one-frame snap used when the lid closes fast or the case is cloned for a
+   return flight: no page may stay folded over the lid */
+.inspect-case.is-multi .cd-page.is-page-snap { transition: none !important; }
+/* the closed case keeps its pages behind the lid: only the lid takes clicks */
+.inspect-case:not(.is-open) .cd-page { pointer-events: none; }
+.cd-face {
+  position: absolute; left: 50%; top: 50%;
+  width: 340px; height: 300px; margin: -150px 0 0 -170px;
+  overflow: hidden; border-radius: 6px;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  background: var(--p-bg, #ddd);
+}
+.cd-face.cd-front { transform: translateZ(0.6px); }
+.cd-face.cd-back { transform: rotateY(180deg) translateZ(0.6px); }
+.cd-face[data-empty] {
+  background: linear-gradient(142deg, color-mix(in srgb, var(--p-bg, #ddd) 62%, #efeae0), color-mix(in srgb, var(--p-accent, #888) 24%, #d8d1c4) 52%, color-mix(in srgb, var(--p-bg, #ddd) 50%, #c8c0b2));
+}
+/* with every leaf turned over, the inside back board shows the album's
+   back-cover print (same design as the closed back), slightly dimmed so the
+   end of the booklet reads as a finished page rather than bare board. */
+.inspect-case.is-multi .ib-front {
+  display: block;
+  color: #f5efe4;
+  background: #14110e;
+}
+.inspect-case.is-multi .ib-front::before { display: none; }
+.inspect-case.is-multi .ib-front::after {
+  z-index: 0;
+  opacity: 1;
+  mix-blend-mode: normal;
+  background: linear-gradient(155deg, rgba(16, 13, 10, .24) 0%, rgba(16, 13, 10, .46) 54%, rgba(10, 8, 7, .74) 100%);
+}
+.inspect-case.is-multi .ib-front .back-art {
+  opacity: .54;
+  filter: saturate(.82) brightness(.76) contrast(1.05);
+  transform: scale(1.05);
+}
+@media (prefers-reduced-motion: reduce) {
+  .inspect-case.is-multi .cd-page { transition-duration: .01s; }
 }

@@ -219,14 +219,27 @@ export function sanitizeAlbum(raw) {
   const tracks = (Array.isArray(raw.tracks) ? raw.tracks : []).slice(0, 200).map((t, i) => {
     t = t && typeof t === 'object' ? t : {};
     const tid = cleanText(String(t.id != null ? t.id : ''), 30);
+    /* 1.1.3 multi-disc: keep the disc marker so recommendation snapshots of
+       multi-disc albums do not flatten to disc 1. Accepts 1, "1", "1/2" and
+       legacy cd-only tracks; old payloads without either default to disc 1. */
+    const discRaw = t.disc != null ? t.disc : t.cd;
+    const discText = typeof discRaw === 'number' && Number.isFinite(discRaw)
+      ? String(Math.trunc(discRaw))
+      : (typeof discRaw === 'string' ? discRaw.trim() : '');
+    const discNum = parseInt((discText || '1').split('/')[0].trim(), 10);
+    const disc = Number.isFinite(discNum) && discNum > 0 ? Math.min(99, discNum) : 1;
     return {
       id: /^\d{1,15}$/.test(tid) ? tid : '',
+      disc,
       no: Number(t.no) > 0 ? Math.trunc(Number(t.no)) : i + 1,
       name: cleanText(t.name || t.title, 200) || '未知曲目',
       artist: cleanText(t.artist, 200),
       durationMs: Math.max(0, Math.trunc(Number(t.durationMs || 0) || 0)),
     };
-  }).filter((t) => t.name);
+  }).filter((t) => t.name)
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => (a.t.disc - b.t.disc) || (a.t.no - b.t.no) || (a.i - b.i))
+    .map((x) => x.t);
   if (!tracks.length) return null;
   return {
     id,

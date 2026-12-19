@@ -865,6 +865,16 @@ html[data-theme="night"] .deck-shadow { background: radial-gradient(ellipse at 5
 .t-ico { display: inline-flex; align-items: center; justify-content: center; }
 .t-btn--small { width: 30px; height: 30px; }
 .t-btn--small svg { width: 15px; height: 15px; }
+/* v1.1.2: multi-disc auto-change toggle (hidden for single-disc albums) */
+.t-btn--auto { width: 30px; height: 30px; color: var(--ink-faint); }
+.t-btn--auto[hidden] { display: none; }
+.t-btn--auto svg { width: 16px; height: 16px; }
+.t-btn--auto .t-ico { width: 16px; height: 16px; }
+.t-btn--auto:hover { color: var(--ink); }
+.t-btn--auto.is-on { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); border-color: color-mix(in srgb, var(--accent) 34%, transparent); }
+.t-btn--auto.is-on:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: color-mix(in srgb, var(--accent) 44%, transparent); }
+.t-btn--auto:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.t-btn--auto:disabled { opacity: .3; }
 .transport-side { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .volume { -webkit-appearance: none; appearance: none; width: 64px; height: 2px; border-radius: 2px; cursor: pointer; background: linear-gradient(to right, var(--ink) 0 var(--vol, 80%), var(--line-strong) var(--vol, 80%) 100%); outline: none; }
 .volume::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 3px var(--paper); cursor: pointer; }
@@ -4116,6 +4126,80 @@ html[data-theme="night"] .deck .deck-console {
   .hover-title.is-xlong { font-size: 19px; }
   .booklet-title.is-long { font-size: 29px; }
   .booklet-title.is-xlong { font-size: 24px; }
+}
+
+/* ==========================================================================
+   v9 · MULTI-DISC SLEEVE PAGES + PRINTED INNER PAGE
+   The case reads as a little book: page p carries disc 2p+1 on its front face
+   and disc 2p+2 on its back face. Pages hinge on the left spine like the lid;
+   JS (caseSyncPages) keeps the visible leaf on top of its stack via --page-z.
+   ========================================================================== */
+/* single-disc: the printed inner page sits over the plastic front of the base
+   and under the tray (well/notch/hub/disc sit at translateZ 9..12px). */
+@property --page-z {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 12px;
+}
+.insp-base > .cda-layer {
+  pointer-events: none;
+  border-radius: 6px;
+  overflow: hidden;
+  transform: translateZ(8.4px);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .28), inset 0 0 40px rgba(0, 0, 0, .16);
+}
+.inspect-case.is-multi .cd-page {
+  position: absolute; left: 0; top: 0; width: 340px; height: 300px;
+  transform-style: preserve-3d;
+  transform-origin: 0% 50%;
+  transform: translateZ(var(--page-z, 12px)) rotateY(var(--page-rot, 0deg));
+  transition: transform .85s var(--ease), --page-z .85s var(--ease);
+  pointer-events: auto;
+}
+/* A turned page rests on the open lid (-112deg, same as the lid) and sits
+   4px in front of the lid's inside face: --page-z rises to 23px in
+   caseSyncPages so the turned page paints and hit-tests above the lid, and
+   the registered @property lets the depth ease back as the page returns. */
+.inspect-case.is-multi .cd-page.is-flipped { --page-rot: -112deg; --page-z: 23px; }
+/* one-frame snap used when the lid closes fast or the case is cloned for a
+   return flight: no page may stay folded over the lid */
+.inspect-case.is-multi .cd-page.is-page-snap { transition: none !important; }
+/* the closed case keeps its pages behind the lid: only the lid takes clicks */
+.inspect-case:not(.is-open) .cd-page { pointer-events: none; }
+.cd-face {
+  position: absolute; left: 50%; top: 50%;
+  width: 340px; height: 300px; margin: -150px 0 0 -170px;
+  overflow: hidden; border-radius: 6px;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  background: var(--p-bg, #ddd);
+}
+.cd-face.cd-front { transform: translateZ(0.6px); }
+.cd-face.cd-back { transform: rotateY(180deg) translateZ(0.6px); }
+.cd-face[data-empty] {
+  background: linear-gradient(142deg, color-mix(in srgb, var(--p-bg, #ddd) 62%, #efeae0), color-mix(in srgb, var(--p-accent, #888) 24%, #d8d1c4) 52%, color-mix(in srgb, var(--p-bg, #ddd) 50%, #c8c0b2));
+}
+/* with every leaf turned over, the inside back board shows the album's
+   back-cover print (same design as the closed back), slightly dimmed so the
+   end of the booklet reads as a finished page rather than bare board. */
+.inspect-case.is-multi .ib-front {
+  display: block;
+  color: #f5efe4;
+  background: #14110e;
+}
+.inspect-case.is-multi .ib-front::before { display: none; }
+.inspect-case.is-multi .ib-front::after {
+  z-index: 0;
+  opacity: 1;
+  mix-blend-mode: normal;
+  background: linear-gradient(155deg, rgba(16, 13, 10, .24) 0%, rgba(16, 13, 10, .46) 54%, rgba(10, 8, 7, .74) 100%);
+}
+.inspect-case.is-multi .ib-front .back-art {
+  opacity: .54;
+  filter: saturate(.82) brightness(.76) contrast(1.05);
+  transform: scale(1.05);
+}
+@media (prefers-reduced-motion: reduce) {
+  .inspect-case.is-multi .cd-page { transition-duration: .01s; }
 }
 
 </style>
@@ -8714,6 +8798,330 @@ html.community-modal-open body { overflow: hidden; }
 }
 
 </style>
+<style>
+/* Echos discart.css — inlined for the standalone build. */
+/* ==========================================================================
+   ECHOS — CD inner-page artwork (discart.css)
+   Scope: every rule is prefixed ".cda-" (plus cda-* keyframes). No reset,
+   no external assets, no element/ID selectors. Colours follow the page
+   palette: --p-bg / --p-text / --p-accent / --p-alt.
+   Geometry: page 340 x 300, tray well 232px (r 116) centred at 170,150,
+   disc 178px, notch right:22px 30 x 54px. Art keeps clear of all three.
+   Decoration: one of six palette-driven motifs (flora / celestial / geometric
+   / tide / confetti / sound) — see discart.js, root carries data-motif.
+   ========================================================================== */
+
+.cda-layer {
+  --cda-ink: var(--p-text, #241d17);
+  --cda-paper: var(--p-bg, #f0e6d8);
+  --cda-accent: var(--p-accent, #b07a55);
+  --cda-alt: var(--p-alt, #8a7a66);
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  isolation: isolate;
+  color: var(--cda-ink);
+  font-family: var(--font-mono, 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace);
+  -webkit-font-smoothing: antialiased;
+  animation: cda-fade .55s var(--ease, cubic-bezier(.22, .75, .2, 1)) both;
+}
+.cda-layer * { box-sizing: border-box; }
+
+/* ---- paper ground -------------------------------------------------------- */
+.cda-paper {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background:
+    radial-gradient(120% 95% at 20% 12%, color-mix(in srgb, var(--cda-ink) 7%, transparent), transparent 60%),
+    radial-gradient(95% 85% at 86% 90%, color-mix(in srgb, var(--cda-accent) 13%, transparent), transparent 62%),
+    linear-gradient(158deg, color-mix(in srgb, var(--cda-paper) 95%, var(--cda-ink) 5%) 0%, var(--cda-paper) 46%, color-mix(in srgb, var(--cda-paper) 86%, var(--cda-ink) 14%) 100%);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--cda-ink) 9%, transparent),
+    inset 0 0 46px color-mix(in srgb, var(--cda-ink) 9%, transparent);
+}
+
+/* ---- SVG layer: frame, rings, lettering, botanicals, stars --------------- */
+.cda-svg {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.cda-frame { fill: none; stroke: color-mix(in srgb, var(--cda-ink) 30%, transparent); stroke-width: .8px; }
+.cda-frame--inner { stroke: color-mix(in srgb, var(--cda-ink) 15%, transparent); stroke-width: .6px; }
+.cda-ring { fill: none; stroke: color-mix(in srgb, var(--cda-ink) 20%, transparent); stroke-width: .6px; }
+.cda-tick { fill: none; stroke: color-mix(in srgb, var(--cda-ink) 38%, transparent); stroke-width: .7px; stroke-linecap: round; }
+.cda-arc {
+  font-family: var(--font-mono, 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace);
+  font-size: 5.9px;
+  letter-spacing: .06em;
+  fill: color-mix(in srgb, var(--cda-ink) 62%, transparent);
+}
+
+/* botanicals */
+.cda-stem {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-alt) 72%, var(--cda-ink));
+  stroke-width: .95px;
+  stroke-linecap: round;
+}
+.cda-stem--thin { stroke-width: .7px; }
+.cda-leaf-shape {
+  fill: color-mix(in srgb, var(--cda-alt) 56%, var(--cda-paper));
+  stroke: color-mix(in srgb, var(--cda-alt) 74%, var(--cda-ink));
+  stroke-width: .55px;
+}
+.cda-leaf-vein {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 34%, transparent);
+  stroke-width: .45px;
+  stroke-linecap: round;
+}
+.cda-petal {
+  fill: color-mix(in srgb, var(--cda-accent) 46%, var(--cda-paper));
+  stroke: color-mix(in srgb, var(--cda-accent) 78%, var(--cda-ink));
+  stroke-width: .55px;
+}
+.cda-petal--in {
+  fill: color-mix(in srgb, var(--cda-paper) 55%, var(--cda-accent));
+  stroke: color-mix(in srgb, var(--cda-accent) 62%, var(--cda-ink));
+  stroke-width: .5px;
+}
+.cda-core { fill: color-mix(in srgb, var(--cda-accent) 68%, var(--cda-ink)); stroke: none; }
+.cda-bud {
+  fill: color-mix(in srgb, var(--cda-accent) 68%, var(--cda-paper));
+  stroke: color-mix(in srgb, var(--cda-accent) 80%, var(--cda-ink));
+  stroke-width: .5px;
+}
+.cda-star { fill: color-mix(in srgb, var(--cda-ink) 52%, transparent); }
+.cda-stars .cda-star:first-child { fill: color-mix(in srgb, var(--cda-accent) 76%, transparent); }
+.cda-stars .cda-star:nth-of-type(2n) { animation-delay: -1.8s; }
+.cda-stars .cda-star:nth-of-type(3n) { animation-delay: -3.1s; }
+
+/* ---- motif primitives: orbs, chips, moons, rays, waves, notes, vinyl ----- */
+.cda-deco { pointer-events: none; }
+.cda-orb { fill: color-mix(in srgb, var(--cda-accent) 72%, transparent); }
+.cda-orb--accent { fill: color-mix(in srgb, var(--cda-accent) 76%, transparent); }
+.cda-orb--alt { fill: color-mix(in srgb, var(--cda-alt) 88%, transparent); }
+.cda-orb--ink { fill: color-mix(in srgb, var(--cda-ink) 44%, transparent); }
+.cda-ringlet {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-accent) 58%, transparent);
+  stroke-width: .7px;
+}
+.cda-ringlet--ink { stroke: color-mix(in srgb, var(--cda-ink) 32%, transparent); }
+.cda-ringlet--alt { stroke: color-mix(in srgb, var(--cda-alt) 84%, transparent); }
+.cda-chip { fill: color-mix(in srgb, var(--cda-accent) 64%, transparent); }
+.cda-chip--accent { fill: color-mix(in srgb, var(--cda-accent) 64%, transparent); }
+.cda-chip--alt { fill: color-mix(in srgb, var(--cda-alt) 84%, transparent); }
+.cda-chip--ink { fill: color-mix(in srgb, var(--cda-ink) 30%, transparent); }
+.cda-plus,
+.cda-dash {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 40%, transparent);
+  stroke-width: .8px;
+  stroke-linecap: round;
+}
+.cda-const-line {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 24%, transparent);
+  stroke-width: .45px;
+  stroke-linecap: round;
+}
+.cda-moon { fill: color-mix(in srgb, var(--cda-ink) 62%, transparent); }
+.cda-moon--accent { fill: color-mix(in srgb, var(--cda-accent) 80%, transparent); }
+.cda-moon--ring {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 38%, transparent);
+  stroke-width: .65px;
+}
+.cda-ray {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 22%, transparent);
+  stroke-width: .55px;
+  stroke-linecap: round;
+}
+.cda-ray--accent { stroke: color-mix(in srgb, var(--cda-accent) 52%, transparent); }
+.cda-fanarc {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 18%, transparent);
+  stroke-width: .55px;
+}
+.cda-fanarc--accent { stroke: color-mix(in srgb, var(--cda-accent) 42%, transparent); }
+.cda-wave {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 22%, transparent);
+  stroke-width: .6px;
+  stroke-linecap: round;
+}
+.cda-wave--accent { stroke: color-mix(in srgb, var(--cda-accent) 46%, transparent); }
+.cda-note { fill: color-mix(in srgb, var(--cda-ink) 68%, transparent); }
+.cda-note--accent { fill: color-mix(in srgb, var(--cda-accent) 84%, transparent); }
+.cda-note--alt { fill: color-mix(in srgb, var(--cda-alt) 86%, transparent); }
+.cda-note-stem {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 64%, transparent);
+  stroke-width: 1.05px;
+  stroke-linecap: round;
+}
+.cda-note--accent .cda-note-stem { stroke: color-mix(in srgb, var(--cda-accent) 84%, transparent); }
+.cda-note--alt .cda-note-stem { stroke: color-mix(in srgb, var(--cda-alt) 88%, transparent); }
+.cda-note-beam { fill: color-mix(in srgb, var(--cda-ink) 64%, transparent); }
+.cda-note--accent .cda-note-beam { fill: color-mix(in srgb, var(--cda-accent) 84%, transparent); }
+.cda-note--alt .cda-note-beam { fill: color-mix(in srgb, var(--cda-alt) 88%, transparent); }
+.cda-vinyl {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cda-ink) 34%, transparent);
+  stroke-width: .6px;
+}
+.cda-vinyl--accent { stroke: color-mix(in srgb, var(--cda-accent) 50%, transparent); }
+.cda-bar { fill: color-mix(in srgb, var(--cda-accent) 62%, transparent); }
+.cda-bar:nth-of-type(2n) { fill: color-mix(in srgb, var(--cda-ink) 32%, transparent); }
+
+/* ---- top-right block: disc / side / year / catalogue --------------------- */
+.cda-id {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+  white-space: nowrap;
+  line-height: 1.25;
+}
+.cda-disc {
+  font-size: 7.4px;
+  font-weight: 500;
+  letter-spacing: .28em;
+  margin-right: -.28em;
+  color: var(--cda-ink);
+}
+.cda-side {
+  font-size: 6.2px;
+  letter-spacing: .22em;
+  margin-right: -.22em;
+  color: color-mix(in srgb, var(--cda-ink) 76%, transparent);
+}
+.cda-id-rule {
+  width: 30px;
+  height: 1px;
+  margin: 5px 0;
+  background: color-mix(in srgb, var(--cda-ink) 34%, transparent);
+}
+.cda-year,
+.cda-cat {
+  font-size: 5.8px;
+  letter-spacing: .2em;
+  margin-right: -.2em;
+  color: color-mix(in srgb, var(--cda-ink) 70%, transparent);
+}
+
+/* ---- bottom-left block: artist + fitted title ---------------------------- */
+.cda-title {
+  position: absolute;
+  left: 13px;
+  bottom: 12px;
+  z-index: 2;
+  width: 76px;
+  text-align: left;
+  color: var(--cda-ink);
+}
+.cda-kicker {
+  margin: 0 0 3px;
+  font-family: var(--font-mono, 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace);
+  font-size: 5.9px;
+  line-height: 1.3;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: color-mix(in srgb, var(--cda-ink) 72%, transparent);
+}
+.cda-name {
+  margin: 0;
+  font-family: var(--font-serif, 'Instrument Serif', 'Noto Serif SC', 'Songti SC', 'SimSun', serif);
+  font-weight: 400;
+  line-height: 1.06;
+  letter-spacing: .005em;
+  font-feature-settings: 'liga' 1, 'kern' 1;
+  overflow-wrap: normal;
+  word-break: normal;
+  color: var(--cda-ink);
+}
+.cda-title--17 .cda-name { font-size: 17px; }
+.cda-title--16 .cda-name { font-size: 16px; }
+.cda-title--15 .cda-name { font-size: 15px; }
+.cda-title--14 .cda-name { font-size: 14px; }
+.cda-title--13 .cda-name { font-size: 13px; }
+.cda-title--12 .cda-name { font-size: 12px; }
+.cda-title--11 .cda-name { font-size: 11px; }
+.cda-title--10 .cda-name { font-size: 10px; }
+
+/* ---- bottom-right block: palette swatches + name ------------------------- */
+.cda-pal {
+  position: absolute;
+  right: 14px;
+  bottom: 52px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.cda-swatches { display: flex; gap: 3px; }
+.cda-sw {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cda-accent);
+  box-shadow: 0 0 0 .5px color-mix(in srgb, var(--cda-ink) 30%, transparent);
+}
+.cda-sw--bg { background: var(--cda-paper); }
+.cda-sw--accent { background: var(--cda-accent); }
+.cda-sw--alt { background: var(--cda-alt); }
+.cda-sw--text { background: var(--cda-ink); }
+.cda-palname {
+  font-size: 5.8px;
+  letter-spacing: .16em;
+  margin-right: -.16em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--cda-ink) 68%, transparent);
+}
+
+/* ---- motion: a quiet fade-in and a slow star twinkle --------------------- */
+@keyframes cda-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes cda-twinkle {
+  0%, 100% { opacity: .48; }
+  50% { opacity: 1; }
+}
+.cda-star { animation: cda-twinkle 5.4s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cda-layer,
+  .cda-star {
+    animation: none !important;
+  }
+}
+
+</style>
 </head>
 <body>
 <div class="app" id="app" data-boot="loading" data-scene="shelf" data-view="shelf">
@@ -9017,6 +9425,9 @@ html.community-modal-open body { overflow: hidden; }
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5.5v13M5.5 6.2 14.4 12l-8.9 5.8V6.2Z"></path></svg>
           </button>
         </div>
+        <button class="t-btn t-btn--auto" id="autoDiscBtn" type="button" aria-label="自动换碟" aria-pressed="false" hidden>
+          <span class="t-ico" id="autoDiscIco"></span>
+        </button>
         <div class="transport-side">
           <button class="t-btn t-btn--small" id="muteBtn" type="button" aria-label="静音"><span id="muteIco"></span></button>
           <input class="volume" id="volume" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="音量">
@@ -10072,7 +10483,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     layout: 'front',
     view: 'shelf',
     volume: 0.8,
-    muted: false
+    muted: false,
+    /* 1.1.2/1.1.3: when a disc finishes (or the listener skips across a disc
+       boundary) automatically move the next disc onto the deck; off by default */
+    autoChangeDisc: false
   };
 
   let seedAlbums = [];
@@ -10110,6 +10524,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   const inspect = {
     albumId: null, origin: 'shelf', open: false, rx: -4, ry: -14, rz: 0,
     discOut: false, discRx: 0, discRy: 0, locked: false,
+    /* 1.1.2/1.1.3 multi-disc state: page = 0-based spread page (discs 2p+1 /
+       2p+2), selectedDisc = disc whose face is shown, discOutDisc = disc
+       currently "out" of the tray (null when none) */
+    page: 0, selectedDisc: 1, discOutDisc: null,
     /* while a disc flies home the stage keeps the deck layout so the tray target
        does not move underneath the flight; released only after the disc lands */
     holdStage: false
@@ -10126,7 +10544,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   const packing = { active: false, step: 0, auto: false, busy: false };
 
   const player = {
-    albumId: null, trackIndex: 0, state: 'eject', isPlaying: false, loading: false,
+    albumId: null, trackIndex: 0, disc: 1, state: 'eject', isPlaying: false, loading: false,
     engine: 'none', deckActive: false, discOnDeck: false, gen: 0, clockBase: 0,
     clockStart: 0, duration: 0, ready: false, source: '', skipSources: [], error: '',
     preview: false, deckRx: 16, deckRy: -18
@@ -10166,6 +10584,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     state.layout = LAYOUTS.includes(src.layout) ? src.layout : 'front';
     state.volume = clamp(typeof src.volume === 'number' && isFinite(src.volume) ? src.volume : 0.8, 0, 1);
     state.muted = !!src.muted;
+    state.autoChangeDisc = src.autoChangeDisc === true;
     state.view = 'shelf';
     removedSeeds = new Set(Array.isArray(src.removedSeeds) ? src.removedSeeds.map(String) : []);
     customRaw = [];
@@ -10186,6 +10605,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         version: 2, theme: state.theme, sort: state.sort, layout: state.layout, volume: state.volume, muted: state.muted,
+        autoChangeDisc: state.autoChangeDisc === true,
         removedSeeds: Array.from(removedSeeds), customAlbums: customAlbums.map(serializeAlbum)
       }));
     } catch (err) { /* storage can be full or blocked — the session still works */ }
@@ -10230,7 +10650,14 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const tracks = rawTracks.map(function (t, i) {
       t = t || {};
       const discRaw = t.disc != null ? t.disc : t.cd;
-      const disc = Math.max(1, parseInt(String(discRaw != null && String(discRaw).trim() !== '' ? discRaw : '1').split('/')[0], 10) || 1);
+      /* NetEase sends "1" | "1/2" | 1; old snapshots have no disc at all. The
+         parse stays inline so normalizeAlbum can still be extracted in
+         isolation by the test harness (no outer helper dependency). */
+      const discText = typeof discRaw === 'number' && isFinite(discRaw)
+        ? String(Math.trunc(discRaw))
+        : (typeof discRaw === 'string' ? discRaw.trim() : '');
+      const discNum = parseInt((discText || '1').split('/')[0].trim(), 10);
+      const disc = isFinite(discNum) && discNum > 0 ? Math.min(99, discNum) : 1;
       return {
         id: String(t.id != null ? t.id : (t.songId != null ? t.songId : '')),
         disc: disc,
@@ -10269,6 +10696,221 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   function totalDuration(album) {
     if (!album || !Array.isArray(album.tracks)) return 0;
     return album.tracks.reduce(function (sum, t) { return sum + (Number(t.durationMs) || 0) / 1000; }, 0);
+  }
+
+  /* --------------------------------------------------------------------------
+     multi-disc helpers (1.1.3)
+     album.tracks is one flat array ordered by (disc, no). A disc number is a
+     1-based integer; single-disc albums and legacy data use disc 1.
+     -------------------------------------------------------------------------- */
+  function parseDiscValue(raw) {
+    let s = '';
+    if (typeof raw === 'number' && isFinite(raw)) s = String(Math.trunc(raw));
+    else if (typeof raw === 'string') s = raw.trim();
+    if (!s) return 1;
+    const n = parseInt(s.split('/')[0].trim(), 10);
+    return isFinite(n) && n > 0 ? Math.min(99, n) : 1;
+  }
+
+  function discOfTrack(track) {
+    if (!track || typeof track !== 'object') return 1;
+    return parseDiscValue(track.disc != null ? track.disc : track.cd);
+  }
+
+  /* contiguous [1..maxDisc]; [1] for empty / single-disc albums */
+  function albumDiscs(album) {
+    const tracks = album && Array.isArray(album.tracks) ? album.tracks : [];
+    let max = 1;
+    for (let i = 0; i < tracks.length; i++) {
+      const d = discOfTrack(tracks[i]);
+      if (d > max) max = d;
+    }
+    const discs = [];
+    for (let n = 1; n <= max; n++) discs.push(n);
+    return discs;
+  }
+
+  /* -> { discs:[1,2,...], byDisc:{ 1:[trackIndex,...], ... }, multi:boolean }
+     byDisc indexes always follow the authoritative (disc, no, originalIndex)
+     order so a caller can jump to any disc even if the array was saved
+     unsorted. */
+  function tracksByDisc(album) {
+    const tracks = album && Array.isArray(album.tracks) ? album.tracks : [];
+    const discs = albumDiscs(album);
+    const byDisc = {};
+    discs.forEach(function (d) { byDisc[d] = []; });
+    tracks
+      .map(function (t, i) { return { i: i, disc: discOfTrack(t), no: Number(t && t.no) || 0 }; })
+      .sort(function (a, b) { return (a.disc - b.disc) || (a.no - b.no) || (a.i - b.i); })
+      .forEach(function (x) { if (byDisc[x.disc]) byDisc[x.disc].push(x.i); });
+    return { discs: discs, byDisc: byDisc, multi: discs.length > 1 };
+  }
+
+  /* index in album.tracks of the first track on `disc`; -1 when absent */
+  function firstIndexOfDisc(album, disc) {
+    const d = parseDiscValue(disc);
+    const info = tracksByDisc(album);
+    const list = info.byDisc[d];
+    return list && list.length ? list[0] : -1;
+  }
+
+  /* ---- stale snapshot detection / repair (1.1.3) -------------------------
+     Saved custom albums written before discs existed have no `disc` and their
+     per-disc track numbers were interleaved by the old no-only sort. They can
+     only be restored from the source, so repairStaleDiscs() refetches them by
+     neteaseId. Single-disc albums already in plain track order are left
+     untouched (never a pointless network request), and a failed or offline
+     refetch keeps the saved snapshot exactly as it was. */
+
+  /* explicit disc number carried by a track, or null when absent/invalid */
+  function explicitTrackDisc(track) {
+    if (!track || typeof track !== 'object') return null;
+    const raw = track.disc != null ? track.disc : track.cd;
+    let s = '';
+    if (typeof raw === 'number' && isFinite(raw)) s = String(Math.trunc(raw));
+    else if (typeof raw === 'string') s = raw.trim();
+    if (!s) return null;
+    const n = parseInt(s.split('/')[0].trim(), 10);
+    return isFinite(n) && n > 0 ? Math.min(99, n) : null;
+  }
+
+  function validTrackNo(no) {
+    const n = typeof no === 'number' ? no : Number(String(no == null ? '' : no).trim());
+    return isFinite(n) && n > 0;
+  }
+
+  function tracksOrderedByDiscNo(tracks) {
+    for (let i = 1; i < tracks.length; i++) {
+      const ad = explicitTrackDisc(tracks[i - 1]) || 1;
+      const bd = explicitTrackDisc(tracks[i]) || 1;
+      if (ad > bd) return false;
+      if (ad === bd) {
+        const an = Number(tracks[i - 1] && tracks[i - 1].no) || 0;
+        const bn = Number(tracks[i] && tracks[i].no) || 0;
+        if (an > bn) return false;
+      }
+    }
+    return true;
+  }
+
+  function albumNeedsDiscRepair(album) {
+    const tracks = album && Array.isArray(album.tracks) ? album.tracks : null;
+    if (!tracks || !tracks.length) return false;
+    let explicitCount = 0;
+    for (let i = 0; i < tracks.length; i++) {
+      if (explicitTrackDisc(tracks[i]) != null) explicitCount += 1;
+    }
+    const ordered = tracksOrderedByDiscNo(tracks);
+    const nosValid = tracks.every(function (t) { return validTrackNo(t && t.no); });
+    /* Duplicate (disc, no) positions are the fingerprint of an old multi-disc
+       snapshot flattened to one disc: normalizeAlbum() fills in disc=1 for
+       legacy tracks, so the missing `disc` itself is no longer visible after a
+       load — the repeated per-disc track numbers are. A genuine single-disc
+       album has unique track numbers and is never flagged. */
+    const seenPos = {};
+    let duplicatePos = false;
+    for (let k = 0; k < tracks.length; k++) {
+      const key = (explicitTrackDisc(tracks[k]) || 1) + ':' + (Number(tracks[k] && tracks[k].no) || 0);
+      if (seenPos[key]) { duplicatePos = true; break; }
+      seenPos[key] = true;
+    }
+    if (explicitCount === tracks.length) {
+      /* new-format snapshot: clean only when every track has a disc, the array
+         is already in (disc, no) order and no two tracks share a position */
+      return !(ordered && nosValid) || duplicatePos;
+    }
+    if (explicitCount === 0) {
+      /* legacy snapshot: duplicate track numbers (or a descending order) are
+         the fingerprint of a multi-disc album flattened to disc 1; a single
+         disc already in 1..n order is left alone */
+      if (!nosValid || !ordered) return true;
+      const seen = {};
+      for (let j = 0; j < tracks.length; j++) {
+        const no = Number(tracks[j].no);
+        if (seen[no]) return true;
+        seen[no] = true;
+      }
+      return false;
+    }
+    /* mixed (some tracks have disc, some do not) can only be fixed from source */
+    return true;
+  }
+
+  function repairNeteaseId(album) {
+    if (!album) return '';
+    const nid = album.neteaseId != null ? String(album.neteaseId).trim() : '';
+    if (/^\d{1,15}$/.test(nid)) return nid;
+    const id = String(album.id == null ? '' : album.id).trim();
+    const m = /^ne(\d{1,15})$/.exec(id);
+    if (m) return m[1];
+    if (/^\d{1,15}$/.test(id)) return id;
+    return '';
+  }
+
+  function normalizeRepairedTracks(rawTracks, fallbackArtist) {
+    const list = [];
+    (Array.isArray(rawTracks) ? rawTracks : []).forEach(function (t) {
+      if (!t || typeof t !== 'object') return;
+      const disc = explicitTrackDisc(t) || 1;
+      const noRaw = Number(t.no);
+      const no = isFinite(noRaw) && noRaw > 0 ? Math.trunc(noRaw) : list.length + 1;
+      const durRaw = Number(t.durationMs != null ? t.durationMs : (t.duration != null ? t.duration : 0));
+      list.push({
+        id: String(t.id != null ? t.id : (t.songId != null ? t.songId : '')),
+        disc: disc,
+        no: no,
+        name: String(t.name || t.title || 'Untitled track'),
+        artist: String(t.artist || fallbackArtist || 'Unknown artist'),
+        durationMs: isFinite(durRaw) && durRaw > 0 ? Math.trunc(durRaw) : 0
+      });
+    });
+    return list
+      .map(function (t, i) { return { t: t, i: i }; })
+      .sort(function (a, b) { return (a.t.disc - b.t.disc) || (a.t.no - b.t.no) || (a.i - b.i); })
+      .map(function (x) { return x.t; });
+  }
+
+  let discRepairPromise = null;
+  /* refetch stale custom albums and persist the restored tracks.
+     options.fetchAlbum(id, album) may inject a loader (tests); it returns the
+     album API payload (or an already-normalised album). Returns
+     { repaired:[albumId,...], failed:[albumId,...] }. */
+  function repairStaleDiscs(options) {
+    options = options || {};
+    if (discRepairPromise) return discRepairPromise;
+    const fetchAlbum = typeof options.fetchAlbum === 'function'
+      ? options.fetchAlbum
+      : function (id) { return apiGet('/api/netease/album/' + encodeURIComponent(id), { timeout: 15000 }); };
+    const run = (async function () {
+      const repaired = [];
+      const failed = [];
+      const targets = customAlbums.filter(albumNeedsDiscRepair);
+      for (let i = 0; i < targets.length; i++) {
+        const album = targets[i];
+        const nid = repairNeteaseId(album);
+        if (!nid) { failed.push(album.id); continue; }
+        try {
+          const data = await fetchAlbum(nid, album);
+          const detail = data && data.album && typeof data.album === 'object' ? data.album : data;
+          const rawTracks = detail && Array.isArray(detail.tracks) ? detail.tracks : null;
+          const fixed = rawTracks ? normalizeRepairedTracks(rawTracks, album.artist) : [];
+          if (!fixed.length) { failed.push(album.id); continue; }
+          /* mutate only after a complete refetch succeeded */
+          album.tracks = fixed;
+          repaired.push(album.id);
+        } catch (err) {
+          failed.push(album.id);
+        }
+      }
+      if (repaired.length) saveState();
+      return { repaired: repaired, failed: failed };
+    })();
+    if (typeof options.fetchAlbum === 'function') return run;
+    discRepairPromise = run.then(
+      function (result) { discRepairPromise = null; return result; },
+      function (err) { discRepairPromise = null; throw err; }
+    );
+    return discRepairPromise;
   }
 
   function fetchJson(url, timeoutMs) {
@@ -11555,6 +12197,15 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     allAlbums: allAlbums,
     registerRecommendationAlbum: registerRecommendationAlbum,
     recommendApi: recommendApi,
+    /* multi-disc helpers (1.1.3) */
+    discOfTrack: discOfTrack,
+    albumDiscs: albumDiscs,
+    discsOfAlbum: albumDiscs,
+    tracksByDisc: tracksByDisc,
+    firstIndexOfDisc: firstIndexOfDisc,
+    albumNeedsDiscRepair: albumNeedsDiscRepair,
+    repairStaleDiscs: repairStaleDiscs,
+    saveState: saveState,
     fmtTime: fmtTime, shortError: shortError
   };
   /* extras.js's liner reader resolves albums through window.getAlbum; keep
@@ -15836,6 +16487,943 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
 
 </script>
 <script>
+/* Echos discart.js — inlined for the standalone build. */
+/* ==========================================================================
+   ECHOS — CD inner-page artwork (discart.js)
+   window.EchosDiscArt.pageArt(album, discNumber) -> HTML string.
+
+   Pure, deterministic, dependency-free. One 340 x 300 "page": a frame, arc
+   lettering and a seeded botanical illustration that hug the rim of the
+   232px tray well (centre 170,150), leaving the disc, the hub and the right
+   notch untouched. Text blocks live in the four corners. All styling is in
+   discart.css; every class is prefixed "cda-".
+   ========================================================================== */
+(function (global) {
+  'use strict';
+
+  var PAGE_W = 340;
+  var PAGE_H = 300;
+  var CX = 170;
+  var CY = 150;
+  var WELL_R = 116;
+
+  /* ------------------------------------------------------------------------
+     Deterministic helpers
+     ------------------------------------------------------------------------ */
+  function hashString(str) {
+    var h = 2166136261;
+    for (var i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function mulberry32(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function n2(v) { return Math.round(v * 100) / 100; }
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+  /* ------------------------------------------------------------------------
+     Typography estimates (Instrument Serif + Noto Serif SC / DM Mono)
+     ------------------------------------------------------------------------ */
+  function isCJK(ch) {
+    var c = ch.charCodeAt(0);
+    return (c >= 0x2e80 && c <= 0x9fff) || (c >= 0xf900 && c <= 0xfaff) ||
+      (c >= 0xff00 && c <= 0xffef) || (c >= 0xac00 && c <= 0xd7af);
+  }
+
+  function glyphEm(ch) {
+    if (ch === ' ' || ch === '\u00a0' || ch === '\u2009') return 0.27;
+    if (isCJK(ch)) return 1;
+    if (ch === 'm' || ch === 'w' || ch === 'M' || ch === 'W') return 0.74;
+    if ("ilI.,:;'!|`".indexOf(ch) >= 0) return 0.25;
+    if (ch >= 'A' && ch <= 'Z') return 0.6;
+    if (ch >= 'a' && ch <= 'z') return 0.45;
+    if (ch >= '0' && ch <= '9') return 0.54;
+    if (ch === '-' || ch === '\u2013' || ch === '\u2014') return 0.34;
+    if (ch === '\u2026') return 0.8;
+    return 0.42;
+  }
+
+  function measureEm(text) {
+    var chars = Array.from(String(text));
+    var total = 0;
+    for (var i = 0; i < chars.length; i++) total += glyphEm(chars[i]);
+    return total;
+  }
+
+  /* Word-aware line breaker: dynamic programming over (lines, chars). It
+     breaks between words (or at hyphens / slashes / CJK boundaries) whenever
+     a clean layout exists; splitting inside a word costs so much that it only
+     happens when no clean layout fits at all. Returns { lines, splits }. */
+  function layoutText(text, maxEm, size, maxLines) {
+    var chars = Array.from(text);
+    var n = chars.length;
+    if (!n) return { lines: [''], splits: 0 };
+    var widths = new Array(n + 1);
+    widths[0] = 0;
+    for (var i = 0; i < n; i++) widths[i + 1] = widths[i] + glyphEm(chars[i]) * size;
+
+    var INF = 1e12;
+    var SPLIT = 1e6;
+    var cost = [], from = [], splits = [];
+    for (var l = 0; l <= maxLines; l++) {
+      cost.push(new Array(n + 1));
+      from.push(new Array(n + 1));
+      splits.push(new Array(n + 1));
+      for (var k = 0; k <= n; k++) { cost[l][k] = INF; from[l][k] = -1; splits[l][k] = 0; }
+    }
+    cost[0][0] = 0;
+
+    function widthOf(start, end) {
+      var w = widths[end] - widths[start];
+      var k2 = end - 1;
+      while (k2 >= start && chars[k2] === ' ') { w -= glyphEm(' ') * size; k2--; }
+      return w;
+    }
+    function breakPenalty(start) {
+      if (start <= 0 || start >= n) return { cost: 0, split: 0 };
+      if (chars[start] === ' ') return { cost: INF, split: 0 };
+      var a = chars[start - 1], b = chars[start];
+      if (a === ' ' || a === '-' || a === '\u2013' || a === '\u2014' || a === '/' || a === '&' || a === '\u00b7' || a === '\u2022') return { cost: 0, split: 0 };
+      if (isCJK(a) || isCJK(b)) return { cost: 0, split: 0 };
+      return { cost: SPLIT, split: 1 };
+    }
+
+    for (var lines = 1; lines <= maxLines; lines++) {
+      for (var end = 1; end <= n; end++) {
+        var best = INF, bestStart = -1, bestSplits = 0;
+        for (var start = 0; start < end; start++) {
+          if (cost[lines - 1][start] >= INF) continue;
+          var bp = lines === 1 ? (start === 0 ? { cost: 0, split: 0 } : { cost: INF, split: 0 }) : breakPenalty(start);
+          if (bp.cost >= INF) continue;
+          var w = widthOf(start, end);
+          if (w > maxEm + 0.01 && end - start > 1) continue;
+          var ragged = Math.max(0, maxEm - w);
+          var c = cost[lines - 1][start] + bp.cost + ragged * ragged + 20;
+          if (c < best) { best = c; bestStart = start; bestSplits = splits[lines - 1][start] + bp.split; }
+        }
+        cost[lines][end] = best;
+        from[lines][end] = bestStart;
+        splits[lines][end] = bestSplits;
+      }
+    }
+
+    var bestLines = -1, bestCost = INF;
+    for (var l2 = 1; l2 <= maxLines; l2++) {
+      if (cost[l2][n] < bestCost) { bestCost = cost[l2][n]; bestLines = l2; }
+    }
+    if (bestLines < 0) return null;
+    var out = [];
+    var end2 = n;
+    for (var l3 = bestLines; l3 >= 1; l3--) {
+      var st = from[l3][end2];
+      out.unshift(chars.slice(st, end2).join('').replace(/\s+$/, ''));
+      end2 = st;
+    }
+    return { lines: out, splits: splits[bestLines][n] };
+  }
+
+  function ellipsizeLine(line, maxEm, size) {
+    var chars = Array.from(String(line == null ? '' : line).replace(/\s+$/, ''));
+    var reserve = glyphEm('\u2026') * size;
+    while (chars.length && measureEm(chars.join('')) * size + reserve > maxEm) chars.pop();
+    while (chars.length && chars[chars.length - 1] === ' ') chars.pop();
+    return chars.join('') + '\u2026';
+  }
+
+  /* Last-resort word-aware wrap at the smallest size: words stay whole when
+     they fit a line, oversized words are chunked, and overflow past maxLines
+     ends the last line with an ellipsis. */
+  function greedyWrap(text, maxEm, size, maxLines) {
+    var words = String(text).split(' ');
+    var units = [];
+    for (var wi = 0; wi < words.length; wi++) {
+      var w = words[wi];
+      if (!w) continue;
+      if (measureEm(w) * size <= maxEm + 0.01) { units.push(w); continue; }
+      var chars = Array.from(w), chunk = '';
+      for (var ci = 0; ci < chars.length; ci++) {
+        if (chunk && measureEm(chunk + chars[ci]) * size > maxEm + 0.01) { units.push(chunk); chunk = ''; }
+        chunk += chars[ci];
+      }
+      if (chunk) units.push(chunk);
+    }
+    var lines = [], cur = '';
+    for (var ui = 0; ui < units.length; ui++) {
+      var u = units[ui];
+      if (!cur) { cur = u; continue; }
+      if (measureEm(cur + ' ' + u) * size <= maxEm + 0.01) { cur += ' ' + u; continue; }
+      lines.push(cur);
+      cur = u;
+    }
+    if (cur) lines.push(cur);
+    var clipped = lines.length > maxLines;
+    if (clipped) lines = lines.slice(0, maxLines);
+    if (clipped) lines[maxLines - 1] = ellipsizeLine(lines[maxLines - 1], maxEm, size);
+    return lines;
+  }
+
+  /* Fit an album name into <= maxLines lines, shrinking 17 -> 10px. A three
+     line title is capped at 13px so the block never reaches the tray rim.
+     Clean (word-boundary) layouts win over mid-word breaks; among clean sizes
+     the largest one whose non-last lines are at least 55% full is used. Only
+     when nothing fits cleanly is the text wrapped and ellipsized at 10px. */
+  function fitTitle(name, maxEm, maxLines) {
+    var text = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
+    if (!text) text = 'Untitled';
+    var largest = null;
+    for (var size = 17; size >= 10; size--) {
+      var res = layoutText(text, maxEm, size, maxLines);
+      if (!res || res.splits > 0) continue;
+      if (res.lines.length >= 3 && size > 13) continue;
+      if (!largest) largest = { lines: res.lines, size: size };
+      var fits = true;
+      for (var li = 0; li < res.lines.length - 1; li++) {
+        if (measureEm(res.lines[li]) * size < maxEm * 0.55) { fits = false; break; }
+      }
+      if (fits) return { lines: res.lines, size: size };
+    }
+    if (largest) return largest;
+    return { lines: greedyWrap(text, maxEm, 10, maxLines), size: 10 };
+  }
+
+  /* Single-line mono label: width = per-char (0.6 + tracking) em; CJK 1em. */
+  function clipMono(value, maxEm, size, track) {
+    var text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+    var chars = Array.from(text);
+    function w(ch) { return ((isCJK(ch) ? 1 : 0.6) + track) * size; }
+    var total = 0, i;
+    for (i = 0; i < chars.length; i++) total += w(chars[i]);
+    if (total <= maxEm || !chars.length) return text;
+    var limit = maxEm - w('\u2026');
+    var out = '', acc = 0;
+    for (i = 0; i < chars.length; i++) {
+      if (acc + w(chars[i]) > limit) break;
+      out += chars[i];
+      acc += w(chars[i]);
+    }
+    return out.replace(/\s+$/, '') + '\u2026';
+  }
+
+  /* ------------------------------------------------------------------------
+     Small SVG primitives (viewBox 0 0 340 300, 1 unit = 1px)
+     ------------------------------------------------------------------------ */
+  function polar(r, deg) {
+    var a = deg * Math.PI / 180;
+    return [CX + r * Math.cos(a), CY + r * Math.sin(a)];
+  }
+
+  function arcPath(r, a0, a1) {
+    var p0 = polar(r, a0), p1 = polar(r, a1);
+    var span = ((a1 - a0) % 360 + 360) % 360;
+    return 'M' + n2(p0[0]) + ' ' + n2(p0[1]) + ' A' + r + ' ' + r + ' 0 ' + (span > 180 ? 1 : 0) + ' 1 ' + n2(p1[0]) + ' ' + n2(p1[1]);
+  }
+
+  function tick(r0, r1, deg) {
+    var a = polar(r0, deg), b = polar(r1, deg);
+    return '<path class="cda-tick" d="M' + n2(a[0]) + ' ' + n2(a[1]) + ' L' + n2(b[0]) + ' ' + n2(b[1]) + '"/>';
+  }
+
+  /* One character per <text>, placed and rotated on a circle. dir +1 = text
+     along the top (clockwise); dir -1 = text along the bottom (reads upright,
+     left to right). */
+  function arcText(text, size, track, r, centerDeg, dir, maxDeg) {
+    var chars = Array.from(text);
+    var limit = maxDeg * Math.PI / 180;
+    var total = 0, i;
+    for (;;) {
+      total = 0;
+      for (i = 0; i < chars.length; i++) total += (isCJK(chars[i]) ? 1 : 0.6) * size + track;
+      if (total / r <= limit || chars.length <= 3) break;
+      chars.pop();
+      while (chars.length && chars[chars.length - 1] === ' ') chars.pop();
+    }
+    var cursor = -total / 2;
+    var out = '';
+    for (i = 0; i < chars.length; i++) {
+      var ch = chars[i];
+      var cw = (isCJK(ch) ? 1 : 0.6) * size + track;
+      var mid = cursor + cw / 2;
+      cursor += cw;
+      if (ch === ' ') continue;
+      var delta = (mid / r) * 180 / Math.PI;
+      var theta = (centerDeg + dir * delta) * Math.PI / 180;
+      var x = CX + r * Math.cos(theta);
+      var y = CY + r * Math.sin(theta);
+      var rot = centerDeg + dir * delta + (dir > 0 ? 90 : -90);
+      out += '<text class="cda-arc" x="' + n2(x) + '" y="' + n2(y) + '" transform="rotate(' + n2(rot) + ' ' + n2(x) + ' ' + n2(y) + ')" text-anchor="middle">' + esc(ch) + '</text>';
+    }
+    return out;
+  }
+
+  function petalPath(R, halfW) {
+    var w = R * halfW;
+    return 'M0 0 C' + n2(-w) + ' ' + n2(-R * 0.3) + ' ' + n2(-w * 0.92) + ' ' + n2(-R * 0.78) + ' 0 ' + n2(-R) +
+      ' C' + n2(w * 0.92) + ' ' + n2(-R * 0.78) + ' ' + n2(w) + ' ' + n2(-R * 0.3) + ' 0 0Z';
+  }
+
+  function flower(cx, cy, R, petals, rot) {
+    var out = '<g class="cda-flower" transform="translate(' + n2(cx) + ' ' + n2(cy) + ')">';
+    var step = 360 / petals;
+    var i, a;
+    var outer = '';
+    for (i = 0; i < petals; i++) {
+      a = n2(i * step + rot);
+      outer += '<path class="cda-petal" transform="rotate(' + a + ')" d="' + petalPath(R, 0.36) + '"/>';
+    }
+    out += '<g class="cda-petals">' + outer + '</g>';
+    var innerR = R * 0.52;
+    var inner = '';
+    for (i = 0; i < petals; i++) {
+      a = n2(i * step + rot + step / 2);
+      inner += '<path class="cda-petal cda-petal--in" transform="rotate(' + a + ')" d="' + petalPath(innerR, 0.42) + '"/>';
+    }
+    out += '<g class="cda-petals cda-petals--in">' + inner + '</g>';
+    out += '<circle class="cda-core" r="' + n2(R * 0.19) + '"/>';
+    out += '</g>';
+    return out;
+  }
+
+  function leaf(x, y, angle, len, halfW) {
+    var w = len * halfW;
+    return '<g class="cda-leaf" transform="translate(' + n2(x) + ' ' + n2(y) + ') rotate(' + n2(angle) + ')">' +
+      '<path class="cda-leaf-shape" d="M0 0 C' + n2(len * 0.3) + ' ' + n2(-w) + ' ' + n2(len * 0.72) + ' ' + n2(-w * 0.82) + ' ' + n2(len) + ' 0 C' + n2(len * 0.72) + ' ' + n2(w * 0.82) + ' ' + n2(len * 0.3) + ' ' + n2(w) + ' 0 0Z"/>' +
+      '<path class="cda-leaf-vein" d="M1 0 L' + n2(len * 0.86) + ' 0"/>' +
+      '</g>';
+  }
+
+  function bezPoint(p0, p1, p2, t) {
+    var u = 1 - t;
+    return [u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0], u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1]];
+  }
+
+  function bezTangent(p0, p1, p2, t) {
+    return [2 * (1 - t) * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0]), 2 * (1 - t) * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1])];
+  }
+
+  /* A curved stem with alternating leaves, an optional side bloom and a main
+     bloom at the tip. All randomness comes from the seeded rnd() passed in. */
+  function sprig(o, rnd) {
+    var a = o.anchor, c = o.ctrl, t = o.tip;
+    var out = '<g class="cda-sprig">';
+    out += '<path class="cda-stem" d="M' + n2(a[0]) + ' ' + n2(a[1]) + ' Q' + n2(c[0]) + ' ' + n2(c[1]) + ' ' + n2(t[0]) + ' ' + n2(t[1]) + '"/>';
+
+    var leaves = o.leaves || 4;
+    for (var i = 0; i < leaves; i++) {
+      var f = 0.26 + 0.6 * (leaves === 1 ? 0.5 : i / (leaves - 1));
+      var pos = bezPoint(a, c, t, f);
+      var d = bezTangent(a, c, t, f);
+      var base = Math.atan2(d[1], d[0]) * 180 / Math.PI;
+      var side = (i % 2 === 0) ? 1 : -1;
+      var ang = base + side * (50 + rnd() * 16);
+      var len = o.leafLen * (0.82 + rnd() * 0.32);
+      out += leaf(pos[0], pos[1], ang, len, o.leafW || 0.33);
+    }
+
+    if (o.sideBloom) {
+      var tf = o.sideBloom.t;
+      var p = bezPoint(a, c, t, tf);
+      var dt = bezTangent(a, c, t, tf);
+      var dl = Math.sqrt(dt[0] * dt[0] + dt[1] * dt[1]) || 1;
+      var nx = -dt[1] / dl, ny = dt[0] / dl;
+      var s2 = o.sideBloom.side;
+      var pbx = p[0] + nx * o.sideBloom.off * s2 + (dt[0] / dl) * 3;
+      var pby = p[1] + ny * o.sideBloom.off * s2 + (dt[1] / dl) * 3;
+      var mx = (p[0] + pbx) / 2 + nx * s2 * 2, my = (p[1] + pby) / 2 + ny * s2 * 2;
+      out += '<path class="cda-stem cda-stem--thin" d="M' + n2(p[0]) + ' ' + n2(p[1]) + ' Q' + n2(mx) + ' ' + n2(my) + ' ' + n2(pbx) + ' ' + n2(pby) + '"/>';
+      out += flower(pbx, pby, o.sideBloom.R, o.sideBloom.petals, rnd() * 360);
+    }
+
+    if (o.bloom) {
+      var tipD = bezTangent(a, c, t, 1);
+      var tipL = Math.sqrt(tipD[0] * tipD[0] + tipD[1] * tipD[1]) || 1;
+      var off = o.bloom.offset || 0;
+      var bx = t[0] + (tipD[0] / tipL) * off, by = t[1] + (tipD[1] / tipL) * off;
+      out += flower(bx, by, o.bloom.R, o.bloom.petals, o.bloom.rot);
+    }
+
+    if (o.buds) {
+      var bd = bezTangent(a, c, t, 1);
+      var bl = Math.sqrt(bd[0] * bd[0] + bd[1] * bd[1]) || 1;
+      var tx = bd[0] / bl, ty = bd[1] / bl;
+      for (var b = 0; b < o.buds; b++) {
+        var s = b === 0 ? 1 : -1;
+        var bx2 = t[0] - ty * 4.4 * s - tx * 2.2;
+        var by2 = t[1] + tx * 4.4 * s - ty * 2.2;
+        out += '<circle class="cda-bud" cx="' + n2(bx2) + '" cy="' + n2(by2) + '" r="' + n2(1.5 + rnd() * 0.7) + '"/>';
+      }
+    }
+    out += '</g>';
+    return out;
+  }
+
+  function sparkle(x, y, r) {
+    return '<path class="cda-star" d="M' + n2(x) + ' ' + n2(y - r) + ' Q' + n2(x) + ' ' + n2(y) + ' ' + n2(x + r) + ' ' + n2(y) +
+      ' Q' + n2(x) + ' ' + n2(y) + ' ' + n2(x) + ' ' + n2(y + r) +
+      ' Q' + n2(x) + ' ' + n2(y) + ' ' + n2(x - r) + ' ' + n2(y) +
+      ' Q' + n2(x) + ' ' + n2(y) + ' ' + n2(x) + ' ' + n2(y - r) + 'Z"/>';
+  }
+
+  /* ------------------------------------------------------------------------
+     Album content helpers
+     ------------------------------------------------------------------------ */
+  function toDisc(value) {
+    var n = Number(value);
+    if (!isFinite(n) || n < 1) return 1;
+    return Math.floor(n);
+  }
+
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  function sideLetter(disc) {
+    /* SIDE A, B ... after 26 discs wraps with AA, AB (theoretically). */
+    var index = (disc - 1) % 26;
+    var lap = Math.floor((disc - 1) / 26);
+    return String.fromCharCode(65 + index) + (lap > 0 ? String.fromCharCode(65 + (lap - 1) % 26) : '');
+  }
+
+  function paletteOf(album) {
+    var p = album && album.palette && typeof album.palette === 'object' ? album.palette : {};
+    var sw = Array.isArray(p.swatch) ? p.swatch.filter(function (c) { return typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c); }) : [];
+    function pick(v, fallback) { return typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) ? v : (fallback || ''); }
+    return {
+      nameEn: String(p.nameEn || p.name_en || p.name || p.nameZh || '').trim(),
+      swatch: sw.slice(0, 4),
+      bg: pick(p.bg, sw[0]),
+      text: pick(p.text, sw[3]),
+      accent: pick(p.accent, sw[1]),
+      alt: pick(p.alt, sw[2])
+    };
+  }
+
+  /* ------------------------------------------------------------------------
+     Palette-driven motifs.  The palette (name + hue/saturation/lightness of
+     its colours) and the album's own name decide which decoration family the
+     page gets; the seeded PRNG then picks one of the strong candidates and
+     draws its variation.  discNumber rotates through the resulting order so
+     disc 1 / disc 2 of one album rarely look alike, without ever depending on
+     anything outside (album, discNumber).
+     ------------------------------------------------------------------------ */
+  var MOTIFS = ['flora', 'celestial', 'geometric', 'tide', 'confetti', 'sound'];
+  var STAR_SPOTS = [[88, 18], [26, 86], [128, 281], [252, 281], [316, 74]];
+  /* Deliberately keyword based: "Coral Daylight" -> flora, "Mist Teal" -> tide,
+     "Snow Sky" -> celestial, "Plaster" -> geometric, "Neon Candy" -> confetti,
+     "Vinyl Groove" / "Sessions" -> sound. */
+  var MOTIF_CUES = {
+    flora: /(coral|rose|blossom|flower|garden|meadow|forest|moss|leaf|amber|afternoon|vintage|retro|peach|apricot|autumn|sunset|briar|petal|warm|spring|sage|olive|herb|tea)/,
+    celestial: /(night|moon|star|dusk|midnight|constellation|nebula|cosmic|galaxy|indigo|evening|starlit|snow|sky|twilight|aurora|frost|clear|ice|glacier|winter|polar)/,
+    geometric: /(plaster|mono|modern|minimal|steel|concrete|graphite|ink|slate|silver|urban|tech|grid|prism|white|paper|studio|noir|charcoal|metal|chrome)/,
+    tide: /(sea|ocean|tide|wave|aqua|lagoon|harbor|river|water|mist|breeze|shore|pearl|teal|reef|marine|drift|dew|rain|salt)/,
+    confetti: /(pop|neon|candy|confetti|party|festival|carnival|bubblegum|berry|punch|fizz|soda|disco|sunny|tropic|playful|sugar|jelly|lemon|mango|melon)/,
+    sound: /(sound|song|vinyl|record|groove|echo|beat|tune|melody|music|rhythm|jazz|rock|blues|soul|folk|classic|broadcast|live|session|bbc|concert|radio|symphony|orchestra)/
+  };
+
+  function hexRgb(hex) {
+    var h = String(hex == null ? '' : hex).trim().replace(/^#/, '');
+    if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+    if (h.length < 6 || !/^[0-9a-f]{6}/i.test(h)) return null;
+    return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255];
+  }
+
+  function rgbHsl(rgb) {
+    if (!rgb) return null;
+    var r = rgb[0], g = rgb[1], b = rgb[2];
+    var max = Math.max(r, g, b), min = Math.min(r, g, b);
+    var l = (max + min) / 2, h = 0, s = 0, d = max - min;
+    if (d > 0.0001) {
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = ((g - b) / d) % 6;
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+      if (h < 0) h += 360;
+    }
+    return { h: h, s: s, l: l };
+  }
+
+  /* Score every motif against the album.  Keywords are the strongest signal
+     (they are how palette names are authored), colour statistics refine it. */
+  function motifScores(album, pal) {
+    var s = { flora: 0.55, celestial: 0.55, geometric: 0.55, tide: 0.55, confetti: 0.55, sound: 0.55 };
+    var bg = rgbHsl(hexRgb(pal.bg));
+    var ac = rgbHsl(hexRgb(pal.accent));
+    var hue = bg ? bg.h : (ac ? ac.h : 30);
+    var sat = Math.max(ac ? ac.s : 0, bg ? bg.s * 0.8 : 0);
+    var light = bg ? bg.l : 0.5;
+    var cues = (pal.nameEn + ' ' + String(album && album.name != null ? album.name : '')).toLowerCase();
+    var k;
+    for (k in MOTIF_CUES) {
+      if (Object.prototype.hasOwnProperty.call(MOTIF_CUES, k) && MOTIF_CUES[k].test(cues)) s[k] += 1.8;
+    }
+    var warm = hue < 78 || hue > 332;
+    var cool = hue >= 145 && hue <= 285;
+    if (hue >= 160 && hue <= 205) s.tide += 0.9;
+    if (cool) { s.tide += 0.35; s.celestial += 0.35; }
+    if (light < 0.34) s.celestial += 1.0;
+    if (light > 0.82) s.tide += 0.3;
+    if (warm) {
+      if (sat >= 0.14) s.flora += sat < 0.55 ? 0.9 : 0.35; /* soft warm pages suit flora; neutral plaster does not */
+      s.confetti += 0.3;
+    }
+    if (sat > 0.62) { s.confetti += 1.0; s.geometric += 0.35; }
+    if (sat < 0.13) { s.geometric += 1.3; s.celestial += 0.25; }
+    return s;
+  }
+
+  /* Weighted ordering: each step picks among the candidates close to the top
+     score (>= 70% of it), so near-ties are settled by the seed and the
+     palette still decides the family. */
+  function motifOrder(album, pal) {
+    var scores = motifScores(album, pal);
+    var key = [(album && album.id != null ? album.id : ''), (album && album.neteaseId != null ? album.neteaseId : ''),
+      (album && album.name != null ? album.name : ''), (album && album.artist != null ? album.artist : ''),
+      pal.nameEn, pal.bg || '', pal.accent || '', pal.alt || ''].join('|');
+    var rnd = mulberry32(hashString('motif|' + key));
+    var left = MOTIFS.slice(), order = [];
+    while (left.length) {
+      var top = 0, i;
+      for (i = 0; i < left.length; i++) top = Math.max(top, scores[left[i]]);
+      var pool = [];
+      for (i = 0; i < left.length; i++) if (scores[left[i]] >= top * 0.7 - 0.0001) pool.push(left[i]);
+      var total = 0;
+      for (i = 0; i < pool.length; i++) total += scores[pool[i]];
+      var r = rnd() * total, acc = 0, pick = pool[pool.length - 1];
+      for (i = 0; i < pool.length; i++) { acc += scores[pool[i]]; if (r <= acc) { pick = pool[i]; break; } }
+      order.push(pick);
+      left.splice(left.indexOf(pick), 1);
+    }
+    return order;
+  }
+
+  function motifFor(album, pal, disc) {
+    var order = motifOrder(album, pal);
+    return order[(toDisc(disc) - 1) % order.length];
+  }
+
+  function motifOf(album, discNumber) {
+    var a = album && typeof album === 'object' ? album : {};
+    return motifFor(a, paletteOf(a), discNumber);
+  }
+
+  /* ---- small drawing primitives shared by the motifs --------------------- */
+  function arcAt(cx, cy, r, a0, a1) {
+    var a = a0 * Math.PI / 180, b = a1 * Math.PI / 180;
+    var x0 = cx + r * Math.cos(a), y0 = cy + r * Math.sin(a);
+    var x1 = cx + r * Math.cos(b), y1 = cy + r * Math.sin(b);
+    var span = ((a1 - a0) % 360 + 360) % 360;
+    return 'M' + n2(x0) + ' ' + n2(y0) + ' A' + n2(r) + ' ' + n2(r) + ' 0 ' + (span > 180 ? 1 : 0) + ' 1 ' + n2(x1) + ' ' + n2(y1);
+  }
+
+  function orb(x, y, r, tone) {
+    return '<circle class="cda-orb cda-orb--' + (tone || 'accent') + '" cx="' + n2(x) + '" cy="' + n2(y) + '" r="' + n2(r) + '"/>';
+  }
+
+  function ringlet(x, y, r, tone) {
+    return '<circle class="cda-ringlet' + (tone ? ' cda-ringlet--' + tone : '') + '" cx="' + n2(x) + '" cy="' + n2(y) + '" r="' + n2(r) + '"/>';
+  }
+
+  function wavePath(x0, y0, len, amp, humps) {
+    var seg = len / (humps * 2), d = 'M' + n2(x0) + ' ' + n2(y0), i;
+    for (i = 0; i < humps * 2; i++) {
+      var cx = x0 + seg * (i + 0.5), ex = x0 + seg * (i + 1);
+      var cy = y0 + (i % 2 === 0 ? -amp * 2 : amp * 2);
+      d += ' Q' + n2(cx) + ' ' + n2(cy) + ' ' + n2(ex) + ' ' + n2(y0);
+    }
+    return d;
+  }
+
+  function wavePathV(x0, y0, len, amp, humps) {
+    var seg = len / (humps * 2), d = 'M' + n2(x0) + ' ' + n2(y0), i;
+    for (i = 0; i < humps * 2; i++) {
+      var cy = y0 + seg * (i + 0.5), ey = y0 + seg * (i + 1);
+      var cx = x0 + (i % 2 === 0 ? amp * 2 : -amp * 2);
+      d += ' Q' + n2(cx) + ' ' + n2(cy) + ' ' + n2(x0) + ' ' + n2(ey);
+    }
+    return d;
+  }
+
+  /* crescent / half / full / ring moon; rot is around (x, y) */
+  function moon(x, y, r, kind, rot) {
+    var tr = ' transform="rotate(' + n2(rot || 0) + ' ' + n2(x) + ' ' + n2(y) + ')"';
+    if (kind === 'ring') return '<circle class="cda-moon cda-moon--ring" cx="' + n2(x) + '" cy="' + n2(y) + '" r="' + n2(r) + '"/>';
+    if (kind === 'full') return '<circle class="cda-moon" cx="' + n2(x) + '" cy="' + n2(y) + '" r="' + n2(r) + '"/>';
+    if (kind === 'accent') return '<circle class="cda-moon cda-moon--accent" cx="' + n2(x) + '" cy="' + n2(y) + '" r="' + n2(r) + '"/>';
+    if (kind === 'half') {
+      return '<path class="cda-moon"' + tr + ' d="M' + n2(x) + ' ' + n2(y - r) + ' A' + n2(r) + ' ' + n2(r) + ' 0 0 1 ' + n2(x) + ' ' + n2(y + r) + ' Z"/>';
+    }
+    /* crescent opening to the right: outer arc via the left, inner arc back */
+    return '<path class="cda-moon"' + tr + ' d="M' + n2(x) + ' ' + n2(y - r) +
+      ' A' + n2(r) + ' ' + n2(r) + ' 0 0 0 ' + n2(x) + ' ' + n2(y + r) +
+      ' A' + n2(r * 0.74) + ' ' + n2(r * 0.74) + ' 0 0 1 ' + n2(x) + ' ' + n2(y - r) + ' Z"/>';
+  }
+
+  /* one note (anchor at the note head centre), local glyph ~ 3u left, 12u up */
+  function note(x, y, s, rot, tone) {
+    var cls = 'cda-note' + (tone ? ' cda-note--' + tone : '');
+    return '<g class="' + cls + '" transform="translate(' + n2(x) + ' ' + n2(y) + ') rotate(' + n2(rot || 0) + ') scale(' + n2(s || 1) + ')">' +
+      '<ellipse cx="0" cy="0" rx="3.1" ry="2.15" transform="rotate(-22)"/>' +
+      '<path class="cda-note-stem" d="M2.8 -.9 L2.8 -10.4"/>' +
+      '<path d="M2.8 -10.4 C5.5 -8.9 7 -6.7 6.4 -3.6 C6.4 -6.2 5 -7.7 2.8 -8.4Z"/>' +
+      '</g>';
+  }
+
+  /* two beamed notes: heads at (0, 0) and (8.4, -1.6) in local space */
+  function notePair(x, y, s, rot, tone) {
+    var cls = 'cda-note' + (tone ? ' cda-note--' + tone : '');
+    return '<g class="' + cls + '" transform="translate(' + n2(x) + ' ' + n2(y) + ') rotate(' + n2(rot || 0) + ') scale(' + n2(s || 1) + ')">' +
+      '<ellipse cx="0" cy="0" rx="3.1" ry="2.15" transform="rotate(-22)"/>' +
+      '<ellipse cx="8.4" cy="-1.6" rx="3.1" ry="2.15" transform="rotate(-22 8.4 -1.6)"/>' +
+      '<path class="cda-note-stem" d="M2.8 -.9 L2.8 -10.4 M11.2 -2.5 L11.2 -12"/>' +
+      '<path class="cda-note-beam" d="M2.8 -10.4 L11.2 -12 L11.2 -9.3 L2.8 -7.7Z"/>' +
+      '</g>';
+  }
+
+  /* confetti piece: kind 0 dot / 1 ring / 2 chip / 3 triangle / 4 plus / 5 dash */
+  function confettiPiece(x, y, rnd, kind, tone) {
+    var rot = Math.floor(rnd() * 360);
+    var t = 'translate(' + n2(x) + ' ' + n2(y) + ') rotate(' + rot + ')';
+    if (kind === 0) return orb(x, y, 1.0 + rnd() * 1.0, tone);
+    if (kind === 1) return ringlet(x, y, 1.7 + rnd() * 0.9, tone === 'ink' ? 'ink' : (tone === 'alt' ? 'alt' : ''));
+    if (kind === 2) return '<rect class="cda-chip cda-chip--' + tone + '" x="' + n2(-2.2) + '" y="' + n2(-1.2) + '" width="' + n2(4.4 + rnd() * 1.6) + '" height="' + n2(2.4 + rnd() * 0.7) + '" rx=".5" transform="' + t + '"/>';
+    if (kind === 3) return '<path class="cda-chip cda-chip--' + tone + '" transform="' + t + '" d="M0 -2.4 L2.4 2 L-2.4 2 Z"/>';
+    if (kind === 4) return '<path class="cda-plus" transform="' + t + '" d="M-2.2 0 L2.2 0 M0 -2.2 L0 2.2"/>';
+    return '<path class="cda-dash" transform="' + t + '" d="M-2.6 0 L2.6 0"/>';
+  }
+
+  function starField(rnd, count, spots) {
+    var list = (spots || STAR_SPOTS).slice();
+    for (var i = list.length - 1; i > 0; i--) {
+      var j = Math.floor(rnd() * (i + 1)), t = list[i];
+      list[i] = list[j];
+      list[j] = t;
+    }
+    var out = '';
+    var n = Math.min(count, list.length);
+    for (var k = 0; k < n; k++) {
+      var s = list[k];
+      var jx = (rnd() - 0.5) * 6, jy = (rnd() - 0.5) * 6;
+      var sr = k === 0 ? 2.3 + rnd() * 0.7 : 1.3 + rnd() * 1.0;
+      out += sparkle(clamp(s[0] + jx, 16, PAGE_W - 16), clamp(s[1] + jy, 16, PAGE_H - 16), sr);
+    }
+    return out;
+  }
+
+  /* ---- motif: flora (the original botanicals: soft / warm / retro) -------- */
+  function motifFlora(rnd) {
+    var out = [];
+    out.push(sprig({
+      anchor: [13 + rnd() * 2, 13 + rnd() * 2],
+      ctrl: [38 + rnd() * 5, 9 + rnd() * 3],
+      tip: [63 + rnd() * 4, 48 + rnd() * 4],
+      leaves: 4,
+      leafLen: 10.5 + rnd() * 2,
+      leafW: 0.33,
+      sideBloom: { t: 0.44 + rnd() * 0.1, side: 1, off: 10 + rnd() * 2.5, R: 4.4 + rnd() * 0.9, petals: 5 },
+      bloom: { R: 8.8 + rnd() * 1.8, petals: 6 + (rnd() < 0.45 ? 1 : 0), rot: rnd() * 360 },
+      buds: 2
+    }, rnd));
+    out.push(sprig({
+      anchor: [326 + rnd() * 2, 287 - rnd() * 2],
+      ctrl: [300 + rnd() * 4, 290 - rnd() * 3],
+      tip: [283 + rnd() * 3, 258 + rnd() * 3],
+      leaves: 3,
+      leafLen: 9 + rnd() * 2,
+      leafW: 0.34,
+      sideBloom: { t: 0.52 + rnd() * 0.1, side: -1, off: 8 + rnd() * 2, R: 3.6 + rnd() * 0.8, petals: 5 },
+      bloom: { R: 7.4 + rnd() * 1.7, petals: 6 + (rnd() < 0.5 ? 1 : 0), rot: rnd() * 360 },
+      buds: 1
+    }, rnd));
+    out.push('<g class="cda-stars">' + starField(rnd, 2 + Math.floor(rnd() * 2)) + '</g>');
+    return out.join('');
+  }
+
+  /* ---- motif: celestial (night / cool / snowy: moon, stars, constellations) */
+  function motifCelestial(rnd) {
+    var out = [];
+    /* crescent moon top-left, opening toward the disc */
+    var mx = 46 + rnd() * 6, my = 40 + rnd() * 6, mr = 11 + rnd() * 2.2;
+    out.push(moon(mx, my, mr, 'accent', 115 + rnd() * 130));
+    out.push(sparkle(mx + mr * 0.92, my - mr * 0.68, 2.1 + rnd() * 0.7));
+    /* moon phases down the right band (between id block and notch) */
+    var px = 322;
+    out.push(moon(px, 82, 4.0, 'full'));
+    out.push(moon(px, 94.5, 4.3, 'crescent', 150 + Math.floor(rnd() * 2) * 180));
+    out.push(moon(px, 107, 3.8, 'ring'));
+    /* long constellation down the left band */
+    var ln = [[21, 102], [26 + rnd() * 2, 121 + rnd() * 3], [19 + rnd() * 2, 140 + rnd() * 3], [25 + rnd() * 2, 159 + rnd() * 3], [20 + rnd() * 2, 180 + rnd() * 3]];
+    var d1 = '', i;
+    for (i = 0; i < ln.length; i++) {
+      d1 += (i ? ' L' : 'M') + n2(ln[i][0]) + ' ' + n2(ln[i][1]);
+      out.push(orb(ln[i][0], ln[i][1], i === 0 || i === 3 ? 1.8 : 1.25, i === 1 || i === 4 ? 'accent' : 'ink'));
+    }
+    out.push('<path class="cda-const-line" d="' + d1 + '"/>');
+    /* small constellation bottom-right */
+    var br = [[279 + rnd() * 3, 269 + rnd() * 2], [290 + rnd() * 2, 260 + rnd() * 2], [301 + rnd() * 3, 267 + rnd() * 2], [312 + rnd() * 3, 280 + rnd() * 2], [297 + rnd() * 3, 284 + rnd() * 2]];
+    var d2 = '';
+    for (i = 0; i < br.length; i++) {
+      d2 += (i ? ' L' : 'M') + n2(br[i][0]) + ' ' + n2(br[i][1]);
+      out.push(orb(br[i][0], br[i][1], i === 2 ? 1.85 : 1.3, i === 1 ? 'accent' : 'ink'));
+    }
+    out.push('<path class="cda-const-line" d="' + d2 + '"/>');
+    /* stardust in the corners */
+    var dust = [[16, 60], [66, 20], [80, 36], [34, 74], [274, 286], [322, 262], [262, 262], [320, 66], [48, 24], [300, 290]];
+    for (i = 0; i < 6; i++) {
+      var sp = dust[(i * 3 + Math.floor(rnd() * 2)) % dust.length];
+      out.push(orb(sp[0] + (rnd() - 0.5) * 4, sp[1] + (rnd() - 0.5) * 4, 0.7 + rnd() * 0.5, i % 2 ? 'ink' : 'accent'));
+    }
+    /* the brightest twinkles sit in the top-left / bottom corners */
+    out.push('<g class="cda-stars">' + starField(rnd, 3 + Math.floor(rnd() * 2)) + '</g>');
+    return out.join('');
+  }
+
+  /* ---- motif: geometric (modern / minimal / high contrast: fans, rays, grids) */
+  function motifGeometric(rnd) {
+    var out = [], i, a;
+    /* top-left fan: rays from the corner toward the disc */
+    var ax = 13 + rnd() * 2, ay = 13 + rnd() * 2;
+    var n = 7 + Math.floor(rnd() * 2);
+    for (i = 0; i < n; i++) {
+      a = 6 + (78 / (n - 1)) * i + (rnd() - 0.5) * 1.6;
+      var len = 46 + rnd() * 16;
+      out.push('<path class="cda-ray' + (i % 3 === 1 ? ' cda-ray--accent' : '') + '" d="M' + n2(ax) + ' ' + n2(ay) + ' L' + n2(ax + len * Math.cos(a * Math.PI / 180)) + ' ' + n2(ay + len * Math.sin(a * Math.PI / 180)) + '"/>');
+    }
+    var radii = [30 + rnd() * 4, 42 + rnd() * 4, 54 + rnd() * 4];
+    for (i = 0; i < radii.length; i++) out.push('<path class="cda-fanarc' + (i === 1 ? ' cda-fanarc--accent' : '') + '" d="' + arcAt(ax, ay, radii[i], 4, 86) + '"/>');
+    for (i = 1; i < n; i += 2) {
+      a = 6 + (78 / (n - 1)) * i;
+      var lr = 52 + rnd() * 10;
+      out.push(orb(ax + lr * Math.cos(a * Math.PI / 180), ay + lr * Math.sin(a * Math.PI / 180), 1.15 + rnd() * 0.45, i % 4 === 1 ? 'accent' : 'alt'));
+    }
+    /* bottom-right fan */
+    var bx = 327 - rnd() * 2, by = 289 - rnd() * 2;
+    var m = 5 + Math.floor(rnd() * 2);
+    for (i = 0; i < m; i++) {
+      a = 188 + (50 / (m - 1)) * i + (rnd() - 0.5) * 1.6;
+      var bl = 26 + rnd() * 22 - (a > 222 ? (a - 222) * 0.9 : 0);
+      out.push('<path class="cda-ray' + (i % 2 ? '' : ' cda-ray--accent') + '" d="M' + n2(bx) + ' ' + n2(by) + ' L' + n2(bx + bl * Math.cos(a * Math.PI / 180)) + ' ' + n2(by + bl * Math.sin(a * Math.PI / 180)) + '"/>');
+    }
+    var brs = [22 + rnd() * 3, 32 + rnd() * 3, 42 + rnd() * 3];
+    for (i = 0; i < brs.length; i++) out.push('<path class="cda-fanarc' + (i === 1 ? ' cda-fanarc--accent' : '') + '" d="' + arcAt(bx, by, brs[i], 186, 232) + '"/>');
+    /* measuring ruler on the left band */
+    var rx = 17 + rnd() * 2, ry0 = 104, ry1 = 200, ticks = '';
+    out.push('<path class="cda-ray" d="M' + n2(rx) + ' ' + n2(ry0) + ' L' + n2(rx) + ' ' + n2(ry1) + '"/>');
+    for (i = 0; i <= 12; i++) {
+      var ty = ry0 + i * 8, major = i % 4 === 0;
+      ticks += '<path class="cda-ray' + (major ? ' cda-ray--accent' : '') + '" d="M' + n2(rx) + ' ' + n2(ty) + ' L' + n2(rx + (major ? 11 : 6)) + ' ' + n2(ty) + '"/>';
+    }
+    out.push(ticks);
+    /* dot matrix on the right band */
+    var gx = 318 + rnd() * 1.5, gy = 76;
+    for (var row = 0; row < 5; row++) {
+      for (var col = 0; col < 2; col++) {
+        if ((row + col) % 3 !== 1) out.push(orb(gx + col * 5.2, gy + row * 7.4, 1.2, (row + col) % 2 ? 'ink' : 'accent'));
+      }
+    }
+    /* a thin accent bar on the right edge */
+    out.push('<rect class="cda-bar" x="' + n2(323) + '" y="' + n2(72) + '" width="1.6" height="' + n2(10 + rnd() * 10) + '" rx=".8"/>');
+    out.push('<g class="cda-stars">' + starField(rnd, 2 + Math.floor(rnd() * 2)) + '</g>');
+    return out.join('');
+  }
+
+  /* ---- motif: tide (ocean / clear / teal: ripples, tide lines, wavelets) -- */
+  function motifTide(rnd) {
+    var out = [], i;
+    /* ripples in the top-left corner */
+    var ax = 13 + rnd() * 1.5, ay = 13 + rnd() * 1.5;
+    var rr = [20 + rnd() * 3, 31 + rnd() * 3, 42 + rnd() * 3, 53 + rnd() * 3];
+    for (i = 0; i < rr.length; i++) out.push('<path class="cda-wave' + (i === 1 || i === 3 ? ' cda-wave--accent' : '') + '" d="' + arcAt(ax, ay, rr[i], 8, 82) + '"/>');
+    out.push(ringlet(25, 41, 2.4, 'ink'));
+    out.push(orb(37, 27, 1.4, 'accent'));
+    out.push(ringlet(45, 35, 1.5, ''));
+    /* two flowing tide lines in the left band */
+    out.push('<path class="cda-wave cda-wave--accent" d="' + wavePathV(15 + rnd() * 1.5, 94, 52, 2.4, 3) + '"/>');
+    out.push('<path class="cda-wave" d="' + wavePathV(15 + rnd() * 1.5, 144, 56, 2.0, 3) + '"/>');
+    out.push('<path class="cda-wave" d="' + wavePathV(26 + rnd() * 1.5, 106, 70, 2.2, 3) + '"/>');
+    /* shallow wavelet under the tray */
+    out.push('<path class="cda-wave cda-wave--accent" d="' + wavePath(98 + rnd() * 4, 287.4, 144 - rnd() * 8, 1.25, 4) + '"/>');
+    /* ripples in the bottom-right corner */
+    var bx = 327 - rnd() * 1.5, by = 289 - rnd() * 1.5;
+    var br = [18 + rnd() * 3, 28 + rnd() * 3, 38 + rnd() * 3, 48 + rnd() * 2];
+    for (i = 0; i < br.length; i++) out.push('<path class="cda-wave' + (i === 1 ? ' cda-wave--accent' : '') + '" d="' + arcAt(bx, by, br[i], 188, 230) + '"/>');
+    out.push(ringlet(288, 272, 2.0, ''));
+    out.push(orb(303, 262, 1.3, 'alt'));
+    out.push(ringlet(314, 268, 1.4, 'ink'));
+    out.push('<g class="cda-stars">' + starField(rnd, 2 + Math.floor(rnd() * 2)) + '</g>');
+    return out.join('');
+  }
+
+  /* ---- motif: confetti (pop / neon / candy: dots, chips, plus, dashes) ---- */
+  function motifConfetti(rnd) {
+    var out = [];
+    var tones = ['accent', 'alt', 'ink'];
+    function noise(x, y) {
+      return Math.hypot(x - 170, y - 150) < 139 || (x > 262 && y > 228 && y < 252) || (x > 268 && y < 68) || (x > 284 && x < 322 && y > 120 && y < 180);
+    }
+    function scatter(box, count) {
+      for (var i = 0; i < count; i++) {
+        var x, y, tries = 0;
+        do {
+          x = box[0] + rnd() * (box[2] - box[0]);
+          y = box[1] + rnd() * (box[3] - box[1]);
+          tries++;
+        } while (tries < 16 && noise(x, y));
+        out.push(confettiPiece(x, y, rnd, Math.floor(rnd() * 6), tones[Math.floor(rnd() * tones.length)]));
+      }
+    }
+    scatter([14, 14, 84, 58], 8);
+    scatter([13, 102, 30, 204], 5);
+    scatter([270, 254, 326, 288], 7);
+    scatter([319, 74, 327, 112], 4);
+    out.push('<g class="cda-stars">' + starField(rnd, 2 + Math.floor(rnd() * 2)) + '</g>');
+    return out.join('');
+  }
+
+  /* ---- motif: sound (music: notes, equaliser, vinyl, waveforms) ----------- */
+  function motifSound(rnd) {
+    var out = [];
+    /* beamed notes, top-left */
+    out.push(notePair(40 + rnd() * 4, 48 + rnd() * 4, 1.12 + rnd() * 0.16, -8 + rnd() * 10, 'accent'));
+    out.push(note(64 + rnd() * 4, 30 + rnd() * 4, 0.82, 6 + rnd() * 6, ''));
+    out.push(note(24 + rnd() * 3, 31 + rnd() * 4, 0.72, -8 + rnd() * 6, ''));
+    /* equaliser bars in the left band */
+    var heights = [9, 15, 23, 11, 19, 27, 13], bx = 14 + rnd() * 1.2, by = 150;
+    for (var i = 0; i < heights.length; i++) {
+      var h = heights[i] + (rnd() - 0.5) * 3;
+      out.push('<rect class="cda-bar" x="' + n2(bx + i * 2.7) + '" y="' + n2(by - h / 2) + '" width="1.7" height="' + n2(h) + '" rx=".85"/>');
+    }
+    /* waveform strip under the tray */
+    out.push('<path class="cda-wave cda-wave--accent" d="' + wavePath(96 + rnd() * 4, 287.2, 146 - rnd() * 6, 1.25 + rnd() * 0.45, 6) + '"/>');
+    /* mini record + notes, bottom-right */
+    var vx = 303 + rnd() * 3, vy = 271 + rnd() * 3;
+    out.push('<circle class="cda-vinyl" cx="' + n2(vx) + '" cy="' + n2(vy) + '" r="11.5"/>');
+    out.push('<circle class="cda-vinyl cda-vinyl--accent" cx="' + n2(vx) + '" cy="' + n2(vy) + '" r="8"/>');
+    out.push('<circle class="cda-vinyl" cx="' + n2(vx) + '" cy="' + n2(vy) + '" r="4.6"/>');
+    out.push(orb(vx, vy, 1.5, 'accent'));
+    out.push(note(279 + rnd() * 3, 262 + rnd() * 3, 0.78, -6 + rnd() * 8, ''));
+    out.push(note(292 + rnd() * 3, 283 + rnd() * 2, 0.66, 5 + rnd() * 5, 'alt'));
+    /* two tiny notes in the right band above the notch */
+    out.push(note(321.5, 86, 0.66, 4, ''));
+    out.push(note(322.5, 103, 0.58, -6, 'accent'));
+    out.push('<g class="cda-stars">' + starField(rnd, 2 + Math.floor(rnd() * 2)) + '</g>');
+    return out.join('');
+  }
+
+  function motifArt(motif, rnd) {
+    if (motif === 'celestial') return motifCelestial(rnd);
+    if (motif === 'geometric') return motifGeometric(rnd);
+    if (motif === 'tide') return motifTide(rnd);
+    if (motif === 'confetti') return motifConfetti(rnd);
+    if (motif === 'sound') return motifSound(rnd);
+    return motifFlora(rnd);
+  }
+
+  /* ------------------------------------------------------------------------
+     pageArt(album, discNumber)
+     ------------------------------------------------------------------------ */
+  function pageArt(album, discNumber) {
+    var a = album && typeof album === 'object' ? album : {};
+    var disc = toDisc(discNumber);
+    var pal = paletteOf(a);
+    var motif = motifFor(a, pal, disc);
+    var name = String(a.name == null ? '' : a.name).trim();
+    var artist = String(a.artist == null ? '' : a.artist).trim();
+    var year = a.releaseYear != null && a.releaseYear !== '' ? String(a.releaseYear) : (a.year != null ? String(a.year) : '');
+    var catalog = a.catalog ? String(a.catalog).replace(/\s+/g, ' ').trim() : '';
+    var side = sideLetter(disc);
+
+    var seedText = [(a.id != null ? a.id : ''), (a.neteaseId != null ? a.neteaseId : ''), name].join('|') + '#' + disc;
+    var rnd = mulberry32(hashString(seedText));
+
+    var title = fitTitle(name, 72, 3);
+
+    /* ---- SVG: frame, arcs, lettering, botanicals, stars ---- */
+    var svg = [];
+    svg.push('<rect class="cda-frame cda-frame--outer" x="5.5" y="5.5" width="329" height="289" rx="10"/>');
+    svg.push('<rect class="cda-frame cda-frame--inner" x="8.5" y="8.5" width="323" height="283" rx="7"/>');
+
+    /* top band: 198deg .. 342deg */
+    svg.push('<path class="cda-ring" d="' + arcPath(119.5, 198, 342) + '"/>');
+    svg.push('<path class="cda-ring" d="' + arcPath(134.5, 198, 342) + '"/>');
+    svg.push(tick(120.5, 133.5, 198) + tick(120.5, 133.5, 342));
+    svg.push(arcText('ECHOS RECORDINGS \u00b7 COMPACT DISC \u00b7 STEREO \u00b7 33\u2153 RPM', 5.9, 1.1, 127, 270, 1, 136));
+
+    /* bottom band: 18deg .. 162deg */
+    svg.push('<path class="cda-ring" d="' + arcPath(119.5, 18, 162) + '"/>');
+    svg.push('<path class="cda-ring" d="' + arcPath(134.5, 18, 162) + '"/>');
+    svg.push(tick(120.5, 133.5, 18) + tick(120.5, 133.5, 162));
+    svg.push(arcText('DISC ' + pad2(disc) + ' \u00b7 SIDE ' + side + ' \u00b7 ' + (year || 'ECHOS'), 5.9, 1.1, 127, 90, -1, 136));
+
+    /* decoration family: chosen from the palette (name + colour statistics)
+       and the album, balanced by the seed; discNumber rotates the order. */
+    svg.push('<g class="cda-deco cda-deco--' + motif + '">' + motifArt(motif, rnd) + '</g>');
+
+    /* ---- HTML text blocks ---- */
+    var artistLabel = artist ? clipMono(artist, 72, 5.9, 0.14) : '';
+    var palLabel = clipMono(pal.nameEn, 64, 5.8, 0.16);
+    var catLabel = catalog ? 'CAT. ' + clipMono(catalog, 50, 5.8, 0.2) : '';
+    var yearLabel = year ? clipMono(year, 34, 5.8, 0.2) : '';
+
+    var swatchKeys = ['bg', 'accent', 'alt', 'text'];
+    var swatches = '';
+    for (var swi = 0; swi < 4; swi++) {
+      swatches += '<i class="cda-sw cda-sw--' + swatchKeys[swi] + '"></i>';
+    }
+
+    var titleHtml = '';
+    for (var li = 0; li < title.lines.length; li++) {
+      titleHtml += (li ? '<br>' : '') + esc(title.lines[li]);
+    }
+
+    var html = '';
+    html += '<div class="cda-layer" data-disc="' + disc + '" data-motif="' + motif + '">';
+    html += '<span class="cda-paper"></span>';
+    html += '<svg class="cda-svg" viewBox="0 0 ' + PAGE_W + ' ' + PAGE_H + '" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">' + svg.join('') + '</svg>';
+    html += '<div class="cda-id">' +
+      '<span class="cda-disc">DISC ' + pad2(disc) + '</span>' +
+      '<span class="cda-side">SIDE ' + esc(side) + '</span>' +
+      '<span class="cda-id-rule"></span>' +
+      (yearLabel ? '<span class="cda-year">' + esc(yearLabel) + '</span>' : '') +
+      (catLabel ? '<span class="cda-cat">' + esc(catLabel) + '</span>' : '') +
+      '</div>';
+    html += '<div class="cda-title cda-title--' + title.size + '">' +
+      (artistLabel ? '<p class="cda-kicker">' + esc(artistLabel) + '</p>' : '') +
+      '<p class="cda-name">' + titleHtml + '</p>' +
+      '</div>';
+    html += '<div class="cda-pal">' +
+      '<span class="cda-swatches" aria-hidden="true">' + swatches + '</span>' +
+      (palLabel ? '<span class="cda-palname">' + esc(palLabel) + '</span>' : '') +
+      '</div>';
+    html += '</div>';
+    return html;
+  }
+
+  global.EchosDiscArt = {
+    pageArt: pageArt,
+    motifOf: motifOf,
+    motifs: MOTIFS.slice(),
+    version: '1.1.2'
+  };
+})(typeof window !== 'undefined' ? window : this);
+
+</script>
+<script>
 /* Echos app.js — inlined for the standalone build. */
 
   /* ==========================================================================
@@ -16219,9 +17807,15 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
      the case lands, instead of blinking out at the start of the animation. */
   function caseTrayMarkup(album, opts) {
     opts = opts || {};
+    /* Multi-disc pages carry one tray per face: data-case-disc names the disc
+       on that face (single-disc keeps the legacy ids for old selectors). */
+    const discNo = Math.max(1, Math.round(Number(opts.disc) || 1));
+    const multiFace = opts.disc != null;
+    const ids = opts.live && !multiFace;
+    const attrs = ' data-case-disc="' + discNo + '"';
     return '<div class="tray-well"></div><div class="tray-notch"></div><div class="tray-hub"></div>' +
-      '<div class="in-tray"' + (opts.live ? ' id="inTray" role="button" tabindex="-1" aria-label="Lift the disc out"' : ' aria-hidden="true"') + '>' +
-        '<div class="disc"' + (opts.live ? ' id="trayDisc"' : '') + '>' + discInnerMarkup(album) + '</div>' +
+      '<div class="in-tray"' + attrs + (ids ? ' id="inTray"' : '') + (opts.live ? ' role="button" tabindex="-1" aria-label="Lift the disc out"' : ' aria-hidden="true"') + '>' +
+        '<div class="disc"' + attrs + (ids ? ' id="trayDisc"' : '') + '>' + discInnerMarkup(album) + '</div>' +
       '</div>';
   }
 
@@ -17345,15 +18939,254 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     '<span class="disc-gloss" aria-hidden="true"></span>';
   }
 
+  /* ---------- multi-disc case model (1.1.3) --------------------------------
+     The case is a little book: page p carries disc 2p+1 on its front face and
+     disc 2p+2 on its back face. `inspect.page` counts the pages flipped to the
+     left; `inspect.selectedDisc` is the right-top page's front disc, else the
+     left-top page's back disc. Helpers are global (audio looks them up on
+     window by name: caseEnsureDiscOnTop / caseDiscInfo / caseHideDisc / ...). */
+  function caseAlbumOf(albumOrId) {
+    if (albumOrId && typeof albumOrId === 'object' && Array.isArray(albumOrId.tracks)) return albumOrId;
+    if (typeof albumOrId === 'string' || typeof albumOrId === 'number') {
+      const found = getAlbum(albumOrId);
+      if (found) return found;
+    }
+    return inspect.albumId != null ? getAlbum(inspect.albumId) : null;
+  }
+  function caseDiscs(albumOrId) {
+    const album = caseAlbumOf(albumOrId);
+    let discs = null;
+    if (album) {
+      if (typeof albumDiscs === 'function') { try { discs = albumDiscs(album); } catch (err) { discs = null; } }
+      if (!discs && Array.isArray(album.tracks)) {
+        let max = 1;
+        album.tracks.forEach(function (t) { const d = (typeof discOfTrack === 'function' ? discOfTrack(t) : 1) || 1; if (d > max) max = d; });
+        discs = []; for (let n = 1; n <= max; n++) discs.push(n);
+      }
+    }
+    return discs && discs.length ? discs : [1];
+  }
+  function caseIsMulti(albumOrId) {
+    return caseDiscs(albumOrId).length > 1;
+  }
+  function caseDiscSlot(album, disc) {
+    const discs = caseDiscs(album);
+    const d = Math.max(1, Math.round(Number(disc) || 1));
+    const at = discs.indexOf(d);
+    return at >= 0 ? at : Math.max(0, d - 1);
+  }
+  function casePageOfDisc(albumOrId, disc) {
+    return Math.floor(caseDiscSlot(caseAlbumOf(albumOrId), disc) / 2);
+  }
+  function casePageCount(albumOrId) {
+    return Math.max(1, Math.ceil(caseDiscs(albumOrId).length / 2));
+  }
+  /* The furthest spread the reader can reach. The last leaf only folds over
+     when its back face carries a disc; with an odd disc count that leaf is
+     single-sided, and turning it would only reveal bare board on both sides. */
+  function caseMaxPage(albumOrId) {
+    const discs = caseDiscs(albumOrId);
+    const total = Math.max(1, Math.ceil(discs.length / 2));
+    if (total > 1 && discs.length % 2 === 1) return total - 1;
+    return total;
+  }
+  /* number of pages that must sit flipped-left for `disc` to be on top of its
+     stack: an odd disc (front face) shows with its page unflipped, an even disc
+     (back face) shows once its page is flipped to the left. */
+  function caseFlipsForDisc(albumOrId, disc) {
+    const slot = caseDiscSlot(caseAlbumOf(albumOrId), disc);
+    const page = Math.floor(slot / 2);
+    return slot % 2 === 0 ? page : page + 1;
+  }
+  function caseTopDisc(albumOrId, page) {
+    const discs = caseDiscs(albumOrId);
+    const total = Math.max(1, Math.ceil(discs.length / 2));
+    const p = clamp(Math.round(Number(page) || 0), 0, total);
+    if (p < total) return discs[Math.min(discs.length - 1, p * 2)];
+    /* all pages flipped: the left-top page's back face. For an odd disc count
+       the last page has no back disc — keep the last disc selected. */
+    return discs[Math.min(discs.length - 1, p * 2 - 1)];
+  }
+  function caseCurrentDisc() {
+    const album = caseAlbumOf(inspect.albumId);
+    const discs = caseDiscs(album);
+    let d = inspect.discOut && inspect.discOutDisc ? inspect.discOutDisc : inspect.selectedDisc;
+    d = Math.max(1, Math.round(Number(d) || 1));
+    if (discs.indexOf(d) < 0 || (!(inspect.discOut && inspect.discOutDisc) && caseIsMulti(album) && caseFlipsForDisc(album, d) !== clamp(inspect.page, 0, caseMaxPage(album)))) {
+      d = caseTopDisc(album, inspect.page);
+    }
+    if (discs.indexOf(d) < 0) d = discs[0];
+    return d;
+  }
+  function caseDiscWrapFor(disc, root) {
+    const scope = root || dom.inspectRig;
+    return scope ? scope.querySelector('.in-tray[data-case-disc="' + disc + '"]') : null;
+  }
   function getInspectEls() {
+    const album = inspect.albumId != null ? getAlbum(inspect.albumId) : null;
+    const disc = caseCurrentDisc();
+    let trayWrap = null;
+    let trayDisc = null;
+    if (album && caseIsMulti(album)) {
+      trayWrap = caseDiscWrapFor(disc);
+      trayDisc = trayWrap ? trayWrap.querySelector('.disc') : null;
+    } else {
+      trayWrap = dom.inspectRig.querySelector('.in-tray');
+      trayDisc = dom.inspectRig.querySelector('#trayDisc') || (trayWrap ? trayWrap.querySelector('.disc') : null);
+    }
     return {
       caseEl: dom.inspectRig.querySelector('.inspect-case'),
       lidEl: dom.inspectRig.querySelector('.insp-lid'),
-      trayWrap: dom.inspectRig.querySelector('.in-tray'),
-      trayDisc: dom.inspectRig.querySelector('#trayDisc'),
-      baseEl: dom.inspectRig.querySelector('.insp-base')
+      trayWrap: trayWrap,
+      trayDisc: trayDisc,
+      baseEl: dom.inspectRig.querySelector('.insp-base'),
+      disc: disc
     };
   }
+  function caseDiscInfo(disc) {
+    const d = Math.max(1, Math.round(Number(disc) || 1));
+    if (inspect.discOut && inspect.discOutDisc === d) return looseDiscInfo();
+    const wrap = caseDiscWrapFor(d);
+    const el = wrap ? wrap.querySelector('.disc') : null;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) return null;
+    return {
+      rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+      cx: r.left + r.width / 2,
+      cy: r.top + r.height / 2,
+      transform: discWorldTransform(el),
+      faceOn: faceOnTraySize(el)
+    };
+  }
+  function caseHideDisc(disc) {
+    const wrap = caseDiscWrapFor(Math.max(1, Math.round(Number(disc) || 1)));
+    if (!wrap) return;
+    wrap.classList.add('is-away');
+    wrap.style.visibility = 'hidden';
+    wrap.style.transition = 'none';
+  }
+  function caseShowDisc(disc) {
+    const d = Math.max(1, Math.round(Number(disc) || 1));
+    const wrap = caseDiscWrapFor(d);
+    if (!wrap) return;
+    wrap.classList.remove('is-away');
+    wrap.style.visibility = '';
+    wrap.style.transition = '';
+    const el = wrap.querySelector('.disc');
+    if (el) el.style.visibility = '';
+    /* only the current disc takes the hand-drag pose */
+    if (d === caseCurrentDisc()) applyDiscPoseToTray();
+  }
+  function caseSyncPages() {
+    const pages = dom.inspectRig ? dom.inspectRig.querySelectorAll('.cd-page') : [];
+    const total = caseMaxPage(inspect.albumId);
+    const page = clamp(Math.round(Number(inspect.page) || 0), 0, total);
+    for (let i = 0; i < pages.length; i++) {
+      const p = Number(pages[i].dataset.page) || 0;
+      const flipped = p < page;
+      pages[i].classList.toggle('is-flipped', flipped);
+      pages[i].setAttribute('aria-hidden', flipped ? 'true' : 'false');
+      /* depth order inside the book: on the left stack the highest flipped page
+         wins; on the right stack the first unflipped page (`page`) wins. A
+         flipped page leaves the base plane and lays itself over the open lid
+         (-112deg, inside face at ~19px), so flipped depth starts at 23px; the
+         registered --page-z transition eases that depth as the page turns. */
+      const depth = flipped ? 23 + p * 0.25 : 12 - Math.max(0, p - page) * 0.25;
+      pages[i].style.setProperty('--page-z', depth.toFixed(2) + 'px');
+    }
+  }
+  let caseFlipChain = Promise.resolve();
+  /* Move the spread so `page` pages sit flipped-left. Returns a promise that
+     settles once the 0.85s fold has finished (instant for reduced motion). */
+  function caseSetPage(albumOrId, page, opts) {
+    opts = opts || {};
+    const album = caseAlbumOf(albumOrId);
+    if (!album || !caseIsMulti(album)) return Promise.resolve();
+    const total = caseMaxPage(album);
+    const target = clamp(Math.round(Number(page) || 0), 0, total);
+    const run = function () {
+      const current = caseAlbumOf(inspect.albumId) || album;
+      if (!dom.inspectRig || !dom.inspectRig.querySelector('.cd-page')) return Promise.resolve();
+      inspect.page = target;
+      inspect.selectedDisc = inspect.discOut && inspect.discOutDisc ? inspect.discOutDisc : caseTopDisc(current, target);
+      caseSyncPages();
+      updateInspectDock();
+      if (opts.instant || reduceMotion.matches) return Promise.resolve();
+      return new Promise(function (resolve) { window.setTimeout(resolve, 900); });
+    };
+    caseFlipChain = caseFlipChain.then(run, run);
+    return caseFlipChain;
+  }
+  /* audio contract: flip the spread until `disc` sits on top of a stack (right
+     front or left back), wait for the fold, then report the disc's pose. */
+  function caseEnsureDiscOnTop(albumOrId, disc) {
+    let album = null;
+    let d = disc;
+    if (typeof albumOrId === 'number' && disc === undefined) { d = albumOrId; album = caseAlbumOf(inspect.albumId); }
+    else album = caseAlbumOf(albumOrId);
+    if (!album) album = caseAlbumOf(inspect.albumId);
+    if (!album) return Promise.resolve(null);
+    const discs = caseDiscs(album);
+    const n = Math.max(1, Math.round(Number(d) || 1));
+    if (discs.indexOf(n) < 0) return Promise.resolve(null);
+    if (discs.length <= 1) return Promise.resolve(trayDiscInfo());
+    const target = Math.min(caseFlipsForDisc(album, n), caseMaxPage(album));
+    const finish = function () {
+      inspect.selectedDisc = inspect.discOut && inspect.discOutDisc ? inspect.discOutDisc : caseTopDisc(album, inspect.page);
+      updateInspectDock();
+      return caseDiscInfo(n) || trayDiscInfo();
+    };
+    if (target === inspect.page) { caseSyncPages(); return Promise.resolve(finish()); }
+    return caseSetPage(album, target, {}).then(finish);
+  }
+  /* click a visible page (non-disc area): a right-stack page folds its top
+     leaf over to the left; a flipped left-stack page folds back to the right
+     (and any pages above it follow). */
+  function caseFlipByClick(pageIndex) {
+    const album = caseAlbumOf(inspect.albumId);
+    if (!album || !caseIsMulti(album)) return false;
+    const max = caseMaxPage(album);
+    const page = clamp(Math.round(Number(inspect.page) || 0), 0, max);
+    const hasIndex = pageIndex != null && pageIndex !== '' && isFinite(Number(pageIndex));
+    let target = page;
+    if (hasIndex && Number(pageIndex) < page) target = Math.max(0, Math.round(Number(pageIndex)));
+    else if (page < max) target = page + 1;  /* flip the top right leaf left */
+    if (target === page) return false;
+    caseSetPage(album, target, {});
+    return true;
+  }
+  /* exposed on window for the audio swap flow (see caseApiFn in the player) */
+  window.caseDiscs = caseDiscs;
+  window.caseIsMulti = caseIsMulti;
+  window.casePageOfDisc = casePageOfDisc;
+  window.casePageCount = casePageCount;
+  window.caseMaxPage = caseMaxPage;
+  window.caseFlipsForDisc = caseFlipsForDisc;
+  window.caseEnsureDiscOnTop = caseEnsureDiscOnTop;
+  window.caseDiscInfo = caseDiscInfo;
+  window.caseHideDisc = caseHideDisc;
+  window.caseShowDisc = caseShowDisc;
+  /* Snap every turned page back onto the right stack with no transition. Used
+     by the flows that close the lid fast or clone the case for a return flight:
+     a page still lying over the lid would ride along or stick out of the closed
+     case, so the spread is folded back to page 0 in the same frame. */
+  function foldPagesInstant() {
+    const album = caseAlbumOf(inspect.albumId);
+    if (!album || !caseIsMulti(album)) return;
+    const pages = dom.inspectRig.querySelectorAll('.cd-page');
+    if (!(Number(inspect.page) > 0)) { caseSyncPages(); return; }
+    const current = Number(inspect.page) || 0;
+    inspect.page = 0;
+    inspect.selectedDisc = inspect.discOut && inspect.discOutDisc ? inspect.discOutDisc : caseTopDisc(album, 0);
+    for (let i = 0; i < pages.length; i++) pages[i].classList.add('is-page-snap');
+    if (typeof current === 'number') caseSyncPages();
+    void dom.inspectRig.offsetWidth;
+    window.setTimeout(function () {
+      for (let i = 0; i < pages.length; i++) pages[i].classList.remove('is-page-snap');
+    }, 60);
+  }
+  window.foldPagesInstant = foldPagesInstant;
 
   /* The printed inside of the lid: artwork, title, tags, palette. Shared by the
      inspect rig and the closed shelf / flight models so the design is already
@@ -17388,16 +19221,61 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     '</div>';
   }
 
+  function casePageArtMarkup(album, disc) {
+    try {
+      if (window.EchosDiscArt && typeof window.EchosDiscArt.pageArt === 'function') {
+        return window.EchosDiscArt.pageArt(album, disc) || '';
+      }
+    } catch (err) { /* art is optional: fall back to the face background */ }
+    return '';
+  }
+
   function inspectMarkup(album) {
     const cover = album.cover ? coverUrl(album, 700) : '';
-    return '<div class="inspect-case" id="inspectCase">' +
-      '<div class="insp-base" aria-hidden="true">' +
+    const discs = caseDiscs(album);
+    const multi = discs.length > 1;
+    let base = '';
+    let pages = '';
+    if (!multi) {
+      /* single-disc keeps the legacy model, now with the page art printed on the
+         base (the cda layer sits under the tray/well/hub and the front face). */
+      base = '<div class="insp-base" aria-hidden="true">' +
+        casePageArtMarkup(album, 1) +
         '<div class="ib-face ib-front"></div>' +
         '<div class="ib-face ib-back">' + caseBackMarkup(album) + '</div>' +
         '<div class="ib-face ib-left"></div><div class="ib-face ib-right"></div>' +
         '<div class="ib-face ib-top"></div><div class="ib-face ib-bottom"></div>' +
         caseTrayMarkup(album, { live: true }) +
-      '</div>' +
+      '</div>';
+    } else {
+      /* multi-disc: the base loses its tray and becomes the inside back cover;
+         every page is a double-sided sleeve leaf carrying two trays. */
+      base = '<div class="insp-base is-multidisc" aria-hidden="true">' +
+        /* the inside back board shows the album's back-cover print once every
+           leaf has been turned over (the end of the book). */
+        '<div class="ib-face ib-front">' + caseBackMarkup(album) + '</div>' +
+        '<div class="ib-face ib-back">' + caseBackMarkup(album) + '</div>' +
+        '<div class="ib-face ib-left"></div><div class="ib-face ib-right"></div>' +
+        '<div class="ib-face ib-top"></div><div class="ib-face ib-bottom"></div>' +
+      '</div>';
+      const total = casePageCount(album);
+      for (let p = 0; p < total; p++) {
+        const front = discs[p * 2];
+        const back = discs[p * 2 + 1];
+        pages += '<div class="cd-page" data-page="' + p + '" style="--page-i:' + p + ';--page-n:' + total + '" role="group" aria-label="Sleeve page ' + (p + 1) + '">' +
+          '<div class="cd-face cd-front" data-case-disc="' + front + '">' +
+            casePageArtMarkup(album, front) +
+            caseTrayMarkup(album, { live: true, disc: front }) +
+          '</div>' +
+          '<div class="cd-face cd-back"' + (back != null ? ' data-case-disc="' + back + '"' : ' data-empty="true"') + '>' +
+            (back != null ? casePageArtMarkup(album, back) + caseTrayMarkup(album, { live: true, disc: back }) : '') +
+          '</div>' +
+        '</div>';
+      }
+    }
+    return '<div class="inspect-case' + (multi ? ' is-multi' : '') + '" id="inspectCase">' +
+      base +
+      pages +
       '<div class="insp-lid" id="inspLid" role="button" tabindex="-1" aria-label="Open or close the lid">' +
         '<div class="lid-face lf-front">' +
           '<span class="case-fallback">' + esc(letterOf(album.name)) + '</span>' +
@@ -17973,8 +19851,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         lidOpen = cs !== 'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, ' + CASE_LID_Z + ', 1)';
       }
     }
-    /* the disc that sits in (or is missing from) the tray goes with the case */
-    const trayWrap = rig.querySelector('.in-tray');
+    /* the disc that sits in (or is missing from) the tray goes with the case;
+       on a multi-disc spread that is the disc currently on top of the pages */
+    const trayWrap = rig.querySelector('.in-tray[data-case-disc="' + caseCurrentDisc() + '"]') || rig.querySelector('.in-tray');
     const tray = trayWrap ? {
       away: trayWrap.classList.contains('is-away'),
       rx: inspect.discRx || 0,
@@ -18205,6 +20084,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     inspect.locked = true;
     inspect.rx = -4; inspect.ry = -14; inspect.rz = 0;
     inspect.discOut = false; inspect.discRx = 0; inspect.discRy = 0;
+    inspect.page = 0; inspect.selectedDisc = 1; inspect.discOutDisc = null;
     packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
     lidClosing = false;
     deckPeek = false;
@@ -18219,6 +20099,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
 
     setVars(dom.inspectRig, paletteVars(album.palette, album.focal));
     dom.inspectRigInner.innerHTML = inspectMarkup(album);
+    caseSyncPages();
     applyInspectRotation();
     dom.inspectRig.classList.remove('is-dragging');
     dom.discOut.classList.remove('is-visible');
@@ -18373,12 +20254,21 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       updateTitleForStage();
       announce('Case closed — press Return, or click the lid to open it again.');
     };
+    const closeAfterPages = function () {
+      /* fold every turned page back onto the right stack before the lid falls,
+         otherwise a page would be left lying over the closing lid */
+      if (caseIsMulti(inspect.albumId) && Number(inspect.page) > 0) {
+        caseSetPage(inspect.albumId, 0, {}).then(finish);
+        return;
+      }
+      finish();
+    };
     if (inspect.discOut) {
-      returnDiscToTray(finish);
+      returnDiscToTray(closeAfterPages);
       return;
     }
     /* make the lid fall with a soft ease from any rotation */
-    finish();
+    closeAfterPages();
   }
   function toggleInspectLid() {
     if (inspect.open) closeInspectLid(); else openInspectLid();
@@ -18443,13 +20333,21 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     });
   }
 
-  function liftDisc() {
+  function liftDisc(disc) {
     if (scene !== 'inspect' || !inspect.open || inspect.discOut || inspect.locked || busy || player.deckActive || packing.active) return;
     const album = getAlbum(inspect.albumId);
-    const els = getInspectEls();
-    if (!album || !els.trayDisc) return;
-    const from = els.trayDisc.getBoundingClientRect();
+    if (!album) return;
+    const discs = caseDiscs(album);
+    let want = disc == null ? caseCurrentDisc() : Math.max(1, Math.round(Number(disc) || 1));
+    if (discs.indexOf(want) < 0) want = caseCurrentDisc();
+    const wrap = caseDiscWrapFor(want);
+    const discEl = wrap ? wrap.querySelector('.disc') : null;
+    if (!wrap || !discEl) return;
+    const from = discEl.getBoundingClientRect();
     if (!from.width) return;
+    /* multi-disc: the lifted disc becomes both the selected and the out disc */
+    inspect.selectedDisc = want;
+    inspect.discOutDisc = want;
     inspect.locked = true;
     dom.discFloat.innerHTML = discInnerMarkup(album);
     setVars(dom.discFloat, paletteVars(album.palette, album.focal));
@@ -18459,7 +20357,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     dom.discOut.hidden = false;
     dom.discOut.classList.remove('is-visible');
     applyDiscRotation();
-    if (els.trayWrap) els.trayWrap.classList.add('is-away');
+    wrap.classList.add('is-away');
     updateInspectDock();
     const target = {
       cx: t.x + (t.discX || 0) * t.scale,
@@ -18467,7 +20365,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       size: INSPECT_DISC_SIZE * t.scale
     };
     flyDiscPose(album, from, target, { duration: 560, spin: 36, rx: inspect.discRx, ry: inspect.discRy }).then(function () {
-      if (!inspect.discOut || inspect.albumId !== album.id) { inspect.locked = false; return; }
+      if (!inspect.discOut || inspect.albumId !== album.id || inspect.discOutDisc !== want) { inspect.locked = false; return; }
       dom.discOut.classList.add('is-visible');
       inspect.locked = false;
       updateInspectDock();
@@ -18480,28 +20378,50 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (inspect.locked) return;
     inspect.locked = true;
     const album = getAlbum(inspect.albumId);
-    const els = getInspectEls();
+    const want = Math.max(1, Math.round(Number(inspect.discOutDisc) || (album ? caseCurrentDisc() : 1) || 1));
     const from = dom.discFloat.getBoundingClientRect();
     dom.discOut.classList.remove('is-visible');
     inspect.discOut = false;
+    inspect.discOutDisc = null;
+    inspect.selectedDisc = want;
     applySceneLayout();
-    const t = computeDesiredRig() || { x: window.innerWidth / 2, y: window.innerHeight / 2, scale: 0.9, caseDx: 0 };
     const finish = function () {
       dom.discOut.hidden = true;
       dom.discFloat.style.transform = '';
-      if (els.trayWrap) els.trayWrap.classList.remove('is-away');
+      const wrap = caseDiscWrapFor(want);
+      if (wrap) {
+        wrap.classList.remove('is-away');
+        wrap.style.visibility = '';
+        wrap.style.transition = '';
+        const td = wrap.querySelector('.disc');
+        if (td) td.style.visibility = '';
+      }
       applyDiscPoseToTray();
       inspect.locked = false;
       updateInspectDock();
       if (cb) cb();
     };
     if (!album || !from.width) { finish(); return; }
-    const target = {
-      cx: t.x + (t.caseDx || 0) * t.scale,
-      cy: t.y,
-      size: 178 * t.scale
-    };
-    flyDiscPose(album, from, target, { duration: 500, spin: -28, rx: inspect.discRx, ry: inspect.discRy }).then(finish);
+    /* multi-disc: make sure the page holding this disc is on top before the
+       disc glides home (flip first when needed, then aim at its real spot). */
+    const needFlip = caseIsMulti(album) && caseFlipsForDisc(album, want) !== clamp(inspect.page, 0, caseMaxPage(album));
+    const ready = needFlip && typeof caseEnsureDiscOnTop === 'function'
+      ? caseEnsureDiscOnTop(album, want).then(function () { return true; }, function () { return true; })
+      : Promise.resolve(true);
+    ready.then(function () {
+      const t = computeDesiredRig() || { x: window.innerWidth / 2, y: window.innerHeight / 2, scale: 0.9, caseDx: 0 };
+      const info = caseDiscInfo(want);
+      const target = info ? {
+        cx: info.cx,
+        cy: info.cy,
+        size: 178 * t.scale
+      } : {
+        cx: t.x + (t.caseDx || 0) * t.scale,
+        cy: t.y,
+        size: 178 * t.scale
+      };
+      flyDiscPose(album, from, target, { duration: 500, spin: -28, rx: inspect.discRx, ry: inspect.discRy }).then(finish);
+    });
   }
 
   /* ---------- inspect drag: rotate the case, turn the loose disc ---------- */
@@ -18518,7 +20438,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const onDisc = e.target.closest && e.target.closest('.in-tray, .tray-hub, .tray-well, .tray-notch');
     if (onDisc && inspect.open) {
       dismissRecNotice();
-      if (startCaseDiscDrag(e)) return;
+      const hitFace = e.target.closest && e.target.closest('.in-tray[data-case-disc], .cd-face[data-case-disc]');
+      const dragDisc = hitFace ? Math.max(1, Math.round(Number(hitFace.getAttribute('data-case-disc')) || 1)) : caseCurrentDisc();
+      if (startCaseDiscDrag(e, dragDisc)) return;
     }
     e.preventDefault();
     inspectDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, rx: inspect.rx, ry: inspect.ry, rz: inspect.rz, moved: false };
@@ -18561,6 +20483,14 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (performance.now() < suppressClickUntil) return;
     if (!(scene === 'inspect' || (scene === 'playing' && player.deckActive)) || packing.active || busy || inspect.locked || !inspect.albumId) return;
     if (e.target.closest && e.target.closest('.insp-lid')) { toggleInspectLid(); return; }
+    /* multi-disc sleeve: tap a page (outside its tray) to fold the leaf over —
+       left-stack pages fold back, the top right leaf folds to the left. */
+    if (inspect.open && caseIsMulti(inspect.albumId) && e.target.closest && e.target.closest('.cd-page')) {
+      if (!e.target.closest('.in-tray, .tray-hub, .tray-well, .tray-notch')) {
+        const pageEl = e.target.closest('.cd-page');
+        if (caseFlipByClick(Number(pageEl.dataset.page))) return;
+      }
+    }
     /* Chrome's real pointer hit-testing drops clicks on the open (back-facing) 3D
        lid onto the rig underneath, even though elementsFromPoint reports the lid.
        Treat a rig-targeted click whose coordinates really sit on the open lid as a
@@ -18651,10 +20581,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   /* Face-on diameters for carried discs: the projected bbox of a 3D-rotated
      disc can collapse to a sliver, so carried discs use their layout size
      (plus the rig scale for the tray) to stay a readable, square frisbee. */
-  function faceOnTraySize() {
+  function faceOnTraySize(discEl) {
     const els = getInspectEls();
     const rigScale = parseFloat(dom.inspectRig.style.getPropertyValue('--rig-scale')) || 1;
-    const base = (els && els.trayDisc && els.trayDisc.offsetWidth) || 178;
+    const el = discEl || (els && els.trayDisc);
+    const base = (el && el.offsetWidth) || 178;
     return Math.max(24, base * rigScale);
   }
   function faceOnDeckDiscSize() {
@@ -18722,9 +20653,14 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       faceOn: Math.max(24, dom.deckDisc.offsetWidth || r.width)
     };
   }
-  function trayDiscInfo() {
+  /* `disc` is optional: multi-disc pages each hold their own tray, so callers
+     that target a specific disc pass its number; without it this reports the
+     disc currently on top (the legacy single-disc behaviour). */
+  function trayDiscInfo(disc) {
+    const d = disc == null ? null : Math.max(1, Math.round(Number(disc) || 1));
+    const wrap = d != null ? caseDiscWrapFor(d) : null;
     const els = getInspectEls();
-    const el = els && els.trayDisc;
+    const el = wrap ? (wrap.querySelector('.disc') || ((els && els.disc === d) ? els.trayDisc : null)) : (els && els.trayDisc);
     if (!el) return null;
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return null;
@@ -18732,7 +20668,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       rect: { left: r.left, top: r.top, width: r.width, height: r.height },
       cx: r.left + r.width / 2, cy: r.top + r.height / 2,
       transform: discWorldTransform(el),
-      faceOn: faceOnTraySize()
+      faceOn: faceOnTraySize(el)
     };
   }
   function looseDiscInfo() {
@@ -18762,16 +20698,19 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   }
   /* reveal the tray disc in the same frame the flying ghost is removed: the
      opacity/visibility/scale transitions on the tray would otherwise blink */
-  function revealTrayDiscInstant() {
+  function revealTrayDiscInstant(disc) {
+    const d = disc == null ? null : Math.max(1, Math.round(Number(disc) || 1));
     const els = getInspectEls();
-    const wrap = els && els.trayWrap;
+    const wrap = d != null ? (caseDiscWrapFor(d) || (els && els.disc === d ? els.trayWrap : null)) : (els && els.trayWrap);
     if (!wrap) { applyDiscPoseToTray(); return; }
     wrap.classList.add('is-snap');
     void wrap.offsetWidth;
     wrap.classList.remove('is-away');
+    wrap.style.visibility = '';
+    wrap.style.transition = '';
     const td = wrap.querySelector('.disc');
     if (td) td.style.visibility = '';
-    applyDiscPoseToTray();
+    if (d == null || d === caseCurrentDisc()) applyDiscPoseToTray();
     window.setTimeout(function () {
       try { wrap.classList.remove('is-snap'); } catch (err) { /* ignore */ }
     }, 320);
@@ -19013,17 +20952,21 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     dom.app.classList.toggle('is-returning-disc', target === 'case' && source === 'deck');
   }
 
-  function startCaseDiscDrag(e) {
+  function startCaseDiscDrag(e, disc) {
     const canDrag = scene === 'inspect' || (scene === 'playing' && player.deckActive && !player.discOnDeck);
     if (!canDrag || !inspect.open || inspect.locked || busy || packing.active || caseDiscDrag) return false;
     const album = getAlbum(inspect.albumId);
-    const els = getInspectEls();
-    if (!album || !els || !els.trayDisc) return false;
+    if (!album) return false;
+    const want = disc == null ? caseCurrentDisc() : Math.max(1, Math.round(Number(disc) || 1));
+    const wrap = caseDiscWrapFor(want);
+    const discEl = wrap ? wrap.querySelector('.disc') : null;
+    if (!wrap || !discEl) return false;
     e.preventDefault();
     caseDiscDrag = {
       id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY,
       moved: false, ghost: null, inner: null, albumId: album.id, size: 0, anchorX: 0, anchorY: 0,
-      sourceMode: 'case', mode: 'case', rx: 0, ry: 0, rz: 0, target: null, pickAnim: null
+      sourceMode: 'case', mode: 'case', rx: 0, ry: 0, rz: 0, target: null, pickAnim: null,
+      disc: want, wrap: wrap, discEl: discEl
     };
     window.addEventListener('pointermove', onCaseDiscDragMove);
     window.addEventListener('pointerup', onCaseDiscDragEnd);
@@ -19037,12 +20980,15 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const dy = e.clientY - d.y;
     if (!d.moved && Math.hypot(dx, dy) > 7) {
       const album = getAlbum(d.albumId);
-      const els = getInspectEls();
-      if (!album || !els || !els.trayDisc) return;
-      const rect = els.trayDisc.getBoundingClientRect();
+      const wrap = d.wrap && d.wrap.isConnected ? d.wrap : caseDiscWrapFor(d.disc);
+      const discEl = wrap ? wrap.querySelector('.disc') : null;
+      if (!album || !wrap || !discEl) return;
+      d.wrap = wrap;
+      d.discEl = discEl;
+      const rect = discEl.getBoundingClientRect();
       if (rect.width < 2) return;
-      const size = faceOnTraySize();
-      const srcInfo = trayDiscInfo();
+      const size = faceOnTraySize(discEl);
+      const srcInfo = trayDiscInfo(d.disc) || caseDiscInfo(d.disc);
       const fx = clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
       const fy = clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
       d.moved = true;
@@ -19064,7 +21010,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         ry: inspect.ry + (inspect.discRy || 0),
         rz: inspect.rz || 0
       }, 'case', srcInfo ? srcInfo.transform : '');
-      if (els.trayWrap) els.trayWrap.classList.add('is-away');
+      wrap.classList.add('is-away');
       document.body.classList.add('is-rotating');
       showDeckPeek();
     }
@@ -19085,7 +21031,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     resetDiscCatch();
     if (document.body.classList.contains('is-rotating')) document.body.classList.remove('is-rotating');
     hideDeckPeek();
-    revealTrayDiscInstant();
+    revealTrayDiscInstant(d && d.disc);
     syncReturnPrompt();
     updateDockVisibility();
     suppressClickUntil = performance.now() + 240;
@@ -19100,6 +21046,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     caseDiscDrag = null;
     document.body.classList.remove('is-rotating');
     if (!d.moved || !d.ghost) {
+      /* tap (no drag): a disc clicked in the open inspect case is selected and
+         lifted out of its sleeve page. */
+      if (e.type === 'pointerup' && scene === 'inspect' && inspect.open && !inspect.discOut && !inspect.locked && !busy && !packing.active && !player.deckActive) {
+        inspect.selectedDisc = d.disc || caseCurrentDisc();
+        liftDisc(d.disc || caseCurrentDisc());
+      }
       resetDiscCatch();
       hideDeckPeek();
       updateDockVisibility();
@@ -19107,8 +21059,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
     const onDeckDrop = e.type === 'pointerup' && dropTargetFor('case', e.clientX, e.clientY, d.target) === 'deck';
     if (onDeckDrop) {
-      /* keep the carried disc alive; enterPlaying flies this same ghost onto the platter */
+      /* keep the carried disc alive; enterPlaying / swapDiscOnDeck flies this
+         same ghost onto the platter — for a multi-disc album the disc that was
+         dragged is the one that must start playing, not disc 1. */
       const albumId = d.albumId;
+      const album = getAlbum(albumId);
       const ghost = d.ghost;
       d.ghost = null;
       caseCatch(false);
@@ -19117,16 +21072,26 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       dom.app.classList.remove('is-case-hover', 'is-returning-disc');
       dom.playerLayer.classList.add('is-visible');
       suppressClickUntil = performance.now() + 320;
-      enterPlaying(albumId, 0, {
+      const disc = Math.max(1, Math.trunc(Number(d.disc) || 1));
+      const multi = !!(album && typeof isMultiDiscAlbum === 'function' ? isMultiDiscAlbum(album) : caseIsMulti(album));
+      const startIdx = multi && album && typeof firstIndexOnDisc === 'function'
+        ? Math.max(0, firstIndexOnDisc(album, disc))
+        : (multi && album && typeof firstIndexOfDisc === 'function' ? Math.max(0, firstIndexOfDisc(album, disc)) : 0);
+      const payload = {
         ghost: ghost, ghostInner: d.inner, ghostSize: d.size,
         ghostAnchorX: d.anchorX, ghostAnchorY: d.anchorY
-      });
+      };
+      if (multi && player.deckActive && player.discOnDeck && typeof swapDiscOnDeck === 'function') {
+        swapDiscOnDeck(disc, startIdx, payload);
+      } else {
+        enterPlaying(albumId, startIdx, payload);
+      }
       return;
     }
     /* dropped on the case (or anywhere else): glide home from where the ghost
        actually is, keeping its 3-D angle all the way into the tray */
     const album = getAlbum(d.albumId);
-    const targetInfo = trayDiscInfo();
+    const targetInfo = trayDiscInfo(d.disc) || trayDiscInfo();
     const sourceInfo = carriedDiscInfo(d);
     if (album && sourceInfo && targetInfo && !reduceMotion.matches) {
       try { d.ghost.remove(); } catch (err) { /* ignore */ }
@@ -19144,8 +21109,16 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   async function playFromInspect() {
     if (scene !== 'inspect' || busy || inspect.locked || packing.active || player.deckActive || !inspect.albumId) return;
     const albumId = inspect.albumId;
-    if (!getAlbum(albumId)) return;
-    if (inspect.open) { await enterPlaying(albumId, 0, { fromTray: true }); return; }
+    const openAlbum = getAlbum(albumId);
+    if (!openAlbum) return;
+    /* multi-disc: Play takes the disc that is on top of the case right now */
+    let startIdx = 0;
+    if (isMultiDiscAlbum(openAlbum)) {
+      const picked = inspect.discOut && inspect.discOutDisc ? inspect.discOutDisc : inspect.selectedDisc;
+      const at = firstIndexOnDisc(openAlbum, Math.trunc(Number(picked) || 1));
+      if (at >= 0) startIdx = at;
+    }
+    if (inspect.open) { await enterPlaying(albumId, startIdx, { fromTray: true }); return; }
     const token = ++playFlow;
     busy = true;
     window.clearTimeout(lidTimer);
@@ -19159,7 +21132,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     await wait(reduceMotion.matches ? 40 : 880);
     if (token !== playFlow || scene !== 'inspect' || inspect.albumId !== albumId || !inspect.open) { busy = false; return; }
     busy = false;
-    await enterPlaying(albumId, 0, { fromTray: true });
+    await enterPlaying(albumId, startIdx, { fromTray: true });
   }
 
   /* ==========================================================================
@@ -19383,6 +21356,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
 
     updateTitleForStage();
+    syncAutoDiscButton();
     if (player.isPlaying && onDeck && !tickRaf) startTicker();
     renderDock();
     syncRecLibraryButton();
@@ -19408,6 +21382,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       const album = getAlbum(inspect.albumId);
       if (album) {
         const isRec = inspect.origin === 'recommend';
+        const multi = caseIsMulti(album);
+        const curDisc = multi ? caseCurrentDisc() : 1;
+        const playLabel = multi ? ('Play Disc ' + curDisc) : 'Play';
+        const discKicker = multi ? (' · DISC ' + curDisc) : '';
         const homeAction = { id: 'back', label: isRec ? 'Home' : 'Back', icon: 'home', style: 'dock-btn--quiet' };
         const tailAction = isRec
           ? { id: 'add', label: 'Add to library', icon: 'plus', style: 'dock-btn--quiet' }
@@ -19424,10 +21402,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
           };
         } else {
           spec = {
-            kicker: (isRec ? "AUTHOR'S PICK · " : 'INSPECTING · ') + album.catalog,
+            kicker: (isRec ? "AUTHOR'S PICK · " : 'INSPECTING · ') + album.catalog + discKicker,
             label: isRec ? 'Drag the disc to the player — or press Play' : 'Drag the disc to the player — or press Play',
             actions: [
-              { id: 'play', label: 'Play', icon: 'play', style: 'dock-btn--primary' },
+              { id: 'play', label: playLabel, icon: 'play', style: 'dock-btn--primary' },
               homeAction,
               tailAction
             ]
@@ -19439,7 +21417,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const key = spec ? JSON.stringify({
       scene: scene, albumId: inspect.albumId, open: inspect.open, discOut: inspect.discOut,
       deck: player.deckActive, busy: packing.busy || busy || inspect.locked, label: spec.label,
-      empty: recState.emptyOpen, rec: recState.currentId, origin: inspect.origin
+      empty: recState.emptyOpen, rec: recState.currentId, origin: inspect.origin,
+      disc: scene === 'inspect' && inspect.albumId != null && caseIsMulti(inspect.albumId) ? caseCurrentDisc() : 0
     }) : 'none';
     if (key === dockSpecKey) return;
     dockSpecKey = key;
@@ -19673,8 +21652,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const remaining = plainDuration() - elapsedRaw();
     if (!(remaining > 0 && remaining <= NEXT_TRACK_PREFETCH_LEAD)) return;
     const album = info.album;
-    const nextIndex = player.trackIndex + 1;
-    if (nextIndex >= album.tracks.length) return;
+    /* prefetch what will play next: next track on this disc, or the first
+       track of the next disc when auto-change ends this disc */
+    const nextIndex = nextAutoDiscIndex(album, player.trackIndex);
+    if (nextIndex === player.trackIndex) return;
+    if (nextIndex < 0 || nextIndex >= album.tracks.length) return;
     const nextTrack = album.tracks[nextIndex];
     if (!nextTrack || !nextTrack.id) return;
     const key = audioCacheKey(album.id, nextIndex);
@@ -20020,6 +22002,162 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
   }
 
+  /* ==========================================================================
+     MULTI-DISC PLAYBACK (1.1.2) — one disc on the deck at a time.
+     Track rules are closed per disc: next/prev stay on the disc currently on
+     the deck; crossing to another disc is the swap flow below.
+     ========================================================================== */
+  function discPlaybackModel(album) {
+    if (!album || !Array.isArray(album.tracks) || !album.tracks.length) return { discs: [1], byDisc: { 1: [] }, multi: false };
+    if (typeof tracksByDisc === 'function') {
+      try { return tracksByDisc(album); } catch (err) { /* fall through to the local copy */ }
+    }
+    const tracks = album.tracks;
+    const discOf = function (t) {
+      const raw = t && (t.disc != null ? t.disc : t.cd);
+      const n = parseInt(String(raw == null ? '' : raw).split('/')[0], 10);
+      return isFinite(n) && n > 0 ? Math.min(99, Math.trunc(n)) : 1;
+    };
+    let max = 1;
+    tracks.forEach(function (t) { const d = discOf(t); if (d > max) max = d; });
+    const discs = []; const byDisc = {};
+    for (let n = 1; n <= max; n++) { discs.push(n); byDisc[n] = []; }
+    tracks.map(function (t, i) { return { i: i, disc: discOf(t), no: Number(t && t.no) || 0 }; })
+      .sort(function (a, b) { return (a.disc - b.disc) || (a.no - b.no) || (a.i - b.i); })
+      .forEach(function (x) { if (byDisc[x.disc]) byDisc[x.disc].push(x.i); });
+    return { discs: discs, byDisc: byDisc, multi: discs.length > 1 };
+  }
+  function isMultiDiscAlbum(album) {
+    return !!discPlaybackModel(album).multi;
+  }
+  function discOfTrackIndex(album, index) {
+    const tracks = album && Array.isArray(album.tracks) ? album.tracks : [];
+    const t = tracks[index];
+    if (!t) return 1;
+    if (typeof discOfTrack === 'function') {
+      try { return discOfTrack(t); } catch (err) { /* ignore */ }
+    }
+    const raw = t.disc != null ? t.disc : t.cd;
+    const n = parseInt(String(raw == null ? '' : raw).split('/')[0], 10);
+    return isFinite(n) && n > 0 ? Math.min(99, Math.trunc(n)) : 1;
+  }
+  function discIndexesOf(album, disc) {
+    const model = discPlaybackModel(album);
+    return model.byDisc[disc] || [];
+  }
+  function firstIndexOnDisc(album, disc) {
+    const list = discIndexesOf(album, disc);
+    return list.length ? list[0] : -1;
+  }
+  function nextDiscNumber(album, disc) {
+    const discs = discPlaybackModel(album).discs;
+    const at = discs.indexOf(disc);
+    return discs[(at >= 0 ? at + 1 : 0) % discs.length] || 1;
+  }
+  /* Next track when the current one ends (or Next is pressed). Same disc;
+     at the disc's last track: auto-change on + multi-disc -> next disc's first
+     track, otherwise loop back to this disc's first track (never the album's). */
+  function nextPlaybackIndex(album, index, auto) {
+    if (!album || !Array.isArray(album.tracks) || !album.tracks.length) return 0;
+    const disc = discOfTrackIndex(album, index);
+    const list = discIndexesOf(album, disc);
+    const at = list.indexOf(index);
+    if (at >= 0 && at + 1 < list.length) return list[at + 1];
+    const model = discPlaybackModel(album);
+    if (auto && model.multi) {
+      const first = firstIndexOnDisc(album, nextDiscNumber(album, disc));
+      if (first >= 0) return first;
+    }
+    return list.length ? list[0] : 0;
+  }
+  /* Prev stays on the disc: first track -> last track of the same disc. */
+  function prevPlaybackIndex(album, index) {
+    if (!album || !Array.isArray(album.tracks) || !album.tracks.length) return 0;
+    const list = discIndexesOf(album, discOfTrackIndex(album, index));
+    const at = list.indexOf(index);
+    return at > 0 ? list[at - 1] : (list.length ? list[list.length - 1] : 0);
+  }
+  function nextAutoDiscIndex(album, index) {
+    return nextPlaybackIndex(album, index, state.autoChangeDisc === true);
+  }
+
+  /* ---- shelf case API (optional: shelf may land it later) ------------------
+     Calls the contract helpers by name; until they exist the flow degrades to
+     the single-disc tray helpers so playback never breaks. */
+  function caseApiFn(name) {
+    const fn = window[name];
+    return typeof fn === 'function' ? fn : null;
+  }
+  function caseEnsureOnTop(album, disc) {
+    const fn = caseApiFn('caseEnsureDiscOnTop');
+    if (!fn) return Promise.resolve(caseDiscInfoSafe(disc));
+    try {
+      const r = fn(album, disc);
+      if (r && typeof r.then === 'function') {
+        return r.then(function (info) { return info || caseDiscInfoSafe(disc); }, function () { return caseDiscInfoSafe(disc); });
+      }
+      return Promise.resolve(r || caseDiscInfoSafe(disc));
+    } catch (err) { return Promise.resolve(caseDiscInfoSafe(disc)); }
+  }
+  function caseDiscInfoSafe(disc) {
+    const fn = caseApiFn('caseDiscInfo');
+    if (fn) {
+      try { const info = fn(disc); if (info) return info; } catch (err) { /* ignore */ }
+    }
+    return trayDiscInfo();
+  }
+  function caseRevealDisc(disc) {
+    const fn = caseApiFn('caseShowDisc');
+    if (fn) {
+      try { fn(disc); return; } catch (err) { /* ignore */ }
+    }
+    revealTrayDiscInstant();
+  }
+  function caseHideDiscForFlight(disc) {
+    const fn = caseApiFn('caseHideDisc');
+    if (fn) {
+      try { fn(disc); return; } catch (err) { /* ignore */ }
+    }
+    const els = getInspectEls();
+    if (els && els.trayWrap) els.trayWrap.classList.add('is-away');
+  }
+  function currentDeckDiscNumber(album) {
+    const n = Number(player.disc);
+    if (Number.isFinite(n) && n > 0) return Math.trunc(n);
+    return discOfTrackIndex(album, player.trackIndex);
+  }
+
+  /* ---- auto-change-disc button (#autoDiscBtn) ----------------------------- */
+  const AUTO_DISC_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 9.4A7.6 7.6 0 0 1 18.7 6.1"/><path d="M18.9 3.8v3.5h-3.5"/><path d="M19.4 14.6A7.6 7.6 0 0 1 5.3 17.9"/><path d="M5.1 20.2v-3.5h3.5"/><circle cx="12" cy="12" r="2.9"/><circle cx="12" cy="12" r="0.7"/></svg>';
+
+  function syncAutoDiscButton() {
+    const btn = byId('autoDiscBtn');
+    if (!btn) return;
+    const album = player.deckActive ? getAlbum(player.albumId) : null;
+    const multi = !!(album && isMultiDiscAlbum(album));
+    const on = state.autoChangeDisc === true;
+    btn.hidden = !multi;
+    btn.classList.toggle('is-on', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    const ico = byId('autoDiscIco');
+    if (ico && ico.dataset.echosIcon !== 'auto-disc') {
+      ico.innerHTML = AUTO_DISC_ICON;
+      ico.dataset.echosIcon = 'auto-disc';
+    }
+    btn.disabled = !multi || packing.active || busy || player.state === 'loading';
+  }
+  function toggleAutoChangeDisc() {
+    const album = player.deckActive ? getAlbum(player.albumId) : null;
+    if (!album || !isMultiDiscAlbum(album) || packing.active || busy) return;
+    state.autoChangeDisc = !(state.autoChangeDisc === true);
+    try {
+      if (typeof saveState === 'function') saveState();
+      else if (window.Echos && typeof window.Echos.saveState === 'function') window.Echos.saveState();
+    } catch (err) { /* storage blocked — the session setting still applies */ }
+    syncPlayerUI();
+    announce(state.autoChangeDisc ? '自动换碟已开启' : '自动换碟已关闭');
+  }
+
   async function switchTrack(index, opts) {
     opts = opts || {};
     if (!player.deckActive || !player.albumId || !player.discOnDeck || packing.active) return;
@@ -20027,6 +22165,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (!album || !album.tracks.length) return;
     const len = album.tracks.length;
     const next = ((Math.trunc(Number(index) || 0) % len) + len) % len;
+    /* one disc at a time: a track on another disc goes through the swap flow */
+    if (discOfTrackIndex(album, next) !== discOfTrackIndex(album, player.trackIndex)) {
+      if (isMultiDiscAlbum(album)) swapDiscOnDeck(discOfTrackIndex(album, next), next, { auto: false });
+      return;
+    }
     const gen = ++player.gen;
     stopTicker();
     player.isPlaying = false;
@@ -20059,17 +22202,36 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   }
 
   function nextTrackAuto() {
-    if (!player.deckActive || !player.albumId || !player.discOnDeck || player.state !== 'playing' || packing.active) return;
-    switchTrack(player.trackIndex + 1, { auto: true });
+    if (!player.deckActive || !player.albumId || !player.discOnDeck || player.state !== 'playing' || packing.active || busy) return;
+    const album = getAlbum(player.albumId);
+    if (!album || !album.tracks.length) return;
+    const target = nextAutoDiscIndex(album, player.trackIndex);
+    const targetDisc = discOfTrackIndex(album, target);
+    if (targetDisc !== currentDeckDiscNumber(album)) {
+      /* disc end with auto-change on: pause, send the disc home, bring the next over */
+      swapDiscOnDeck(targetDisc, target, { auto: true });
+      return;
+    }
+    switchTrack(target, { auto: true });
   }
   function nextTrack() {
-    if (!player.deckActive || !player.discOnDeck || player.albumId == null || player.state === 'loading' || packing.active) return;
-    switchTrack(player.trackIndex + 1);
+    if (!player.deckActive || !player.discOnDeck || player.albumId == null || player.state === 'loading' || packing.active || busy) return;
+    const album = getAlbum(player.albumId);
+    if (!album || !album.tracks.length) return;
+    const target = nextAutoDiscIndex(album, player.trackIndex);
+    const targetDisc = discOfTrackIndex(album, target);
+    if (targetDisc !== currentDeckDiscNumber(album)) {
+      swapDiscOnDeck(targetDisc, target, { auto: false });
+      return;
+    }
+    switchTrack(target);
   }
   function prevTrack() {
-    if (!player.deckActive || !player.discOnDeck || player.albumId == null || player.state === 'loading' || packing.active) return;
+    if (!player.deckActive || !player.discOnDeck || player.albumId == null || player.state === 'loading' || packing.active || busy) return;
     if (elapsedNow() > 3) { seekTo(0); return; }
-    switchTrack(player.trackIndex - 1);
+    const album = getAlbum(player.albumId);
+    if (!album || !album.tracks.length) return;
+    switchTrack(prevPlaybackIndex(album, player.trackIndex));
   }
 
   function seekTo(seconds) {
@@ -20097,6 +22259,150 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     return player.state === 'playing' ? '▶ ' : player.state === 'paused' ? '❚❚ ' : '';
   }
 
+  /* ==========================================================================
+     SWAP THE DISC ON THE DECK (multi-disc)
+     One disc lives on the platter at a time. The disc currently playing goes
+     home to its tray, the case flips to the tray of the wanted disc, and that
+     disc is carried over. Used by: selecting a track on another disc (panel /
+     next / prev), the end of a disc with auto-change on, and a case disc
+     dropped onto an occupied deck (shelf drag handler calls this function).
+     ========================================================================== */
+  let swapSeq = 0;
+
+  async function swapDiscOnDeck(newDisc, startIndex, opts) {
+    opts = opts || {};
+    const album = player.deckActive ? getAlbum(player.albumId) : null;
+    if (!album || !isMultiDiscAlbum(album)) return false;
+    if (packing.active || busy || inspect.locked || !player.deckActive || !player.discOnDeck) return false;
+    newDisc = Math.trunc(Number(newDisc) || 1);
+    if (!discIndexesOf(album, newDisc).length) return false;
+    const oldDisc = currentDeckDiscNumber(album);
+    const oldIndex = player.trackIndex;
+    let targetIndex = Math.trunc(Number(startIndex));
+    if (!isFinite(targetIndex) || targetIndex < 0 || targetIndex >= album.tracks.length || discOfTrackIndex(album, targetIndex) !== newDisc) {
+      targetIndex = firstIndexOnDisc(album, newDisc);
+    }
+    if (targetIndex < 0) return false;
+    const carriedGhost = opts.ghost && opts.ghost.isConnected ? opts.ghost : null;
+    const carriedInner = carriedGhost ? (opts.ghostInner || carriedGhost.querySelector('.disc')) : null;
+    const carriedSize = carriedGhost ? (opts.ghostSize || carriedGhost.offsetWidth) : 0;
+    if (newDisc === oldDisc) {
+      /* same disc: no travel needed, just start the track */
+      if (carriedGhost) { try { carriedGhost.remove(); } catch (err) { /* ignore */ } }
+      switchTrack(targetIndex, { auto: !!opts.auto });
+      return true;
+    }
+    const seq = ++swapSeq;
+    let lifted = false;
+    busy = true;
+    inspect.locked = true;
+    try {
+      /* freeze the transport while the two discs travel */
+      player.gen++;
+      stopTicker();
+      stopAudioHard();
+      player.isPlaying = false;
+      player.ready = false;
+      player.engine = 'none';
+      player.state = 'loading';
+      player.error = '';
+      dom.deck.classList.remove('is-disc-dragging');
+      dom.deckDisc.classList.remove('is-spinning', 'is-paused');
+      syncPlayerUI();
+      updateDockVisibility();
+      updateEdgePeek();
+
+      if (carriedGhost) {
+        /* hold the carried disc just above the platter while its predecessor leaves */
+        const hold = deckDiscInfo();
+        if (hold) {
+          await flyGhostTo(carriedGhost, { cx: hold.cx, cy: hold.cy - Math.max(22, hold.faceOn * 0.16), size: hold.faceOn }, 320, 0);
+        }
+      }
+      if (seq !== swapSeq) { if (carriedGhost) { try { carriedGhost.remove(); } catch (err) { /* ignore */ } } return false; }
+
+      /* 1. the current disc goes home to the tray of its own page */
+      await caseEnsureOnTop(album, oldDisc);
+      const deckInfo = deckDiscInfo();
+      const homeInfo = caseDiscInfoSafe(oldDisc);
+      if (deckInfo && homeInfo && !reduceMotion.matches) {
+        dom.deckDisc.classList.add('is-lifted');
+        lifted = true;
+        await flyAlbumDiscTo(album, deckInfo, homeInfo, { duration: 620 });
+      }
+      dom.deckDisc.classList.remove('is-lifted');
+      lifted = false;
+      if (seq !== swapSeq) return false;
+      caseRevealDisc(oldDisc);
+
+      /* 2. the case flips to the tray of the next disc, which then comes over */
+      await caseEnsureOnTop(album, newDisc);
+      if (seq !== swapSeq) return false;
+      const sourceInfo = carriedGhost
+        ? carriedDiscInfo({ ghost: carriedGhost, inner: carriedInner, size: carriedSize, carriedFrom: '' })
+        : caseDiscInfoSafe(newDisc);
+      if (carriedGhost) {
+        try { carriedGhost.remove(); } catch (err) { /* ignore */ }
+      } else {
+        caseHideDiscForFlight(newDisc);
+      }
+      dom.deckDisc.classList.remove('is-on', 'is-spinning', 'is-paused');
+      const landInfo = deckDiscInfo();
+      if (sourceInfo && landInfo && !reduceMotion.matches) {
+        await flyAlbumDiscTo(album, sourceInfo, landInfo, { duration: carriedGhost ? 560 : 700 });
+      }
+      if (seq !== swapSeq) return false;
+
+      /* 3. repaint the platter with the new disc */
+      const pv = paletteVars(album.palette, album.focal);
+      setVars(dom.deck, pv);
+      setVars(dom.deckDisc, pv);
+      dom.deckDisc.innerHTML = discInnerMarkup(album);
+      dom.deckDisc.style.transform = '';
+      player.deckRx = 16;
+      player.deckRy = -18;
+      applyDeckPose();
+      player.disc = newDisc;
+      player.trackIndex = targetIndex;
+      player.discOnDeck = true;
+      revealDeckDiscInstant();
+      /* an open inspector follows the new disc */
+      if (inspect.open) {
+        const caseShow = caseApiFn('caseEnsureDiscOnTop');
+        if (caseShow) { try { const r = caseShow(album, newDisc); if (r && typeof r.catch === 'function') r.catch(function () {}); } catch (err) { /* ignore */ } }
+        else if (typeof inspect.page === 'number') { inspect.page = Math.floor((newDisc - 1) / 2); inspect.selectedDisc = newDisc; }
+      }
+      busy = false;
+      inspect.locked = false;
+      syncPlayerUI();
+      updateDockVisibility();
+      updateEdgePeek();
+      await switchTrack(targetIndex, { auto: !!opts.auto, fromSwap: true });
+      return true;
+    } catch (err) {
+      /* put the old disc's state back if anything above failed */
+      if (seq === swapSeq) {
+        try {
+          dom.deckDisc.classList.remove('is-lifted');
+          if (!dom.deckDisc.classList.contains('is-on')) revealDeckDiscInstant();
+          player.disc = oldDisc;
+          player.trackIndex = oldIndex;
+          if (player.discOnDeck) revealTrayDiscInstant();
+        } catch (e2) { /* ignore */ }
+      }
+      return false;
+    } finally {
+      if (lifted) { try { dom.deckDisc.classList.remove('is-lifted'); } catch (err) { /* ignore */ } }
+      if (seq === swapSeq) {
+        busy = false;
+        inspect.locked = false;
+        syncPlayerUI();
+        updateDockVisibility();
+        updateEdgePeek();
+      }
+    }
+  }
+
   async function enterPlaying(albumId, startIndex, opts) {
     opts = opts || {};
     const reentry = scene === 'playing' && player.deckActive && !player.discOnDeck;
@@ -20109,6 +22415,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (!album.tracks.length) { showToast('这张专辑没有可播放的曲目。', { icon: 'info' }); return; }
     startIndex = Math.trunc(Number(startIndex) || 0);
     if (startIndex < 0 || startIndex >= album.tracks.length) startIndex = 0;
+    const startDisc = discOfTrackIndex(album, startIndex);
+    /* multi-disc: make sure the sheet holding the wanted disc faces the
+       viewer before we measure/land the disc on the deck */
+    if (isMultiDiscAlbum(album)) await caseEnsureOnTop(album, startDisc);
     /* a disc dropped straight from the pointer: land it on the machine where it
        currently sits first, then reveal the playing layout with an eased move.
        Nothing may relocate the deck while the carried disc is still in the air. */
@@ -20139,6 +22449,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     player.deckActive = true;
     player.albumId = album.id;
     player.trackIndex = startIndex;
+    player.disc = startDisc;
     player.state = 'loading';
     player.isPlaying = false;
     player.ready = false;
@@ -20659,13 +22970,14 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   }
 
   /* the case was already open: drop the carried disc into it and let it fly home */
-  function dropDeckDiscIntoOpenCase(d) {
+  async function dropDeckDiscIntoOpenCase(d) {
     inspect.locked = true;
     const album = getAlbum(player.albumId) || getAlbum(inspect.albumId);
+    const deckDiscNo = Math.max(1, Math.round(Number(player.disc) || 1));
     const source = carriedDiscInfo(d);
     const finish = function () {
       dom.deckDisc.classList.remove('is-lifted');
-      revealTrayDiscInstant();
+      revealTrayDiscInstant(deckDiscNo);
       resetDiscCatch();
       inspect.locked = false;
       /* the disc is safely in the tray: now let the case ease out of the deck
@@ -20682,8 +22994,16 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     /* keep the playing-stage layout frozen while the disc flies to the tray,
        otherwise commitDiscReturn moves the case and the target is left behind */
     inspect.holdStage = true;
+    /* multi-disc: bring the page holding this disc to the top first, then aim
+       the flight at its real tray (not the disc that happened to be on top) */
+    if (album && caseIsMulti(album) && caseDiscs(album).indexOf(deckDiscNo) >= 0) {
+      if (caseFlipsForDisc(album, deckDiscNo) !== clamp(inspect.page, 0, caseMaxPage(album))) {
+        await caseEnsureDiscOnTop(album, deckDiscNo);
+      }
+      inspect.selectedDisc = deckDiscNo;
+    }
     commitDiscReturn({ keepTrayHidden: true });
-    const target = trayDiscInfo();
+    const target = (album && caseIsMulti(album) ? trayDiscInfo(deckDiscNo) : null) || trayDiscInfo();
     if (album && source && target && !reduceMotion.matches) {
       flyAlbumDiscTo(album, source, target, { duration: 620 }).then(finish);
       return;
@@ -20698,6 +23018,17 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     window.clearTimeout(lidTimer);
     lidClosing = false;
     resetDiscCatch();
+    const album = getAlbum(player.albumId) || getAlbum(inspect.albumId);
+    const deckDiscNo = Math.max(1, Math.round(Number(player.disc) || 1));
+    /* multi-disc: the case opens straight at the page holding the returning
+       disc so the carried disc never lands on the wrong sleeve */
+    if (album && caseIsMulti(album) && caseDiscs(album).indexOf(deckDiscNo) >= 0) {
+      const wantPage = caseFlipsForDisc(album, deckDiscNo);
+      if (wantPage !== clamp(inspect.page, 0, caseMaxPage(album))) {
+        await caseSetPage(album, wantPage, { instant: true });
+      }
+      inspect.selectedDisc = deckDiscNo;
+    }
     const aim = ghostTargetPose('case');
     if (aim) aimCarriedGhost(d, aim, 'case', 500);
     inspect.open = true;
@@ -20707,7 +23038,6 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     updateEdgePeek();
     await wait(reduceMotion.matches ? 30 : 760);
     if (!d.ghost) { busy = false; inspect.locked = false; return; }
-    const album = getAlbum(player.albumId) || getAlbum(inspect.albumId);
     const source = carriedDiscInfo(d);
     /* hand the carried disc over to a fresh flight from its exact current pose;
        the case stays open underneath so the landing reveals a real tray disc */
@@ -20716,17 +23046,20 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     /* freeze the deck-stage layout so the tray target stays where it is while
        the disc flies in; the case only moves once the disc has landed */
     inspect.holdStage = true;
+    if (album && caseIsMulti(album)) inspect.selectedDisc = deckDiscNo;
     commitDiscReturn({ keepTrayHidden: true });
-    const target = trayDiscInfo();
+    const target = (album && caseIsMulti(album) ? trayDiscInfo(deckDiscNo) : null) || trayDiscInfo();
     if (album && source && target && !reduceMotion.matches) {
       await flyAlbumDiscTo(album, source, target, { duration: 600 });
     }
     dom.deckDisc.classList.remove('is-lifted');
-    revealTrayDiscInstant();
+    revealTrayDiscInstant(deckDiscNo);
     syncPlayerUI();
     updateEdgePeek();
     await wait(reduceMotion.matches ? 20 : 220);
-    /* fold the lid shut again, just as if the listener had closed it */
+    /* fold turned pages back to the right stack, then fold the lid shut again,
+       just as if the listener had closed it */
+    foldPagesInstant();
     inspect.open = false;
     const els3 = getInspectEls();
     if (els3.caseEl) els3.caseEl.classList.remove('is-open', 'is-closing-fast');
@@ -20776,6 +23109,16 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     clearStageAmbient();
     if (player.discOnDeck) {
       const album = getAlbum(player.albumId);
+      const deckDiscNo = Math.max(1, Math.round(Number(player.disc) || 1));
+      /* multi-disc: turn to the page holding the playing disc before the lid
+         opens, so the disc flies home to its own tray (not the top page) */
+      if (album && caseIsMulti(album) && caseDiscs(album).indexOf(deckDiscNo) >= 0) {
+        const wantPage = caseFlipsForDisc(album, deckDiscNo);
+        if (wantPage !== clamp(inspect.page, 0, caseMaxPage(album))) {
+          await caseSetPage(album, wantPage, { instant: true });
+        }
+        inspect.selectedDisc = deckDiscNo;
+      }
       const els = getInspectEls();
       if (player.isPlaying || player.state === 'loading') {
         player.gen++;
@@ -20803,17 +23146,19 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       /* keep the case in the deck composition until the disc has landed and the
          lid is shut, so the flew-to point cannot slide away mid-flight */
       inspect.holdStage = true;
+      if (album && caseIsMulti(album)) inspect.selectedDisc = deckDiscNo;
       commitDiscReturn({ keepTrayHidden: true });
-      const target = trayDiscInfo();
+      const target = (album && caseIsMulti(album) ? trayDiscInfo(deckDiscNo) : null) || trayDiscInfo();
       if (album && source && target && !reduceMotion.matches) {
         await flyAlbumDiscTo(album, source, target, { duration: 700 });
       }
       dom.deckDisc.classList.remove('is-lifted');
-      revealTrayDiscInstant();
+      revealTrayDiscInstant(deckDiscNo);
       syncPlayerUI();
       updateEdgePeek();
     }
     if (inspect.open) {
+      foldPagesInstant();
       const els = getInspectEls();
       inspect.open = false;
       if (els && els.caseEl) {
@@ -20844,6 +23189,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     player.state = 'eject';
     player.albumId = null;
     player.trackIndex = 0;
+    player.disc = 1;
     player.deckActive = false;
     player.discOnDeck = false;
     player.clockBase = 0;
@@ -20898,11 +23244,15 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     normalizeInspectAngleSilently(els);
     if (inspect.discOut) {
       inspect.discOut = false;
+      inspect.discOutDisc = null;
       dom.discOut.classList.remove('is-visible');
       dom.discOut.hidden = true;
       if (els && els.trayWrap) els.trayWrap.classList.remove('is-away');
       applyDiscPoseToTray();
     }
+    /* a turned sleeve page must be folded back before the case pose is cloned,
+       otherwise it rides along on top of the closed lid in the return flight */
+    foldPagesInstant();
     /* Capture the pose while the lid is still open: the return flight clone
        starts from this exact orientation and carries the printed booklet. */
     const returnOrigin = els && els.caseEl ? shelfReturnOrigin(els.caseEl) : null;
@@ -20935,6 +23285,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       lidClosing = false;
       packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
       inspect.albumId = null; inspect.open = false; inspect.discOut = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
+      inspect.page = 0; inspect.selectedDisc = 1; inspect.discOutDisc = null;
       inspect.rx = -4; inspect.ry = -14; inspect.rz = 0;
       inspect.discRx = 0; inspect.discRy = 0;
       busy = false;
@@ -21142,6 +23493,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       clearStageAmbient();
       packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
       inspect.albumId = null; inspect.open = false; inspect.discOut = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
+      inspect.page = 0; inspect.selectedDisc = 1; inspect.discOutDisc = null;
       busy = false;
       const view = originView === 'wall' ? 'wall' : 'shelf';
       state.view = view;
@@ -21411,6 +23763,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     inspect.locked = false;
     inspect.origin = 'recommend';
     inspect.discOut = false;
+    inspect.page = 0; inspect.selectedDisc = 1; inspect.discOutDisc = null;
     dom.inspectLayer.hidden = true;
     dom.playerLayer.hidden = true;
     hidePanel();
@@ -21670,6 +24023,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       lidClosing = false;
       packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
       inspect.albumId = null; inspect.open = false; inspect.discOut = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
+      inspect.page = 0; inspect.selectedDisc = 1; inspect.discOutDisc = null;
       inspect.rx = -4; inspect.ry = -14; inspect.rz = 0; inspect.discRx = 0; inspect.discRy = 0;
       busy = false;
       playFlow++;
@@ -21728,6 +24082,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     recState.railPinnedUntil = 0;
     packing.active = false; packing.step = 0; packing.auto = false; packing.busy = false;
     inspect.albumId = null; inspect.open = false; inspect.discOut = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
+    inspect.page = 0; inspect.selectedDisc = 1; inspect.discOutDisc = null;
     inspect.rx = -4; inspect.ry = -14; inspect.rz = 0; inspect.discRx = 0; inspect.discRy = 0;
     busy = false;
     playFlow++;
@@ -21912,6 +24267,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         t = t || {};
         return {
           id: String(t.id != null ? t.id : ''),
+          disc: Math.max(1, Number(t.disc) || 1),
           no: Number(t.no) > 0 ? Number(t.no) : i + 1,
           name: String(t.name || t.title || '未知曲目'),
           artist: String(t.artist || ''),
@@ -22281,6 +24637,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const idx = Number(btn.dataset.trackIndex);
     if (!isFinite(idx)) return;
     if (idx === player.trackIndex) { togglePlayPause(); return; }
+    const album = getAlbum(player.albumId);
+    if (album && isMultiDiscAlbum(album) && discOfTrackIndex(album, idx) !== currentDeckDiscNumber(album)) {
+      swapDiscOnDeck(discOfTrackIndex(album, idx), idx, { auto: false });
+      return;
+    }
     switchTrack(idx, { auto: false });
   }
   function progressRatioFromEvent(e) {
@@ -22630,6 +24991,17 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       applyParallaxToAll();
     }
     syncHoverCardAfterLayout();
+  }
+
+  /* v1.1.2: one-shot legacy repair for multi-disc albums saved before the
+     disc field was persisted by the client (runs in the background). */
+  async function repairStaleDiscsOnBoot() {
+    if (!window.Echos || typeof window.Echos.repairStaleDiscs !== 'function') return;
+    try {
+      const result = await window.Echos.repairStaleDiscs();
+      if (!result || !result.repaired || !result.repaired.length) return;
+      refreshLibraryAfterChange();
+    } catch (err) { /* offline / source failure: keep the saved data as-is */ }
   }
 
   function viewAlbumFromToast(albumId) {
@@ -23456,6 +25828,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     on(dom.playBtn, 'click', togglePlayPause);
     on(dom.prevBtn, 'click', prevTrack);
     on(dom.nextBtn, 'click', nextTrack);
+    const autoDiscBtn = byId('autoDiscBtn');
+    if (autoDiscBtn) on(autoDiscBtn, 'click', toggleAutoChangeDisc);
     on(dom.muteBtn, 'click', toggleMute);
     on(dom.volume, 'input', function () { setVolume(dom.volume.value, { silent: true }); });
     on(dom.packAllBtn, 'click', function () { putAwayAll(); });
@@ -23580,6 +25954,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       setBootReady();
       refreshLoginStatus();
       ensurePublicRecommendations();
+      repairStaleDiscsOnBoot();
     } catch (err) {
       showBootError(err);
     }
