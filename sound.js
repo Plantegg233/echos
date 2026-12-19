@@ -373,12 +373,6 @@
     ping({ t: 0.02, freq: 1174.7, gain: 0.003, dur: 0.3 });
     tick({ t: 0.085, strength: 0.3, freq: 2100, body: 165 });
   });
-  def('discOut', function () {
-    tick({ strength: 0.8, freq: 2200, body: 180 });
-    noise({ t: 0.02, dur: 0.2, gain: 0.014, type: 'bandpass', freq: 700, freqEnd: 1700, sweep: 0.18, q: 1.2, attack: 0.03 });
-    noise({ t: 0.12, dur: 0.05, gain: 0.006, type: 'bandpass', freq: 2600, q: 1.5, attack: 0.006 });
-    ping({ t: 0.18, freq: 1760, gain: 0.0036, dur: 0.3 });
-  });
   def('discReturn', function () {
     tick({ strength: 0.7, freq: 2000, body: 170 });
     noise({ t: 0.02, dur: 0.2, gain: 0.013, type: 'bandpass', freq: 1600, freqEnd: 650, sweep: 0.18, q: 1.1, attack: 0.025 });
@@ -548,7 +542,6 @@
     var sortMenu = q('#sortMenu');
     var layoutMenu = q('#layoutMenu');
     var returnPrompt = q('#returnPrompt');
-    var discOutEl = q('#discOut');
     var active = document.activeElement;
     var addBtns = document.querySelectorAll('#searchResults .result-add');
     var resultAdded = 0;
@@ -561,7 +554,6 @@
       view: app ? (app.dataset.view || '') : '',
       theme: document.documentElement.getAttribute('data-theme') || '',
       caseOpen: !!(caseEl && caseEl.classList.contains('is-open')),
-      discOut: !!(discOutEl && discOutEl.classList.contains('is-visible')),
       isOn: !!(deckDisc && deckDisc.classList.contains('is-on')),
       deckState: deck ? (deck.dataset.state || '') : '',
       searchOpen: !!(q('#searchLayer') && q('#searchLayer').classList.contains('is-open')),
@@ -657,9 +649,6 @@
     if (a.caseOpen !== b.caseOpen) {
       if (b.caseOpen) playAuto('lidOpen'); else playAuto('lidClose');
     }
-    if (a.discOut !== b.discOut) {
-      if (b.discOut) playAuto('discOut'); else playAuto('discReturn');
-    }
     if (a.isOn !== b.isOn) {
       if (b.isOn) playAuto('discSeat'); else playAuto('discLift');
     }
@@ -689,7 +678,7 @@
     openInspect: 900, caseReturn: 1600, lidOpen: 1000, lidClose: 1000,
     searchOpen: 700, searchClose: 700, loginOpen: 700, loginClose: 700,
     menu: 500, theme: 1200, nav: 800, layout: 500,
-    discSeat: 2000, discLift: 900, discOut: 900, discReturn: 900,
+    discSeat: 2000, discLift: 900, discReturn: 900,
     playStart: 900, track: 800, resume: 700, pause: 700, next: 500, prev: 500,
     resultAdded: 80, linerOpen: 700, linerClose: 700,
     fullscreenOn: 900, fullscreenOff: 900
@@ -791,7 +780,7 @@
       var el = stack[i];
       if (!el.closest) continue;
       if (el.closest('.insp-lid')) return true;
-      if (el.closest('.in-tray') || el.closest('#discOut') || el.closest('.deck') || el.closest('.info-panel') || el.closest('.dock')) return false;
+      if (el.closest('.in-tray') || el.closest('.deck') || el.closest('.info-panel') || el.closest('.dock')) return false;
     }
     return false;
   }
@@ -804,8 +793,7 @@
 
   function lidClickSound(pre) {
     if (pre.caseOpen) {
-      if (pre.discOut) { play('discReturn'); markPlayed('discReturn'); }
-      else { play('lidClose'); markPlayed('lidClose'); }
+      play('lidClose'); markPlayed('lidClose');
     } else {
       play('lidOpen');
       markPlayed('lidOpen');
@@ -1032,8 +1020,7 @@
       if (pre.menuOpen) return;           /* observer plays a soft click */
       if (scene === 'inspect') {
         if (pre.caseOpen) {
-          if (pre.discOut) { play('discReturn'); markPlayed('discReturn'); }
-          else { play('lidClose'); markPlayed('lidClose'); }
+          play('lidClose'); markPlayed('lidClose');
         } else playCaseReturn();
         return;
       }

@@ -544,11 +544,15 @@ html[data-theme="night"] .slot-shadow { background: radial-gradient(ellipse at 5
 .insp-lid {
   position: absolute; left: 0; top: 0; width: 340px; height: 300px;
   transform-style: preserve-3d; transform-origin: 0% 50%;
-  transform: translateZ(17px) rotateY(var(--lid-angle, 0deg));
+  transform: translateZ(17px) translateX(var(--lid-shift, 0px)) rotateY(var(--lid-angle, 0deg));
   transition: transform .95s var(--ease), filter .4s ease;
   will-change: transform;
 }
-.inspect-case.is-open .insp-lid { --lid-angle: -112deg; }
+/* v112 batch4 #2: the open cover crosses the plane of the flipped leaves near
+   the hinge (lid pivots at z 17px, the leaves at z ~0.6px). Nudging the cover a
+   few px left when open keeps it cleanly behind the flipped page — no seam
+   intersection — while staying hinged visually on the left of the case. */
+.inspect-case.is-open .insp-lid { --lid-angle: -112deg; --lid-shift: -8px; }
 .inspect-case.is-closing-fast .insp-lid { transition-duration: .38s; }
 .lid-face { position: absolute; left: 50%; top: 50%; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; pointer-events: none; }
 .lf-front, .lf-back { width: 340px; height: 300px; margin: -150px 0 0 -170px; border-radius: 6px; }
@@ -623,17 +627,6 @@ html[data-theme="night"] .slot-shadow { background: radial-gradient(ellipse at 5
 .disc.is-spinning .disc-rotor { animation: discSpin 2.8s linear infinite; }
 .disc.is-spinning.is-slow .disc-rotor { animation-duration: 6s; }
 .disc.is-paused .disc-rotor { animation-play-state: paused; }
-
-.disc--float { cursor: grab; touch-action: none; will-change: transform; }
-.disc--float.is-dragging { cursor: grabbing; }
-.disc-out {
-  position: fixed; z-index: 5; width: 236px; height: 236px; transform: translate(-50%, -50%);
-  opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s linear .35s;
-  pointer-events: none;
-}
-.disc-out.is-visible { opacity: 1; visibility: visible; transition: opacity .3s ease, visibility 0s linear 0s; pointer-events: auto; }
-.disc-out .disc { width: 100%; height: 100%; }
-.disc-out .disc-hole { width: 8.4%; height: 8.4%; }
 
 /* ==========================================================================
    CD MACHINE — modeled, top view
@@ -1046,8 +1039,8 @@ html[data-theme="night"] .search-status.is-error { color: #ff9d7a; }
 }
 .inspect-fly-case * { pointer-events: none !important; }
 .inspect-fly-case .in-tray { opacity: 0; }
-.inspect-fly-case .insp-lid { --lid-angle: 0deg; }
-.inspect-fly-case .inspect-case.is-open .insp-lid { --lid-angle: 0deg; }
+.inspect-fly-case .insp-lid { --lid-angle: 0deg; --lid-shift: 0px; }
+.inspect-fly-case .inspect-case.is-open .insp-lid { --lid-angle: 0deg; --lid-shift: 0px; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
@@ -1398,7 +1391,7 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .68; }
 }
 /* the open book turns around the hinge seam, not the base centre */
 .inspect-case.is-open { transform-origin: 0% 50%; }
-.inspect-case.is-open .insp-lid { --lid-angle: -112deg; }
+.inspect-case.is-open .insp-lid { --lid-angle: -112deg; --lid-shift: -8px; }
 .inspect-case.is-open .insp-lid .lf-back { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); }
 .inspect-rig.is-arriving .inspect-case { opacity: 0; }
 /* The recommendation switcher rebuilds the case and immediately opens it.
@@ -1417,33 +1410,8 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .68; }
 }
 .deck.is-disc-target .deck-shadow { opacity: .82; scale: 1.04; }
 
-/* loose disc now lives in the rig's 3-D world, not in a fixed overlay */
-.disc-out {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 236px;
-  height: 236px;
-  z-index: auto;
-  transform-style: preserve-3d;
-  transform: translate(-50%, -50%) translate3d(var(--disc-x, 0px), var(--disc-y, 0px), 0);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: transform .85s var(--ease), opacity .35s ease, visibility 0s linear .35s;
-}
-.disc-out.is-visible {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transition: transform .85s var(--ease), opacity .32s ease, visibility 0s linear 0s;
-}
-.disc-out .disc { width: 100%; height: 100%; }
-.disc-out.is-dragging { transition: none; }
-
 .inspect-layer.is-instant .inspect-rig,
 .inspect-layer.is-instant .inspect-rig *,
-.inspect-layer.is-instant .disc-out,
 .inspect-layer.is-instant .info-panel {
   transition: none !important;
   animation: none !important;
@@ -1923,7 +1891,7 @@ html[data-theme="night"] .deck { filter: drop-shadow(0 40px 42px rgba(0, 0, 0, .
   .info-panel.is-visible .panel-now, .info-panel.is-visible .panel-pack,
   .panel-pack .return-btn { animation: none !important; }
   .shelf.is-layout-animating .slot, .shelf.is-layout-animating .slot-stage,
-  .inspect-rig, .inspect-rig-inner, .inspect-case, .disc-out, .deck-tilt,
+  .inspect-rig, .inspect-rig-inner, .inspect-case, .deck-tilt,
   .panel-track, .panel-pack .btn, .transport .round-btn { transition-duration: .01ms !important; }
 }
 
@@ -2217,7 +2185,6 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .74; }
 }
 .in-tray .disc { transition: scale .4s var(--ease); }
 .in-tray:hover .disc { scale: 1.025; }
-/* .disc-out keeps the same perspective-friendly 3D disc (no drop-shadow filter) */
 /* Never put a filter on the opened case while dragging: CSS filters make the
    preserve-3d subtree render flat, collapsing the lid and base into one sheet.
    Keep the case fully three-dimensional; the sink is only communicated by the
@@ -3179,11 +3146,10 @@ html[data-theme="night"] .login-status[data-kind="ok"] { color: #8ec7a5; }
 .inspect-layer.is-wall-return .inspect-case { transition-duration: .42s; }
 /* the front-view case keeps its tray + CD while it turns to the front (that CD
    is handed to the return flight at the hand-off); only from the hand-off on
-   (`is-returning`, set in the same frame the flight clone takes over) are the
-   rig's tray and loose disc silenced — the tray keeps a .3s visibility
-   transition of its own and would otherwise ghost at the centre */
-.inspect-layer.is-returning .in-tray,
-.inspect-layer.is-returning .disc-out {
+   (`is-returning`, set in the same frame the flight clone takes over) is the
+   rig's tray silenced — the tray keeps a .3s visibility transition of its own
+   and would otherwise ghost at the centre */
+.inspect-layer.is-returning .in-tray {
   opacity: 0 !important;
   visibility: hidden !important;
   transition: none !important;

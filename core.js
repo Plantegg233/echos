@@ -143,7 +143,6 @@
     wallSearchBtn: byId('wallSearchBtn'), wallRestoreBtn: byId('wallRestoreBtn'),
 
     inspectLayer: byId('inspectLayer'), inspectRig: byId('inspectRig'), inspectRigInner: byId('inspectRigInner'),
-    discOut: byId('discOut'), discFloat: byId('discFloat'),
 
     playerLayer: byId('playerLayer'), deck: byId('deck'), deckTilt: byId('deckTilt'), deckDisc: byId('deckDisc'),
     deckArm: byId('deckArm'), deckLed: byId('deckLed'), deckState: byId('deckState'),
@@ -241,11 +240,10 @@
 
   const inspect = {
     albumId: null, origin: 'shelf', open: false, rx: -4, ry: -14, rz: 0,
-    discOut: false, discRx: 0, discRy: 0, locked: false,
+    locked: false,
     /* 1.1.2/1.1.3 multi-disc state: page = 0-based spread page (discs 2p+1 /
-       2p+2), selectedDisc = disc whose face is shown, discOutDisc = disc
-       currently "out" of the tray (null when none) */
-    page: 0, selectedDisc: 1, discOutDisc: null,
+       2p+2), selectedDisc = disc whose face is shown. */
+    page: 0, selectedDisc: 1,
     /* while a disc flies home the stage keeps the deck layout so the tray target
        does not move underneath the flight; released only after the disc lands */
     holdStage: false

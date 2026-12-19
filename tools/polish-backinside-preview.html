@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Echos · multi-disc inside back cover (batch4 #8)</title>
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="../discart.css">
+<style>
+  html, body { margin: 0; background: #0f0d0b; }
+  body { padding: 30px 34px 40px; color: #e8e1d4; font-family: 'Manrope', system-ui, sans-serif; }
+  header { margin: 0 0 22px; }
+  h1 { margin: 0 0 6px; font-size: 17px; font-weight: 600; letter-spacing: .02em; }
+  header p { margin: 0; font-family: 'DM Mono', ui-monospace, monospace; font-size: 10.5px; letter-spacing: .06em; color: #8e8574; }
+  .sec { padding: 26px 24px 30px; border-radius: 20px; }
+  .sec + .sec { margin-top: 22px; }
+  .sec.light { background: #efeae1; color: #2a241c; }
+  .sec.dark { background: #171411; color: #e8e1d4; }
+  .sec h2 { margin: 0 0 18px; font-family: 'DM Mono', ui-monospace, monospace; font-size: 10.5px; font-weight: 500; letter-spacing: .22em; text-transform: uppercase; opacity: .6; }
+  .grid { display: grid; grid-template-columns: repeat(2, 510px); gap: 26px 24px; width: max-content; }
+  .cell { min-width: 0; }
+  .cap { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-bottom: 11px; }
+  .cap b { font-size: 13px; font-weight: 600; letter-spacing: .02em; }
+  .cap span { font-family: 'DM Mono', ui-monospace, monospace; font-size: 9.5px; letter-spacing: .04em; opacity: .58; white-space: nowrap; }
+  .frame { width: 510px; height: 450px; }
+  .stage { position: relative; width: 340px; height: 300px; transform: scale(1.5); transform-origin: 0 0; }
+  .stage .inspect-case { position: absolute; inset: 0; transform: none !important; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Echos · 多碟内封底（batch4 #8）</h1>
+    <p>right page = .inspect-case.is-multi .ib-front · old caseBackMarkup vs new EchosDiscArt.backInsideMarkup(album) · 1.5× static preview</p>
+  </header>
+  <section class="sec light" id="lightSec">
+    <h2>light palettes</h2>
+    <div class="grid" id="lightGrid"></div>
+  </section>
+  <section class="sec dark" id="darkSec">
+    <h2>dark palettes</h2>
+    <div class="grid" id="darkGrid"></div>
+  </section>
+  <script src="../discart.js"></script>
+  <script>
+    (function () {
+      var samples = [
+        {
+          id: 'swag', grid: 'lightGrid', kind: 'light',
+          cap: 'SWAG II · 2CD · 新内封底', old: false,
+          album: { name: 'SWAG II', artist: 'Justin Bieber', releaseYear: 2025, catalog: 'ECH-003' },
+          pal: { bg: '#F4BAC8', text: '#1B1612', accent: '#CD7085', alt: '#B88794', glow: '#F4BAC8' }
+        },
+        {
+          id: 'swag-old', grid: 'lightGrid', kind: 'light',
+          cap: 'SWAG II · 2CD · 旧版（对照）', old: true,
+          album: { name: 'SWAG II', artist: 'Justin Bieber', releaseYear: 2025, catalog: 'ECH-003', cover: '../assets/covers/284075851.webp' },
+          pal: { bg: '#F4BAC8', text: '#1B1612', accent: '#CD7085', alt: '#B88794', glow: '#F4BAC8' }
+        },
+        {
+          id: 'wall', grid: 'lightGrid', kind: 'light',
+          cap: 'The Wall · 新内封底', old: false,
+          album: { name: 'The Wall', artist: 'Pink Floyd', releaseYear: 1979, catalog: 'ECH-004' },
+          pal: { bg: '#DEE5E7', text: '#1B1612', accent: '#B07A70', alt: '#7D8F93', glow: '#DEE5E7' }
+        },
+        {
+          id: 'bad', grid: 'lightGrid', kind: 'light',
+          cap: 'Bad · 新内封底', old: false,
+          album: { name: 'Bad', artist: 'Michael Jackson', releaseYear: 1987, catalog: 'ECH-002' },
+          pal: { bg: '#E5E3E1', text: '#1B1612', accent: '#88303E', alt: '#D9CCBF', glow: '#E5E3E1' }
+        },
+        {
+          id: 'amber', grid: 'darkGrid', kind: 'dark',
+          cap: 'Night Amber · 深色配色', old: false,
+          album: { name: '夜航琥珀', artist: 'Echo Quartet', releaseYear: 2021, catalog: 'ECH-011' },
+          pal: { bg: '#2B2420', text: '#F2E7D8', accent: '#C98B4B', alt: '#8C6A4F', glow: '#C98B4B' }
+        },
+        {
+          id: 'midnight', grid: 'darkGrid', kind: 'dark',
+          cap: 'Midnight Blue · 深色冷调', old: false,
+          album: { name: 'Blue Hour', artist: 'The Night Ensemble', releaseYear: 2019, catalog: 'ECH-012' },
+          pal: { bg: '#1B2438', text: '#E9EEF7', accent: '#7FA8E8', alt: '#3E5680', glow: '#7FA8E8' }
+        }
+      ];
+
+      function esc(v) {
+        return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+      function oldMarkup(a, pal) {
+        var sw = [pal.bg, pal.accent, pal.alt, pal.text];
+        return '<img class="back-art" src="' + esc(a.cover) + '" alt="" draggable="false" onerror="this.style.opacity=0">' +
+          '<span class="back-wash"></span>' +
+          '<span class="back-rule"></span>' +
+          '<div class="back-layout">' +
+            '<p class="back-eyebrow"><span>Echos</span><em>' + esc(a.catalog) + '</em></p>' +
+            '<p class="back-title">' + esc(a.name) + '</p>' +
+            '<p class="back-artist">' + esc(a.artist) + ' <i>·</i> ' + esc(a.releaseYear) + '</p>' +
+            '<div class="back-foot"><span class="back-line"></span><span class="back-note">Stereo · 44.1 kHz · Compact Disc</span><span class="back-swatches">' + sw.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('') + '</span></div>' +
+          '</div>';
+      }
+      function makeCell(s) {
+        var vars = '--p-bg:' + s.pal.bg + ';--p-text:' + s.pal.text + ';--p-accent:' + s.pal.accent + ';--p-alt:' + s.pal.alt + ';--p-glow:' + s.pal.glow + ';';
+        var inner = s.old ? oldMarkup(s.album, s.pal) : window.EchosDiscArt.backInsideMarkup(s.album);
+        var cell = document.createElement('div');
+        cell.className = 'cell' + (s.old ? ' cell--old' : ' cell--new');
+        cell.setAttribute('data-sample', s.id);
+        cell.innerHTML =
+          '<div class="cap"><b>' + esc(s.cap) + '</b><span>' + esc(s.pal.bg + ' / ' + s.pal.accent + ' / ' + s.pal.text) + '</span></div>' +
+          '<div class="frame"><div class="stage">' +
+            '<div class="inspect-case is-multi" style="' + vars + '">' +
+              '<div class="insp-base is-multidisc">' +
+                '<div class="ib-face ib-front">' + inner + '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div></div>';
+        return cell;
+      }
+      samples.forEach(function (s) {
+        document.getElementById(s.grid).appendChild(makeCell(s));
+      });
+      document.fonts.ready.then(function () {
+        window.__PREVIEW_READY = true;
+      });
+    })();
+  </script>
+</body>
+</html>

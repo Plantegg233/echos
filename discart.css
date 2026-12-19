@@ -1,8 +1,10 @@
 /* ==========================================================================
    ECHOS — CD inner-page artwork (discart.css)
-   Scope: every rule is prefixed ".cda-" (plus cda-* keyframes). No reset,
-   no external assets, no element/ID selectors. Colours follow the page
-   palette: --p-bg / --p-text / --p-accent / --p-alt.
+   Scope: page-art rules are prefixed ".cda-" (plus cda-* keyframes); the
+   multi-disc inside back cover (backInsideMarkup) is the ".ibin-" section at
+   the end, with `.inspect-case.is-multi .ib-front` scoping overrides. No
+   reset, no external assets, no element/ID selectors. Colours follow the
+   page palette: --p-bg / --p-paper / --p-text / --p-accent / --p-alt.
    Geometry: page 340 x 300, tray well 232px (r 116) centred at 170,150,
    disc 178px, notch right:22px 30 x 54px. Art keeps clear of all three.
    Decoration: one of six palette-driven motifs (flora / celestial / geometric
@@ -248,3 +250,194 @@
     animation: none !important;
   }
 }
+
+/* ==========================================================================
+   Multi-disc inside back cover — EchosDiscArt.backInsideMarkup(album)
+   A quiet endpaper shown on the right-hand base once the last leaf has been
+   turned. Rules are prefixed "ibin-" (the API root is .ibin); the trailing
+   `.inspect-case.is-multi .ib-front` block neutralises the old dark back-cover
+   print only while our layer is present, so the caseBackMarkup fallback keeps
+   its old look. Palette: --p-bg / --p-paper / --p-text / --p-accent.
+   ========================================================================== */
+.ibin {
+  --ibin-ink: var(--p-text, #241d17);
+  --ibin-paper: var(--p-paper, var(--p-bg, #f0e6d8));
+  --ibin-accent: var(--p-accent, #b07a55);
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  border-radius: 6px;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  isolation: isolate;
+  color: var(--ibin-ink);
+  font-family: var(--font-mono, 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace);
+  -webkit-font-smoothing: antialiased;
+}
+.ibin *,
+.ibin *::before,
+.ibin *::after { box-sizing: border-box; }
+
+/* paper: palette stock, a gutter shade at the spine, faint laid texture */
+.ibin-paper {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--ibin-ink) 10%, transparent), transparent 26px),
+    repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--ibin-ink) 3%, transparent) 6px 7px),
+    radial-gradient(120% 90% at 18% 8%, color-mix(in srgb, var(--ibin-ink) 6%, transparent), transparent 58%),
+    radial-gradient(90% 80% at 88% 94%, color-mix(in srgb, var(--ibin-accent) 11%, transparent), transparent 62%),
+    linear-gradient(160deg, color-mix(in srgb, var(--ibin-paper) 96%, var(--ibin-ink) 4%) 0%, var(--ibin-paper) 44%, color-mix(in srgb, var(--ibin-paper) 88%, var(--ibin-ink) 12%) 100%);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ibin-ink) 9%, transparent),
+    inset 0 0 44px color-mix(in srgb, var(--ibin-ink) 9%, transparent);
+}
+
+.ibin-svg {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.ibin-frame { fill: none; stroke: color-mix(in srgb, var(--ibin-ink) 30%, transparent); stroke-width: .8px; }
+.ibin-frame--inner { stroke: color-mix(in srgb, var(--ibin-ink) 13%, transparent); stroke-width: .6px; }
+.ibin-ripple { fill: none; stroke-width: .6px; stroke-linecap: round; }
+.ibin-ripple--ink { stroke: color-mix(in srgb, var(--ibin-ink) 15%, transparent); }
+.ibin-ripple--soft { stroke: color-mix(in srgb, var(--ibin-ink) 8%, transparent); }
+.ibin-ripple--accent { stroke: color-mix(in srgb, var(--ibin-accent) 42%, transparent); }
+.ibin-echo { fill: none; stroke: color-mix(in srgb, var(--ibin-ink) 20%, transparent); stroke-width: .7px; stroke-linecap: round; }
+.ibin-disc { fill: color-mix(in srgb, var(--ibin-accent) 8%, transparent); stroke: color-mix(in srgb, var(--ibin-ink) 36%, transparent); stroke-width: .85px; }
+.ibin-groove { fill: none; stroke: color-mix(in srgb, var(--ibin-ink) 15%, transparent); stroke-width: .55px; }
+.ibin-groove--soft { stroke: color-mix(in srgb, var(--ibin-ink) 8%, transparent); }
+.ibin-label { fill: color-mix(in srgb, var(--ibin-accent) 10%, transparent); stroke: color-mix(in srgb, var(--ibin-accent) 62%, transparent); stroke-width: .8px; }
+.ibin-hole { fill: var(--ibin-paper); stroke: color-mix(in srgb, var(--ibin-ink) 62%, transparent); stroke-width: .8px; }
+.ibin-glint { fill: none; stroke: color-mix(in srgb, var(--ibin-ink) 34%, transparent); stroke-width: 1.1px; stroke-linecap: round; }
+.ibin-glint--soft { stroke: color-mix(in srgb, var(--ibin-ink) 20%, transparent); }
+
+/* top wordmark, colophon, closing line */
+.ibin-top {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 26px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.ibin-hair {
+  display: block;
+  width: 30px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ibin-ink) 34%, transparent));
+}
+.ibin-hair--r { transform: scaleX(-1); }
+.ibin-sign {
+  font-family: var(--font-serif, 'Instrument Serif', 'Noto Serif SC', 'Songti SC', serif);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: .01em;
+  color: color-mix(in srgb, var(--ibin-ink) 86%, transparent);
+}
+.ibin-sign-dot { color: color-mix(in srgb, var(--ibin-accent) 82%, var(--ibin-ink)); }
+
+.ibin-meta {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 183px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font-family: var(--font-mono, 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace);
+  font-size: 7px;
+  line-height: 1;
+  letter-spacing: .24em;
+  white-space: nowrap;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--ibin-ink) 66%, transparent);
+}
+.ibin-cat,
+.ibin-year { display: inline-block; padding-left: .24em; }
+.ibin-sep {
+  display: inline-block;
+  flex: none;
+  width: 3.4px;
+  height: 3.4px;
+  transform: rotate(45deg);
+  background: color-mix(in srgb, var(--ibin-accent) 74%, transparent);
+}
+
+.ibin-rule {
+  position: absolute;
+  left: 50%;
+  top: 203px;
+  z-index: 2;
+  width: 24px;
+  height: 1px;
+  margin-left: -12px;
+  background: color-mix(in srgb, var(--ibin-ink) 30%, transparent);
+}
+.ibin-format {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 211px;
+  z-index: 2;
+  padding-left: .26em;
+  text-align: center;
+  font-family: var(--font-mono, 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace);
+  font-size: 5.9px;
+  line-height: 1;
+  letter-spacing: .26em;
+  white-space: nowrap;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--ibin-ink) 60%, transparent);
+}
+.ibin-fin {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 246px;
+  z-index: 2;
+  text-align: center;
+  font-family: var(--font-serif, 'Instrument Serif', 'Noto Serif SC', 'Songti SC', serif);
+  font-size: 17px;
+  font-style: italic;
+  line-height: 1;
+  letter-spacing: .02em;
+  color: color-mix(in srgb, var(--ibin-ink) 64%, transparent);
+}
+.ibin-fin-dot { color: color-mix(in srgb, var(--ibin-accent) 86%, transparent); }
+
+/* Multi-disc base .ib-front holds this endpaper. Only while our layer is
+   present do we neutralise the old dark back-cover print (styles.css:4158-4174):
+   parent ground, ::before / ::after overlays and the old back-* children. When
+   backInsideMarkup is unavailable, caseBackMarkup keeps its old look. */
+.inspect-case.is-multi .ib-front:has(> .ibin) {
+  display: block;
+  color: var(--p-text, #241d17);
+  background: var(--p-paper, var(--p-bg, #f0e6d8));
+}
+.inspect-case.is-multi .ib-front:has(> .ibin)::before,
+.inspect-case.is-multi .ib-front:has(> .ibin)::after {
+  content: none;
+  display: none;
+  background: none;
+  opacity: 0;
+  box-shadow: none;
+}
+.inspect-case.is-multi .ib-front:has(> .ibin) .back-art,
+.inspect-case.is-multi .ib-front:has(> .ibin) .back-wash,
+.inspect-case.is-multi .ib-front:has(> .ibin) .back-layout { display: none; }

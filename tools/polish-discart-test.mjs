@@ -250,6 +250,38 @@ for (const [label, album, disc] of motifCases) {
   check(`geometry [${label} ${motif}]: bars/waveforms inside the frame`, barsIn);
 }
 
+/* --- backInsideMarkup: multi-disc inside back cover (batch4 #8) ----------- */
+const backInsideMarkup = api && api.backInsideMarkup;
+check('api: window.EchosDiscArt.backInsideMarkup is a function', typeof backInsideMarkup === 'function');
+const bi1 = backInsideMarkup(seedSwag);
+check('back: deterministic', bi1 === backInsideMarkup(seedSwag));
+check('back: root is <div class="ibin" aria-hidden="true">', /^<div class="ibin" aria-hidden="true">/.test(bi1));
+const backClasses = [...bi1.matchAll(/class="([^"]+)"/g)].flatMap(m => m[1].split(/\s+/));
+check('back: all class tokens are ibin- prefixed', backClasses.every(c => c.startsWith('ibin')), backClasses.filter(c => !c.startsWith('ibin')).join(','));
+check('back: no cda- classes reused', !bi1.includes('cda-'));
+check('back: no id attributes', !/\sid="/.test(bi1));
+check('back: no inline style attributes', !/\sstyle="/.test(bi1));
+check('back: no event handler attributes', !/\son[a-z]+="/i.test(bi1));
+check('back: no img/link/script/iframe', !/<(img|link|script|iframe|video|audio|object|embed)\b/i.test(bi1));
+check('back: no external href/src', !/\s(href|src)="/.test(bi1));
+check('back: no url() / @import in markup', !/url\(|@import/i.test(bi1));
+check('back: no title attributes', !/\stitle="/.test(bi1));
+check('back: svg has explicit viewBox 0 0 340 300', /<svg[^>]*viewBox="0 0 340 300"/.test(bi1));
+check('back: catalogue + year colophon present', bi1.includes('CAT. ECH-003') && bi1.includes('2025'));
+check('back: no album title / artist / palette name printed', !bi1.includes('SWAG II') && !bi1.includes('Justin Bieber') && !bi1.includes('Coral Daylight'));
+check('back: old back-cover blocks not reused', !/back-(art|layout|title|artist|foot|eyebrow|wash|rule|swatches)/.test(bi1));
+check('back: brand / format / closing line present', bi1.includes('Echos') && bi1.includes('Compact Disc') && bi1.includes('Fin'));
+check('back: no palette swatches', !bi1.includes('swatch'));
+check('back: does not mutate the album', backInsideMarkup(seedSwag) === bi1);
+const biCake = backInsideMarkup(cake);
+check('back: varies with album data (catalogue/year)', biCake.includes('CAT. ECH-004') && biCake.includes('1979') && biCake !== bi1);
+check('back: missing catalogue/year is handled (no empty meta)', !backInsideMarkup({ name: 'X' }).includes('ibin-meta') && backInsideMarkup({ name: 'X' }).includes('ibin-sign'));
+const evilBack = backInsideMarkup({ catalog: '<&"\'>', releaseYear: '2025' });
+check('back: text is HTML-escaped', evilBack.includes('&lt;&amp;&quot;&#39;&gt;') && !evilBack.includes('<&'));
+const longCatBack = backInsideMarkup({ catalog: 'A-VERY-LONG-CATALOGUE-NUMBER-THAT-EXCEEDS-THE-COLOPHON' });
+check('back: long catalogue is truncated with an ellipsis', longCatBack.includes('\u2026') && longCatBack.includes('ibin-cat'));
+check('back: opts accepted (undefined / null / object)', backInsideMarkup(seedSwag, {}) === bi1 && backInsideMarkup(seedSwag, null) === bi1);
+
 /* --- CSS checks ---------------------------------------------------------- */
 const cssClean = css.replace(/\/\*[\s\S]*?\*\//g, '');
 check('css: no url(), @import, @font-face', !/url\(|@import|@font-face/i.test(cssClean));
@@ -260,10 +292,12 @@ for (const m of cssClean.matchAll(/([^{}]+)\{/g)) {
   for (const sel of prelude.split(',')) {
     const s = sel.trim();
     if (!s) continue;
-    if (!s.startsWith('.cda-') && !/^(\d+%|from|to|)$/.test(s)) { cssOk = false; badSel.push(s); }
+    const allowed = s.startsWith('.cda-') || s.startsWith('.ibin') ||
+      s.startsWith('.inspect-case.is-multi .ib-front') || /^(\d+%|from|to|)$/.test(s);
+    if (!allowed) { cssOk = false; badSel.push(s); }
   }
 }
-check('css: every selector scoped to .cda-', cssOk, badSel.join(' | '));
+check('css: every selector scoped to .cda- / .ibin / multi .ib-front', cssOk, badSel.join(' | '));
 check('css: layer is absolute, inset 0, pointer-events none, overflow hidden, z-index 0',
   /\.cda-layer\s*\{[^}]*position:\s*absolute[^}]*inset:\s*0[^}]*z-index:\s*0[^}]*overflow:\s*hidden[^}]*pointer-events:\s*none/s.test(cssClean));
 check('css: palette-driven via --p-bg/--p-text/--p-accent/--p-alt', ['--p-bg', '--p-text', '--p-accent', '--p-alt'].every(v => cssClean.includes('var(' + v)));
@@ -275,6 +309,19 @@ check('css: top-right stamp + paper + arc still styled', ['.cda-layer', '.cda-pa
 check('css: keyframes are cda- prefixed', [...cssClean.matchAll(/@keyframes\s+([\w-]+)/g)].every(m => m[1].startsWith('cda-')));
 check('css: motif primitives styled (orb/ringlet/chip/const/moon/ray/fan/wave/note/vinyl/bar)',
   ['.cda-orb', '.cda-ringlet', '.cda-chip', '.cda-const-line', '.cda-moon', '.cda-ray', '.cda-fanarc', '.cda-wave', '.cda-note', '.cda-vinyl', '.cda-bar', '.cda-deco'].every(s => cssClean.includes(s)));
+check('css: inside-cover layer absolute, inset 0, overflow hidden, pointer-events none',
+  /\.ibin\s*\{[^}]*position:\s*absolute[^}]*inset:\s*0[^}]*overflow:\s*hidden[^}]*pointer-events:\s*none/s.test(cssClean));
+check('css: inside-cover uses --p-bg/--p-paper/--p-text/--p-accent',
+  ['--p-bg', '--p-paper', '--p-text', '--p-accent'].every(v => cssClean.includes('var(' + v)));
+check('css: inside-cover parts styled (paper/svg/top/meta/rule/format/fin)',
+  ['.ibin-paper', '.ibin-svg', '.ibin-top', '.ibin-meta', '.ibin-rule', '.ibin-format', '.ibin-fin'].every(s => cssClean.includes(s)));
+check('css: multi .ib-front overrides gated by :has(> .ibin)',
+  /\.inspect-case\.is-multi \.ib-front:has\(> \.ibin\)\s*\{/.test(cssClean));
+check('css: old .ib-front pseudo layers neutralised under :has(> .ibin)',
+  /\.inspect-case\.is-multi \.ib-front:has\(> \.ibin\)::before[\s\S]*?content:\s*none[\s\S]*?display:\s*none/.test(cssClean));
+check('css: old back-cover children hidden under :has(> .ibin)',
+  /\.inspect-case\.is-multi \.ib-front:has\(> \.ibin\) \.back-art/.test(cssClean));
+check('css: no new keyframes added (inside cover is static)', !/@keyframes\s+ibin-/.test(cssClean));
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll checks passed');
 process.exit(failures ? 1 : 0);

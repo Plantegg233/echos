@@ -1,6 +1,7 @@
 /* ==========================================================================
    ECHOS — CD inner-page artwork (discart.js)
    window.EchosDiscArt.pageArt(album, discNumber) -> HTML string.
+   window.EchosDiscArt.backInsideMarkup(album, opts) -> HTML string.
 
    Pure, deterministic, dependency-free. One 340 x 300 "page": a frame, arc
    lettering (brand line on top, a short motif motto below), a compact
@@ -13,6 +14,11 @@
    album.artSeed (optional) re-rolls the seeded art without touching the
    palette-driven motif ranking. All styling is in discart.css; every class
    is prefixed "cda-".
+
+   backInsideMarkup is the quiet endpaper printed on the multi-disc base's
+   inside back cover (.inspect-case.is-multi .ib-front): a palette-paper
+   colophon (brand, record emblem, catalogue · year, format, "Fin."), with
+   no album title / artist / palette name. Its classes are prefixed "ibin-".
    ========================================================================== */
 (function (global) {
   'use strict';
@@ -825,8 +831,76 @@
     return html;
   }
 
+  /* ------------------------------------------------------------------------
+     backInsideMarkup(album, opts)
+     The printed inside back cover of a multi-disc sleeve - the right-hand
+     page that shows once the last leaf has been turned. A calm endpaper in
+     the album's palette: a fine double frame, a small record emblem flanked
+     by "echo" arcs, quiet corner ripples, a colophon (catalogue, year,
+     format) and a closing "Fin.". No album title, artist or palette name.
+     Every class is prefixed "ibin-"; styling lives in discart.css and the
+     parent overrides are scoped to `.inspect-case.is-multi .ib-front`.
+     Pure + deterministic; `opts` is reserved for callers.
+     ------------------------------------------------------------------------ */
+  function backInsideMarkup(album, opts) {
+    var a = album && typeof album === 'object' ? album : {};
+    var catalog = a.catalog ? String(a.catalog).replace(/\s+/g, ' ').trim() : '';
+    var year = a.releaseYear != null && a.releaseYear !== '' ? String(a.releaseYear)
+      : (a.year != null && a.year !== '' ? String(a.year) : '');
+    var meta = '';
+    if (catalog) {
+      meta += '<span class="ibin-cat">' + esc('CAT. ' + clipMono(catalog, 54, 7, 0.24)) + '</span>';
+    }
+    if (year) {
+      meta += (meta ? '<span class="ibin-sep" aria-hidden="true"></span>' : '') +
+        '<span class="ibin-year">' + esc(clipMono(year, 30, 7, 0.24)) + '</span>';
+    }
+    if (meta) meta = '<div class="ibin-meta">' + meta + '</div>';
+
+    var EX = 170, EY = 136; /* emblem centre */
+    var svg = '';
+    svg += '<rect class="ibin-frame" x="12.5" y="12.5" width="315" height="275" rx="6"/>';
+    svg += '<rect class="ibin-frame ibin-frame--inner" x="16.5" y="16.5" width="307" height="267" rx="3"/>';
+    /* quiet "echo" ripples tucked into the two free corners */
+    svg += '<g class="ibin-ripples">';
+    svg += '<path class="ibin-ripple ibin-ripple--ink" d="' + arcAt(16.5, 16.5, 20, 0, 90) + '"/>';
+    svg += '<path class="ibin-ripple ibin-ripple--soft" d="' + arcAt(16.5, 16.5, 32, 0, 90) + '"/>';
+    svg += '<path class="ibin-ripple ibin-ripple--accent" d="' + arcAt(16.5, 16.5, 44, 0, 90) + '"/>';
+    svg += '<path class="ibin-ripple ibin-ripple--ink" d="' + arcAt(323.5, 283.5, 22, 180, 270) + '"/>';
+    svg += '<path class="ibin-ripple ibin-ripple--accent" d="' + arcAt(323.5, 283.5, 36, 180, 270) + '"/>';
+    svg += '<path class="ibin-ripple ibin-ripple--soft" d="' + arcAt(323.5, 283.5, 50, 180, 270) + '"/>';
+    svg += '<path class="ibin-ripple ibin-ripple--soft" d="' + arcAt(323.5, 283.5, 66, 180, 270) + '"/>';
+    svg += '</g>';
+    /* record emblem with echo flanks */
+    svg += '<g class="ibin-emblem">';
+    svg += '<path class="ibin-echo" d="' + arcAt(EX, EY, 40, 152, 208) + '"/>';
+    svg += '<path class="ibin-echo" d="' + arcAt(EX, EY, 40, 332, 388) + '"/>';
+    svg += '<circle class="ibin-disc" cx="' + EX + '" cy="' + EY + '" r="31"/>';
+    svg += '<circle class="ibin-groove" cx="' + EX + '" cy="' + EY + '" r="26"/>';
+    svg += '<circle class="ibin-groove ibin-groove--soft" cx="' + EX + '" cy="' + EY + '" r="22.5"/>';
+    svg += '<circle class="ibin-groove" cx="' + EX + '" cy="' + EY + '" r="19"/>';
+    svg += '<circle class="ibin-label" cx="' + EX + '" cy="' + EY + '" r="15"/>';
+    svg += '<circle class="ibin-hole" cx="' + EX + '" cy="' + EY + '" r="3.2"/>';
+    svg += '<path class="ibin-glint" d="' + arcAt(EX, EY, 28.2, 198, 240) + '"/>';
+    svg += '<path class="ibin-glint ibin-glint--soft" d="' + arcAt(EX, EY, 28.2, 42, 58) + '"/>';
+    svg += '</g>';
+
+    var html = '';
+    html += '<div class="ibin" aria-hidden="true">';
+    html += '<span class="ibin-paper"></span>';
+    html += '<svg class="ibin-svg" viewBox="0 0 ' + PAGE_W + ' ' + PAGE_H + '" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">' + svg + '</svg>';
+    html += '<div class="ibin-top"><span class="ibin-hair"></span><span class="ibin-sign">Echos<span class="ibin-sign-dot">.</span></span><span class="ibin-hair ibin-hair--r"></span></div>';
+    html += meta;
+    html += '<span class="ibin-rule" aria-hidden="true"></span>';
+    html += '<div class="ibin-format">Compact Disc \u00b7 Stereo \u00b7 44.1 kHz</div>';
+    html += '<div class="ibin-fin">Fin<span class="ibin-fin-dot">.</span></div>';
+    html += '</div>';
+    return html;
+  }
+
   global.EchosDiscArt = {
     pageArt: pageArt,
+    backInsideMarkup: backInsideMarkup,
     motifOf: motifOf,
     motifs: MOTIFS.slice(),
     version: '1.1.2'

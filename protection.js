@@ -50,7 +50,7 @@
     '.slot', '.slot-stage',
     '.wall', '.wall-tile', '.wall-img',
     '.inspect-layer', '.inspect-rig', '.inspect-case', '.inspect-fly-case',
-    '.deck', '.disc', '.disc-out', '.disc-face',
+    '.deck', '.disc', '.disc-face',
     '.fly-layer', '.fly-shelf', '.fly-wall', '.fly-clone', '.fly-case-clone',
     '#ambientCover',
     '[data-echos-drag-guard]'

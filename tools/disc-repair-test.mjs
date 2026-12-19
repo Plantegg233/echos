@@ -5,7 +5,7 @@
  *   - discOfTrack / albumDiscs / tracksByDisc / firstIndexOfDisc
  *   - normalizeAlbum robust disc parsing + (disc, no) ordering
  *   - netAlbumDetail direct-fallback parsing of NetEase raw cd values
- *   - state.autoChangeDisc / player.disc / inspect.page/selectedDisc/discOutDisc
+ *   - state.autoChangeDisc / player.disc / inspect.page/selectedDisc
  *     defaults + persistence through loadStoredState/saveState
  *   - albumNeedsDiscRepair detection (legacy multi-disc vs single-disc, new
  *     format, mixed, invalid) and repairStaleDiscs() with a mocked fetchAlbum
@@ -223,7 +223,7 @@ console.log('\n== unit: state defaults + persistence ==');
   fresh.win.loadStoredState();
   eq('defaults: state.autoChangeDisc false', fresh.E.state.autoChangeDisc, false);
   eq('defaults: player.disc = 1', fresh.E.player.disc, 1);
-  eq('defaults: inspect page/selectedDisc/discOutDisc', [fresh.E.inspect.page, fresh.E.inspect.selectedDisc, fresh.E.inspect.discOutDisc, fresh.E.inspect.discOut], [0, 1, null, false]);
+  eq('defaults: inspect page/selectedDisc', [fresh.E.inspect.page, fresh.E.inspect.selectedDisc], [0, 1]);
 
   const storage = makeStorage();
   const env = makeCoreEnv({ storage });
