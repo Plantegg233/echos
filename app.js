@@ -2426,6 +2426,21 @@
         { transform: 'rotateZ(0deg) rotateY(0deg) rotateX(0deg)' }
       ], { duration: DUR, easing: 'cubic-bezier(.34,.6,.3,1)', fill: 'both' }));
       flatTimer = window.setTimeout(function () { if (!settled) root.classList.add('is-flat'); }, DUR * 0.5);
+      /* batch5 #2: fold the clone's turned leaves back onto the right stack
+         (same fold as flyShelfReturn / the live rig, no skipped transition) so
+         no phantom page sticks out past the cover while the base dissolves
+         into the flat tile on the wall. */
+      const clonePages = model.querySelectorAll('.cd-page');
+      if (clonePages.length) {
+        window.setTimeout(function () {
+          if (settled) return;
+          for (let i = 0; i < clonePages.length; i++) {
+            clonePages[i].style.transition = 'none';
+            clonePages[i].classList.remove('is-flipped');
+            clonePages[i].style.setProperty('--page-z', '12px');
+          }
+        }, 60);
+      }
       if (lid) {
         anims.push(lid.animate([
           { transform: origin.lid },
@@ -6137,6 +6152,12 @@
         updateEdgePeek();
         await wait(reduceMotion.matches ? 30 : 800);
       }
+      /* batch5 #1: Put away all / brand logo must check the sleeve's inner
+         pages before sending the platter disc home: when the case is turned
+         away (inner pages/back facing the viewer), swing it back to the
+         reading pose first, otherwise the disc clips through the boards. */
+      await faceCaseForDisc(album, deckDiscNo);
+      if (album && caseIsMulti(album)) inspect.selectedDisc = deckDiscNo;
       /* sample the platter disc's true 3-D pose before hiding it; the platter
          disc is hidden with no fade while the flying copy is born in the same frame */
       const source = deckDiscInfo();
