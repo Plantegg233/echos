@@ -194,8 +194,19 @@
      of the story in one top-to-bottom pass while the paragraph's growing height
      slides the track list down; the reading position is kept (scroll anchored).
      There is no way back to the folded state in this view — closing and
-     reopening the liner starts folded again. */
-  var LINER_FOLD_CHARS = 500;
+     reopening the liner starts folded again.
+
+     Tunables for m10592-6 ("增加150最小字数"; user confirmed m10699:
+     "默认650字，点击「显示更多」后显示全部原文"):
+       LINER_FOLD_CHARS  preview length before "… 显示更多" (500 + 150 = 650).
+       LINER_FOLD_MIN    guard so a mis-configured CHARS can never fold really
+                         short stories; the effective fold point is
+                         Math.max(CHARS, MIN).
+     With the values below a story folds only when it is longer than 650
+     characters, the preview is exactly 650 code points, and expanding shows
+     the stored text verbatim with no ellipsis truncation. */
+  var LINER_FOLD_CHARS = 650;
+  var LINER_FOLD_MIN = 150;
   var LINER_REVEAL_STEP = 34;
   var linerFullText = '';
   var linerExpanded = false;
@@ -471,17 +482,16 @@
      story is expanded. */
   function linerFoldPlan(text) {
     var chars = Array.from ? Array.from(text) : text.split('');
-    if (chars.length <= LINER_FOLD_CHARS) return null;
-    var cut = LINER_FOLD_CHARS;
-    var wordChar = /[A-Za-z0-9\u00C0-\u024F']/;
-    if (wordChar.test(chars[cut - 1]) && wordChar.test(chars[cut])) {
-      var floor = Math.max(0, cut - 28);
-      for (var i = cut - 1; i >= floor; i--) {
-        if (/\s/.test(chars[i])) { cut = i; break; }
-      }
-    }
-    while (cut > 0 && /[\s,;:，、；：]/.test(chars[cut - 1])) cut--;
-    if (cut < 1) cut = LINER_FOLD_CHARS;
+    /* m10592-6 / m10699: a story folds only past the effective fold point
+       (max of the two constants) and the preview is exactly LINER_FOLD_CHARS
+       code points, so the "650字" default is deterministic.  No word-boundary
+       or punctuation trimming: the "… 显示更多" control marks the cut and
+       expanding renders the stored text verbatim (renderLinerReveal finishes a
+       word that straddles the cut inside the static prefix, so the cut word is
+       never split across nodes). */
+    var limit = Math.max(LINER_FOLD_CHARS, LINER_FOLD_MIN);
+    if (chars.length <= limit) return null;
+    var cut = Math.min(LINER_FOLD_CHARS, chars.length - 1);
     return { showLen: cut, shown: chars.slice(0, cut).join(''), total: chars.length };
   }
 
@@ -512,7 +522,14 @@
   function renderLinerReveal(body, plan) {
     var chars = Array.from(linerFullText);
     var frag = doc.createDocumentFragment();
-    frag.appendChild(doc.createTextNode(plan.shown));
+    /* The folded preview is exactly LINER_FOLD_CHARS code points, so it may end
+       in the middle of a Latin word.  In the expanded view finish that word in
+       the static prefix: the word then lives in one node and can never be
+       line-broken mid-word at the prefix / first-chunk edge. */
+    var wordChar = /[A-Za-z0-9\u00C0-\u024F']/;
+    var start = plan.showLen;
+    while (start < chars.length && wordChar.test(chars[start - 1]) && wordChar.test(chars[start])) start++;
+    frag.appendChild(doc.createTextNode(chars.slice(0, start).join('')));
     var chunk = '';
     var index = 0;
     var flush = function () {
@@ -525,9 +542,15 @@
       chunk = '';
       index++;
     };
-    for (var i = plan.showLen; i < chars.length; i++) {
+    for (var i = start; i < chars.length; i++) {
       chunk += chars[i];
-      if (chars[i] === '\n' || chunk.length >= LINER_REVEAL_STEP) flush();
+      var next = chars[i + 1];
+      /* Prefer a whitespace boundary so a Latin word is never split between
+         two chunks (and therefore never broken across lines at a span edge).
+         CJK has no spaces, so a chunk simply runs to 34–46 code points; an
+         unbroken token (a URL, an id) is cut only once it grows past that. */
+      var longChunk = chunk.length >= LINER_REVEAL_STEP;
+      if (chars[i] === '\n' || (longChunk && (!next || /\s/.test(next) || chunk.length >= LINER_REVEAL_STEP + 12))) flush();
     }
     flush();
     body.textContent = '';
@@ -604,13 +627,16 @@
       /* nothing to slide (e.g. the hidden tail fits on the same last line):
          settle at once so the anchor override and inline height do not linger */
       if (Math.abs(to - from) < 0.5) { finishLinerExpand(); return; }
+      /* 0.5s for ordinary stories; a little longer only when full-length
+         liner notes add many lines, so the line-by-line wipe stays readable */
+      var dur = Math.max(0.5, Math.min(1.2, 0.34 + (to - from) / 3200));
       body.style.height = from + 'px';
       void body.offsetHeight;
-      body.style.transition = 'height .5s cubic-bezier(.22, .75, .2, 1)';
+      body.style.transition = 'height ' + dur.toFixed(2) + 's cubic-bezier(.22, .75, .2, 1)';
       body.style.height = to + 'px';
       if (scroll) scroll.scrollTop = anchor;
       body.addEventListener('transitionend', onLinerExpandEnd);
-      linerExpandTimer = window.setTimeout(finishLinerExpand, 680);
+      linerExpandTimer = window.setTimeout(finishLinerExpand, dur * 1000 + 260);
     };
     if (reduce) { start(); return; }
     /* the ellipsis and "显示更多" fade out first, then the rest appears */
@@ -1134,6 +1160,9 @@
     resetZoom: resetZoom,
     toggleFullscreen: fsToggle,
     get zoom() { return rigZoom; },
-    get readerOpen() { return linerOpen; }
+    get readerOpen() { return linerOpen; },
+    /* folding tunables (m10592-6), readable for QA / probes */
+    get linerFoldChars() { return LINER_FOLD_CHARS; },
+    get linerFoldMin() { return LINER_FOLD_MIN; }
   };
 })();

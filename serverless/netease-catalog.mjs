@@ -15,7 +15,9 @@ import { RecommendationStoreError } from './recommendations.mjs';
 
 export const SEARCH_DEFAULT_LIMIT = 12;
 export const SEARCH_MAX_LIMIT = 30;
-export const DESCRIPTION_MAX_CHARS = 600;
+// Keep album descriptions whole (safety cap only) so the story view can show the
+// full text; 600 used to cut real album stories short.
+export const DESCRIPTION_MAX_CHARS = 20000;
 
 const API_BASE = 'https://music.163.com';
 const SEARCH_TTL_MS = 10 * 60 * 1000;
@@ -616,8 +618,9 @@ export async function getAlbum(env, rawId, options = {}) {
   if (!/^\d{1,15}$/.test(id)) throw new RecommendationStoreError('Album id must be a number.');
 
   const now = nowOf(options);
-  /* v2: tracks gained `disc` and album tags may be backfilled from song genres. */
-  const cacheKey = `album|v2|${id}`;
+  /* v3: album description keeps the full story (v2 cached the 600-char cut);
+     tracks gained `disc` and album tags may be backfilled from song genres. */
+  const cacheKey = `album|v3|${id}`;
   const hit = cacheGet(cacheKey, now);
   if (hit) {
     const before = Array.isArray(hit.tags) ? hit.tags.length : 0;

@@ -416,9 +416,11 @@
     /* v112 batch3 #13: flight clones of a sleeve carry the same printed leaves
        as the open inspect rig (folded at opts.page), so the page art never
        vanishes while the lid closes on the way back to the shelf. */
+    /* v112 batch7 #1: single-disc flight clones (shelf/wall return) also carry
+       the tray-page art so it no longer vanishes the moment the rig hands off. */
     const inner = multi && opts.tray
       ? casePagesMarkup(album, opts.page || 0, { live: false })
-      : (opts.tray ? caseTrayMarkup(album) : '');
+      : (opts.tray ? casePageArtMarkup(album, 1) + caseTrayMarkup(album) : '');
     return '<div class="inspect-case' + (multi ? ' is-multi' : '') + '" aria-hidden="true">' +
       '<div class="insp-base' + (multi ? ' is-multidisc' : '') + '">' +
         '<div class="ib-face ib-front">' + (multi ? caseInsideBackMarkup(album, opts) : '') + '</div>' +
@@ -5265,6 +5267,16 @@
         await caseEnsureOnTop(album, newDisc);
         if (seq !== swapSeq) return false;
       } else {
+        /* batch7 #2: a sleeve turned away from the viewer must first turn back to
+           face the room (and, when needed, to the old disc's page) before the
+           current disc is sent home — otherwise the flight clips through the
+           cover. caseFaceViewer resolves once the case is front-facing, so the
+           ensure below is then a same-page no-op; never run the two concurrently
+           or both would drive the page turn. */
+        if (caseFacingAway()) {
+          await faceCaseForDisc(album, oldDisc);
+          if (seq !== swapSeq) return false;
+        }
         if (carriedGhost) {
           /* hold the carried disc just above the platter while its predecessor leaves */
           const hold = deckDiscInfo();
@@ -7862,6 +7874,26 @@
   let searchPresetsHidden = false;
   let searchSuggestAnimSeq = 0;
   let searchSuggestTimer = 0;
+  let searchSuggestOnEnd = null;
+
+  function searchPresetsHiddenKey() {
+    try {
+      const keys = window.Echos && window.Echos.keys;
+      if (keys && keys.SEARCH_PRESETS_HIDDEN_KEY) return keys.SEARCH_PRESETS_HIDDEN_KEY;
+    } catch (err) { /* ignore */ }
+    return 'echos.v2.searchPresetsHidden';
+  }
+
+  function loadSearchPresetsHidden() {
+    try { return window.localStorage.getItem(searchPresetsHiddenKey()) === '1'; } catch (err) { return false; }
+  }
+
+  function saveSearchPresetsHidden(hidden) {
+    try {
+      const key = searchPresetsHiddenKey();
+      if (hidden) window.localStorage.setItem(key, '1'); else window.localStorage.removeItem(key);
+    } catch (err) { /* storage unavailable: keep the in-memory flag */ }
+  }
 
   function loadSearchHistory() {
     const out = [];
@@ -7894,16 +7926,19 @@
   function renderSearchSuggest() {
     const el = dom.searchSuggest;
     if (!el) return;
+    /* batch7 #3: only mark the row as two-row when there is history to show;
+       with no history (initial or after clearing) clear+presets stay on one row. */
+    el.classList.toggle('has-history', searchHistory.length > 0);
     const old = el.querySelectorAll('.search-history-item');
     for (let i = 0; i < old.length; i++) old[i].remove();
-    const firstPreset = el.querySelector('.search-suggest-preset');
+    const anchor = el.querySelector('.search-suggest-gap') || el.querySelector('.search-suggest-preset');
     searchHistory.forEach(function (q) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'search-history-item';
       btn.dataset.q = q;
       btn.textContent = q;
-      el.insertBefore(btn, firstPreset);
+      el.insertBefore(btn, anchor);
     });
     const presets = el.querySelectorAll('.search-suggest-preset');
     for (let i = 0; i < presets.length; i++) presets[i].hidden = searchPresetsHidden;
@@ -7919,8 +7954,10 @@
     if (searchHistory.length > SEARCH_HISTORY_MAX) searchHistory.length = SEARCH_HISTORY_MAX;
     saveSearchHistory();
     if (!searchOpen) return;
+    const wrap = dom.searchSuggest;
+    const before = wrap ? wrap.getBoundingClientRect().height : 0;
     renderSearchSuggest();
-    setSearchSuggestOpen(true);
+    setSearchSuggestOpen(true, { fromHeight: before });
   }
 
   function setSearchSuggestOpen(open, opts) {
@@ -7929,18 +7966,40 @@
     opts = opts || {};
     const seq = ++searchSuggestAnimSeq;
     const show = !!open;
+    const clearAnim = function () {
+      if (searchSuggestOnEnd) {
+        el.removeEventListener('transitionend', searchSuggestOnEnd);
+        searchSuggestOnEnd = null;
+      }
+      window.clearTimeout(searchSuggestTimer);
+      searchSuggestTimer = 0;
+    };
+    clearAnim();
     if (opts.instant || reduceMotion.matches) {
       el.classList.toggle('is-collapsed', !show);
       if (show) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true');
       el.style.height = '';
       return;
     }
+    /* batch7 #3: when the row is already open and only its content changed, start
+       from the height currently on screen and glide to the new one instead of
+       collapsing to 0 and re-expanding — an unchanged row (history going from 2 to
+       3 entries without wrapping) stays put and the results below do not jump.
+       `opts.fromHeight` is captured before the DOM is rewritten. */
+    const wasCollapsed = el.classList.contains('is-collapsed');
     if (show) {
+      const before = opts.fromHeight != null && isFinite(opts.fromHeight)
+        ? Math.max(0, Number(opts.fromHeight))
+        : el.getBoundingClientRect().height;
       el.classList.remove('is-collapsed');
       el.removeAttribute('aria-hidden');
       el.style.height = 'auto';
       const target = el.scrollHeight;
-      el.style.height = '0px';
+      if (!wasCollapsed && Math.abs(target - before) <= 0.5) {
+        el.style.height = '';
+        return;
+      }
+      el.style.height = (wasCollapsed ? 0 : before) + 'px';
       void el.offsetWidth;
       el.style.height = target + 'px';
     } else {
@@ -7951,29 +8010,37 @@
       el.setAttribute('aria-hidden', 'true');
       el.style.height = '0px';
     }
+    const settle = function () {
+      clearAnim();
+      if (seq !== searchSuggestAnimSeq) return;
+      el.style.height = '';
+    };
     const onEnd = function (e) {
       if (e.target !== el || e.propertyName !== 'height') return;
       settle();
     };
-    const settle = function () {
-      if (seq !== searchSuggestAnimSeq) return;
-      el.style.height = '';
-      el.removeEventListener('transitionend', onEnd);
-      window.clearTimeout(searchSuggestTimer);
-    };
+    searchSuggestOnEnd = onEnd;
     el.addEventListener('transitionend', onEnd);
-    window.clearTimeout(searchSuggestTimer);
     searchSuggestTimer = window.setTimeout(function () {
-      if (seq === searchSuggestAnimSeq && el.style.height && el.style.height !== 'auto') el.style.height = '';
+      if (seq === searchSuggestAnimSeq && el.style.height && el.style.height !== 'auto') settle();
     }, 640);
   }
 
   function clearSearchHistory() {
+    /* batch7 #4: deleting the row also hides the presets for good — persisted
+       under SEARCH_PRESETS_HIDDEN_KEY so reopening / reloading keeps them gone
+       (only clearing the site/info cache brings them back). */
     searchPresetsHidden = true;
+    saveSearchPresetsHidden(true);
     searchHistory = [];
     saveSearchHistory();
-    renderSearchSuggest();
+    /* batch7 #3/#4: collapse FIRST while the DOM still holds the old row, so
+       setSearchSuggestOpen(false) measures the real current height (118/80/42)
+       and the results below glide up over the 0.42s height transition; only
+       then drop the history nodes / hide the presets / toggle has-history while
+       the inline height is already pinned at 0px. */
     setSearchSuggestOpen(false);
+    renderSearchSuggest();
     if (searchOpen && dom.searchInput) {
       try { dom.searchInput.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
     }
@@ -7997,7 +8064,7 @@
     dom.searchLayer.inert = false;
     void dom.searchLayer.offsetWidth;
     dom.searchLayer.classList.add('is-open');
-    searchPresetsHidden = false;
+    searchPresetsHidden = loadSearchPresetsHidden();
     searchHistory = loadSearchHistory();
     renderSearchSuggest();
     setSearchSuggestOpen(searchSuggestHasItems(), { instant: true });

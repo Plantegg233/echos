@@ -14,6 +14,11 @@
   /* 1.1.2 batch 6: local search history (JSON string array, newest first).
      「清除信息缓存」 also drops this key; resetSite() already covers all echos.*. */
   const SEARCH_HISTORY_KEY = STORAGE_KEY + '.searchHistory';
+  /* 1.1.2 batch 7: "默认预设已全部隐藏" marker written by app.js clearSearchHistory
+     (value '1'); the key being absent means the default presets are visible again.
+     「清除信息缓存」 drops it together with the search history so both the history
+     and the hidden-preset state are reset. */
+  const SEARCH_PRESETS_HIDDEN_KEY = STORAGE_KEY + '.searchPresetsHidden';
   const IS_FILE = location.protocol === 'file:';
   /* The standalone build is marked in its <head>. Treat it as remote-capable
      no matter how it is opened: file://, an HTTP preview, a chat app's
@@ -479,6 +484,12 @@
     } catch (err) {
       throw new Error('无法写入本地缓存，刷新失败。');
     }
+    /* 1.1.2 batch 7: a successful 「清除信息缓存」 also clears the local search
+       history and the "presets hidden" marker, so opening search afterwards shows
+       neither the old history nor a preset-less list. Done only after the info
+       cache was written: a failed refresh leaves search data untouched. */
+    try { localStorage.removeItem(SEARCH_HISTORY_KEY); } catch (err) { /* ignore */ }
+    try { localStorage.removeItem(SEARCH_PRESETS_HIDDEN_KEY); } catch (err) { /* ignore */ }
     infoCache = next;
     saveState();
     buildCatalog();
@@ -486,12 +497,13 @@
   }
 
   /* 「清除信息缓存」: drop the info cache (palettes fall back to the base
-     records) AND the local search history. Other echos.* data (library state,
-     NetEase auth/session, recommendations, …) is left untouched — only
-     resetSite() wipes everything under `echos.`. */
+     records), the local search history AND the "presets hidden" marker. Other
+     echos.* data (library state, NetEase auth/session, recommendations, …) is
+     left untouched — only resetSite() wipes everything under `echos.`. */
   function clearInfo() {
     try { localStorage.removeItem(INFO_KEY); } catch (err) { /* ignore */ }
     try { localStorage.removeItem(SEARCH_HISTORY_KEY); } catch (err) { /* ignore */ }
+    try { localStorage.removeItem(SEARCH_PRESETS_HIDDEN_KEY); } catch (err) { /* ignore */ }
     infoCache = { version: 1, albums: {} };
     if (libraryLoaded || seedAlbums.length || customAlbums.length) buildCatalog();
   }
@@ -753,6 +765,28 @@
     return '';
   }
 
+  /* ---- legacy 600-char description snapshots ------------------------------
+     Old server/serverless/client normalizers cut album descriptions at 600
+     characters and appended "…". Such archives cannot be un-cut locally; they
+     are refetched by neteaseId and the full description replaces the old one.
+     The fingerprint is deliberately narrow: a 550..600-char string ending in
+     "…" is what the old cleanDescription produced. Single short descriptions
+     (even a genuine trailing "…") are never flagged, and seeds are bundled
+     data that is already full. */
+  function looksTruncatedDescription(text) {
+    if (typeof text !== 'string') return false;
+    if (text.length < 550 || text.length > 600) return false;
+    return /…$/.test(text);
+  }
+
+  /* true for a saved custom album whose description still carries the old
+     600-char cut and that can be refetched from NetEase by its neteaseId */
+  function albumNeedsDescriptionRefresh(album) {
+    if (!album || album.isSeed) return false;
+    if (!looksTruncatedDescription(album.description)) return false;
+    return !!repairNeteaseId(album);
+  }
+
   function normalizeRepairedTracks(rawTracks, fallbackArtist) {
     const list = [];
     (Array.isArray(rawTracks) ? rawTracks : []).forEach(function (t) {
@@ -777,7 +811,11 @@
   }
 
   let discRepairPromise = null;
-  /* refetch stale custom albums and persist the restored tracks.
+  /* refetch stale custom albums and persist the restored tracks / full story.
+     Two reasons a saved custom album is refetched by neteaseId:
+       - its tracks came from an old multi-disc snapshot (missing disc / bad
+         order) — albumNeedsDiscRepair;
+       - its description carries the old 600-char cut — albumNeedsDescriptionRefresh.
      options.fetchAlbum(id, album) may inject a loader (tests); it returns the
      album API payload (or an already-normalised album). Returns
      { repaired:[albumId,...], failed:[albumId,...] }. */
@@ -790,19 +828,28 @@
     const run = (async function () {
       const repaired = [];
       const failed = [];
-      const targets = customAlbums.filter(albumNeedsDiscRepair);
+      const targets = customAlbums.filter(function (album) {
+        return albumNeedsDiscRepair(album) || albumNeedsDescriptionRefresh(album);
+      });
       for (let i = 0; i < targets.length; i++) {
         const album = targets[i];
         const nid = repairNeteaseId(album);
         if (!nid) { failed.push(album.id); continue; }
+        const needDisc = albumNeedsDiscRepair(album);
+        const needStory = albumNeedsDescriptionRefresh(album);
         try {
           const data = await fetchAlbum(nid, album);
           const detail = data && data.album && typeof data.album === 'object' ? data.album : data;
           const rawTracks = detail && Array.isArray(detail.tracks) ? detail.tracks : null;
           const fixed = rawTracks ? normalizeRepairedTracks(rawTracks, album.artist) : [];
-          if (!fixed.length) { failed.push(album.id); continue; }
+          /* the story is applied only when the refetch returned a full text */
+          const nextStory = detail && typeof detail.description === 'string' ? detail.description.trim() : '';
+          const storyOk = !needStory || (!!nextStory && nextStory !== album.description && !looksTruncatedDescription(nextStory));
+          const tracksOk = !needDisc || fixed.length > 0;
+          if (!storyOk || !tracksOk) { failed.push(album.id); continue; }
           /* mutate only after a complete refetch succeeded */
-          album.tracks = fixed;
+          if (needDisc) album.tracks = fixed;
+          if (needStory) album.description = nextStory;
           repaired.push(album.id);
         } catch (err) {
           failed.push(album.id);
@@ -1173,7 +1220,9 @@
   }
   function netCleanDescription(raw, maxLen) {
     if (typeof raw !== 'string') return '';
-    maxLen = maxLen || 600;
+    /* keep the whole album story (safety cap only); 600 used to cut off the
+       "显示更多" text. An explicit maxLen still wins for callers that want a cut. */
+    maxLen = maxLen || 20000;
     let s = raw.replace(/\r\n?/g, '\n');
     s = s.replace(/<\s*(script|style)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, ' ');
     s = s.replace(/<\s*br\s*\/?\s*>/gi, '\n');
@@ -2098,7 +2147,7 @@
      simply references these identifiers; window.Echos is a small debug hook) */
   window.Echos = {
     version: '1.1.2',
-    keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, INFO_KEY: INFO_KEY, SEARCH_HISTORY_KEY: SEARCH_HISTORY_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
+    keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, INFO_KEY: INFO_KEY, SEARCH_HISTORY_KEY: SEARCH_HISTORY_KEY, SEARCH_PRESETS_HIDDEN_KEY: SEARCH_PRESETS_HIDDEN_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
     get networkMode() { return NET.mode; },
     resolveNetworkMode: resolveNetworkMode,
     state: state, get catalog() { return catalog; }, get player() { return player; },
@@ -2115,6 +2164,7 @@
     tracksByDisc: tracksByDisc,
     firstIndexOfDisc: firstIndexOfDisc,
     albumNeedsDiscRepair: albumNeedsDiscRepair,
+    albumNeedsDescriptionRefresh: albumNeedsDescriptionRefresh,
     repairStaleDiscs: repairStaleDiscs,
     saveState: saveState,
     fmtTime: fmtTime, shortError: shortError

@@ -518,15 +518,15 @@ async function localServerTests() {
       mock.stats.album === 3 && mock.stats.songtag === 10,
       JSON.stringify({ stats: mock.stats, xcache: r.headers.get('x-cache') }));
 
-    // New cache disk entry for 8001 was written under the v4 key (contains disc + tags).
-    const v4Key = 'v4\u00008001';
-    const v4Hash = crypto.createHash('sha256').update(v4Key).digest('hex');
-    let v4Raw = null;
-    try { v4Raw = JSON.parse(await fsp.readFile(path.join(albumCacheDir, `${v4Hash}.json`), 'utf8')); } catch { /* missing */ }
-    check('local cache: v4 album entry persisted with disc tracks and backfilled tags',
-      !!(v4Raw && v4Raw.data && v4Raw.data.tracks && v4Raw.data.tracks.every((t) => Number.isInteger(t.disc)) &&
-        sameMembers(v4Raw.data.tags, ['流行-华语流行', '嘻哈说唱-中文说唱'])),
-      v4Raw ? JSON.stringify(v4Raw.data && { tags: v4Raw.data.tags, tracks: v4Raw.data.tracks }) : 'missing v4 cache file');
+    // New cache disk entry for 8001 was written under the current (v5) key (disc + tags + full description).
+    const v5Key = 'v5\u00008001';
+    const v5Hash = crypto.createHash('sha256').update(v5Key).digest('hex');
+    let v5Raw = null;
+    try { v5Raw = JSON.parse(await fsp.readFile(path.join(albumCacheDir, `${v5Hash}.json`), 'utf8')); } catch { /* missing */ }
+    check('local cache: v5 album entry persisted with disc tracks and backfilled tags',
+      !!(v5Raw && v5Raw.data && v5Raw.data.tracks && v5Raw.data.tracks.every((t) => Number.isInteger(t.disc)) &&
+        sameMembers(v5Raw.data.tags, ['流行-华语流行', '嘻哈说唱-中文说唱'])),
+      v5Raw ? JSON.stringify(v5Raw.data && { tags: v5Raw.data.tags, tracks: v5Raw.data.tracks }) : 'missing v5 cache file');
   } finally {
     try { child.kill(); } catch { /* already gone */ }
     await mock.close();

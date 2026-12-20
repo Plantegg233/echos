@@ -403,6 +403,8 @@ try {
     localStorage.setItem('echos.test.other', 'x');
     localStorage.setItem('test.keep', 'keep-untouched');
     sessionStorage.setItem('test.session.keep', 'skeep');
+    localStorage.setItem('echos.v2.searchHistory', JSON.stringify(['周杰伦', 'The Wall', '晴天']));
+    localStorage.setItem('echos.v2.searchPresetsHidden', '1');
     window.__paletteCalls = 0;
     window.EchosPalette.extractFromUrl = function (url, timeoutMs, salt) {
       window.__paletteCalls += 1;
@@ -458,6 +460,8 @@ try {
       keep: localStorage.getItem('test.keep'), sessionKeep: sessionStorage.getItem('test.session.keep'),
       reloads: Number(sessionStorage.getItem('__dataTestReloads')) || 0,
       labels: labels, visitor: localStorage.getItem('echos.v2.community.visitor'),
+      searchHistory: localStorage.getItem('echos.v2.searchHistory'),
+      searchPresetsHidden: localStorage.getItem('echos.v2.searchPresetsHidden'),
       panelOpen: !!document.querySelector('#communityLayer.is-open'),
       errorText: document.getElementById('communityDataError') ? document.getElementById('communityDataError').textContent : null
     };
@@ -465,6 +469,7 @@ try {
   check('real refresh: echos.v2.info written with version 1 and 3 albums', post.hasInfo && post.version === 1 && post.albumCount === 3, JSON.stringify({ hasInfo: post.hasInfo, version: post.version, albumCount: post.albumCount }));
   check('real refresh: entry has fresh artSeed/paletteSalt + stub palette', !!post.first && typeof post.first.artSeed === 'number' && typeof post.first.paletteSalt === 'number' && post.first.palette && post.first.palette.bg === '#221E1A' && post.first.palette.source === 'cover', JSON.stringify(post.first && { artSeed: post.first.artSeed, paletteSalt: post.first.paletteSalt, bg: post.first.palette && post.first.palette.bg, source: post.first.palette && post.first.palette.source, keys: post.first.keys }));
   check('real refresh: local sentinels survive (info cache only)', post.sentinel === 'keep' && post.other === 'x' && post.keep === 'keep-untouched', JSON.stringify({ sentinel: post.sentinel, other: post.other, keep: post.keep }));
+  check('real refresh (batch 7): 清除信息缓存 also removes echos.v2.searchHistory + echos.v2.searchPresetsHidden', post.searchHistory === null && post.searchPresetsHidden === null, JSON.stringify({ history: post.searchHistory, hidden: post.searchPresetsHidden }));
   check('real refresh: exactly one extra reload (2 total)', post.reloads === 2, post.reloads);
   check('real refresh: staged progress labels captured (0/3 → 1/3 → 2/3 → 正在刷新页面…)',
     post.labels.some((l) => /^R:正在刷新 0\/3…/.test(l)) && post.labels.some((l) => /^R:正在刷新 1\/3…/.test(l)) && post.labels.some((l) => /^R:正在刷新 2\/3…/.test(l)) && post.labels.some((l) => /^R:正在刷新页面…/.test(l)),

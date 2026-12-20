@@ -219,8 +219,8 @@ try {
   }
 } finally { stopServer(def); }
 
-/* ---- 5. direct .cache/netease read for v4 entries ---- */
-console.log('\n== .cache/netease/album files (v4 entries) ==');
+/* ---- 5. direct .cache/netease read for v5 entries ---- */
+console.log('\n== .cache/netease/album files (v5 entries) ==');
 try {
   const dir = path.join(ROOT, '.cache', 'netease', 'album');
   const files = await fsp.readdir(dir);
@@ -232,16 +232,16 @@ try {
     } catch (e) { /* skip non-json */ }
   }
   for (const a of ALBUMS) {
-    const key = `v4\u0000${a.id}`;
+    const key = `v5\u0000${a.id}`;
     const e = byKey[key];
-    if (!e) { check(`cache v4 album ${a.id} present`, false, 'missing'); continue; }
+    if (!e) { check(`cache v5 album ${a.id} present`, false, 'missing'); continue; }
     const tr = (e.data && e.data.tracks) || [];
-    check(`cache v4 album ${a.id} (${a.name})`, seq(tr) === expected[a.id].seq && discCount(tr) === expected[a.id].discs,
+    check(`cache v5 album ${a.id} (${a.name})`, seq(tr) === expected[a.id].seq && discCount(tr) === expected[a.id].discs,
       `discs=${discCount(tr)}, tracks=${tr.length}, savedAt=${e.savedAt ? new Date(e.savedAt).toISOString() : '-'}`);
   }
-  const old = Object.keys(byKey).filter((k) => /^v[23]\u0000/.test(k));
-  console.log(`info: cache keys sample: ${Object.keys(byKey).filter((k) => k.startsWith('v4')).slice(0, 3).map((k) => JSON.stringify(k)).join(', ')}`);
-  console.log(`info: old v2/v3 album cache entries still on disk = ${old.length} (ignored by server because keys are v4)`);
+  const old = Object.keys(byKey).filter((k) => /^v[234]\u0000/.test(k));
+  console.log(`info: cache keys sample: ${Object.keys(byKey).filter((k) => k.startsWith('v5')).slice(0, 3).map((k) => JSON.stringify(k)).join(', ')}`);
+  console.log(`info: old v2/v3/v4 album cache entries still on disk = ${old.length} (ignored by server because keys are v5)`);
 } catch (e) { check('.cache/netease/album readable', false, e.message); }
 
 /* ---- 6. seed data ---- */

@@ -93,10 +93,14 @@ const COVER_MAX_BYTES = 12 * 1024 * 1024;
 const UPSTREAM_MAX_BYTES = 8 * 1024 * 1024;
 const SEARCH_MAX_LIMIT = 30;
 const SEARCH_DEFAULT_LIMIT = 12;
-const DESCRIPTION_MAX_CHARS = 600;
+// Album descriptions are kept whole so the story view ("显示更多") can show
+// every character; this is only a safety cap against pathological upstream
+// payloads (it used to be 600, which silently cut real album stories).
+const DESCRIPTION_MAX_CHARS = 20000;
 // Bump whenever normalized payloads change shape or value semantics: it is part of
 // the search/album cache keys so older on-disk entries are simply ignored.
-const NORMALIZATION_VERSION = 4;
+// 5: full album description (v4 cached the 600-char truncated text).
+const NORMALIZATION_VERSION = 5;
 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';

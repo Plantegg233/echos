@@ -954,8 +954,19 @@ html[data-theme="night"] .deck-shadow { background: radial-gradient(ellipse at 5
 .search-submit { flex: none; height: 36px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--line-strong); background: transparent; color: var(--ink); font-family: var(--font-sans); font-size: 11.5px; font-weight: 500; letter-spacing: .02em; cursor: pointer; transition: background .3s, color .3s, border-color .3s, opacity .3s; -webkit-appearance: none; appearance: none; }
 .search-submit:hover { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .search-submit.is-loading { opacity: .55; pointer-events: none; }
-.search-suggest { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; margin-left: -6px; margin-right: -6px; margin-bottom: -6px; padding: 6px; flex: none; overflow: hidden; transition: height .42s var(--ease), margin-top .42s var(--ease), margin-bottom .42s var(--ease), padding-top .42s var(--ease), padding-bottom .42s var(--ease), opacity .28s var(--ease); }
+.search-suggest { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 12px; margin-left: -6px; margin-right: -6px; margin-bottom: -6px; padding: 6px; flex: none; overflow: hidden; transition: height .42s var(--ease), margin-top .42s var(--ease), margin-bottom .42s var(--ease), padding-top .42s var(--ease), padding-bottom .42s var(--ease), opacity .28s var(--ease); }
 .search-suggest.is-collapsed { height: 0; margin-top: 0; margin-bottom: 0; padding-top: 0; padding-bottom: 0; opacity: 0; pointer-events: none; }
+/* batch7 #3: history gets its own row above the presets, but only while history
+   exists (.has-history). The zero-height gap span is a flex-basis:100% line of
+   its own between the two rows; row-gap is folded into the first row's bottom
+   margin so history→preset spacing stays 8px and the two-row box measures 80px
+   (30 + 8 + 30 + 6+6 padding). With no history the span is hidden and
+   clear+presets stay on one 42px row. */
+.search-suggest-gap { display: none; }
+.search-suggest.has-history { row-gap: 0; }
+.search-suggest.has-history .search-suggest-gap { display: block; flex: 0 0 100%; height: 0; }
+.search-suggest.has-history > .search-suggest-clear,
+.search-suggest.has-history > .search-history-item { margin-bottom: 8px; }
 .search-suggest button { height: 30px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink-soft); font-size: 11px; letter-spacing: .01em; cursor: pointer; transition: color .25s, border-color .25s, transform .3s, background .25s; -webkit-appearance: none; appearance: none; }
 .search-suggest button:hover { color: var(--ink); border-color: var(--ink-soft); transform: translateY(-1px); }
 .search-suggest button.search-suggest-clear { width: 30px; padding: 0; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-faint); }
@@ -1105,6 +1116,9 @@ html[data-theme="night"] .search-status.is-error { color: #ff9d7a; }
   .dock-actions { flex-wrap: wrap; justify-content: center; }
   .search-panel { margin-top: 5vh; width: 90vw; }
   .search-suggest { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
+  .search-suggest.has-history .search-suggest-gap { display: none; }
+  .search-suggest.has-history > .search-suggest-clear,
+  .search-suggest.has-history > .search-history-item { margin-bottom: 0; }
   .search-suggest::-webkit-scrollbar { display: none; }
   .result-meta { display: none; }
   .result-title { font-size: 19px; }

@@ -12,7 +12,9 @@
  *     fallback, albums without a cover, empty eligible set, onProgress throwing
  *   - refresh rejects before boot / when echos.v2.info cannot be written, and
  *     leaves stored + in-memory overrides untouched on a failed write
- *   - clear(): drops echos.v2.info + echos.v2.searchHistory only (1.1.2 batch 6)
+ *   - successful refresh also drops echos.v2.searchHistory + echos.v2.searchPresetsHidden
+ *     (1.1.2 batch 7 「清除信息缓存」); a failed refresh keeps both
+ *   - clear(): drops echos.v2.info + echos.v2.searchHistory + echos.v2.searchPresetsHidden
  *     and falls back to base palettes; other echos.* / non-echos keys stay
  *   - resetSite(): removes every `echos.*` key from localStorage + sessionStorage
  *     and leaves unrelated keys alone; returns undefined (caller reloads)
@@ -390,11 +392,19 @@ console.log('\n== main env: refresh -> info cache -> catalog merge ==');
     && typeof EI.resetSite === 'function' && EI.key === 'echos.v2.info');
   eq('Echos.keys.INFO_KEY', env.win.Echos.keys.INFO_KEY, 'echos.v2.info');
   eq('Echos.keys.SEARCH_HISTORY_KEY', env.win.Echos.keys.SEARCH_HISTORY_KEY, 'echos.v2.searchHistory');
+  eq('Echos.keys.SEARCH_PRESETS_HIDDEN_KEY', env.win.Echos.keys.SEARCH_PRESETS_HIDDEN_KEY, 'echos.v2.searchPresetsHidden');
   eq('Echos.version stays 1.1.2', env.win.Echos.version, '1.1.2');
 
   await env.boot();
   eq('eligible albums = active seeds + custom (removed seed s3 excluded)', env.win.Echos.allAlbums().map((a) => a.id).sort(), ['ne555', 's1', 's2']);
   eq('boot: no info cache yet', env.storage.getItem('echos.v2.info'), null);
+
+  /* 1.1.2 batch 7: 「清除信息缓存」 (refresh) also drops the local search history
+     and the "presets hidden" marker, while every other echos.* / non-echos key stays. */
+  env.storage.setItem('echos.v2.searchHistory', JSON.stringify(['周杰伦', 'The Wall']));
+  env.storage.setItem('echos.v2.searchPresetsHidden', '1');
+  env.storage.setItem('echos.v2.other', 'keep-other');
+  env.storage.setItem('other.key', 'keep-me');
 
   const restore = stubPalette(env, saltedHandler);
   env.calls.length = 0;
@@ -402,6 +412,12 @@ console.log('\n== main env: refresh -> info cache -> catalog merge ==');
   const progress = [];
   const result = await EI.refresh({ onProgress(p) { progress.push(p); } });
   eq('refresh result: { ok:true, count:3, failed:0 }', [result.ok, result.count, result.failed], [true, 3, 0]);
+  check('refresh (batch 7): also removes echos.v2.searchHistory + echos.v2.searchPresetsHidden',
+    env.storage.getItem('echos.v2.searchHistory') === null && env.storage.getItem('echos.v2.searchPresetsHidden') === null,
+    `history=${env.storage.getItem('echos.v2.searchHistory')} hidden=${env.storage.getItem('echos.v2.searchPresetsHidden')}`);
+  check('refresh (batch 7): leaves other echos.* + non-echos keys untouched',
+    env.storage.getItem('echos.v2.other') === 'keep-other' && env.storage.getItem('other.key') === 'keep-me',
+    `other=${env.storage.getItem('echos.v2.other')} plain=${env.storage.getItem('other.key')}`);
 
   check('progress: 4 calls (initial 0 + one per album)', progress.length === 4, JSON.stringify(progress));
   check('progress: first call is { done:0, total:3, current:"", failed:0 }',
@@ -498,6 +514,8 @@ console.log('\n== main env: refresh -> info cache -> catalog merge ==');
   /* failed write: reject + leave stored/in-memory state untouched */
   const beforeFailRaw = env.storage.getItem('echos.v2.info');
   const beforeFailSeed = env.get('s1').artSeed;
+  env.storage.setItem('echos.v2.searchHistory', JSON.stringify(['失败时保留']));
+  env.storage.setItem('echos.v2.searchPresetsHidden', '1');
   env.ctl.failInfoWrite = true;
   let writeErr = null;
   try { await EI.refresh(); } catch (err) { writeErr = err; }
@@ -505,8 +523,13 @@ console.log('\n== main env: refresh -> info cache -> catalog merge ==');
   check('refresh rejects when echos.v2.info cannot be written', writeErr && /无法写入本地缓存/.test(writeErr.message), writeErr && writeErr.message);
   eq('failed write leaves the stored info cache unchanged', env.storage.getItem('echos.v2.info'), beforeFailRaw);
   eq('failed write leaves the in-memory override unchanged', env.get('s1').artSeed, beforeFailSeed);
+  check('failed write (batch 7): search history + presets marker are NOT removed on a failed refresh',
+    env.storage.getItem('echos.v2.searchHistory') === JSON.stringify(['失败时保留']) && env.storage.getItem('echos.v2.searchPresetsHidden') === '1',
+    `history=${env.storage.getItem('echos.v2.searchHistory')} hidden=${env.storage.getItem('echos.v2.searchPresetsHidden')}`);
   const rAfterFail = await EI.refresh();
   eq('refresh works again once writing recovers', [rAfterFail.ok, rAfterFail.failed], [true, 0]);
+  check('recovered refresh (batch 7): clears the search history + presets marker',
+    env.storage.getItem('echos.v2.searchHistory') === null && env.storage.getItem('echos.v2.searchPresetsHidden') === null);
   restore();
 }
 
@@ -624,6 +647,7 @@ console.log('\n== clear(): drop the info cache + search history, keep other data
      every other echos.* key (library state, NetEase auth/session, …) and any
      unrelated origin key is left alone. */
   env.storage.setItem('echos.v2.searchHistory', JSON.stringify(['周杰伦', 'The Wall', '晴天']));
+  env.storage.setItem('echos.v2.searchPresetsHidden', '1');
   env.storage.setItem('echos.v2.netease.auth', '{"token":"keep"}');
   env.storage.setItem('echos.v2.other', 'keep-other');
   env.session.setItem('echos.session.keep', 'keep-session-echos');
@@ -632,6 +656,8 @@ console.log('\n== clear(): drop the info cache + search history, keep other data
   check('clear(): removes echos.v2.info', env.storage.getItem('echos.v2.info') === null);
   check('clear(): also removes echos.v2.searchHistory', env.storage.getItem('echos.v2.searchHistory') === null,
     String(env.storage.getItem('echos.v2.searchHistory')));
+  check('clear() (batch 7): also removes echos.v2.searchPresetsHidden', env.storage.getItem('echos.v2.searchPresetsHidden') === null,
+    String(env.storage.getItem('echos.v2.searchPresetsHidden')));
   check('clear(): returns undefined', ret === undefined);
   check('clear(): catalog falls back to the base palette + no artSeed',
     env.get('s1').palette.name === 'Base One' && typeof env.get('s1').artSeed === 'undefined' && env.album('s1').palette.name === 'Base One',
@@ -644,7 +670,8 @@ console.log('\n== clear(): drop the info cache + search history, keep other data
     `${env.storage.getItem('echos.v2.netease.auth')}/${env.storage.getItem('echos.v2.other')}/${env.session.getItem('echos.session.keep')}`);
   check('clear(): leaves unrelated origin keys untouched', env.storage.getItem('other.key') === 'keep-me');
   check('clear(): idempotent (second call is safe)', env.win.EchosInfo.clear() === undefined
-    && env.storage.getItem('echos.v2.info') === null && env.storage.getItem('echos.v2.searchHistory') === null);
+    && env.storage.getItem('echos.v2.info') === null && env.storage.getItem('echos.v2.searchHistory') === null
+    && env.storage.getItem('echos.v2.searchPresetsHidden') === null);
   eq('clear(): does not recreate the info key', env.info(), null);
   const rAgain = await env.win.EchosInfo.refresh();
   const infoAgain = env.info();
@@ -661,6 +688,7 @@ console.log('\n== resetSite(): clear every echos.* key, keep other origin data =
   stubPalette(env, saltedHandler);
   await env.win.EchosInfo.refresh();
   env.storage.setItem('echos.v2.searchHistory', JSON.stringify(['周杰伦', 'The Wall']));
+  env.storage.setItem('echos.v2.searchPresetsHidden', '1');
   env.storage.setItem('other.key', 'keep-me');
   env.session.setItem('echos.temp', 'x');
   env.session.setItem('other.session', 'keep-session');
@@ -680,6 +708,7 @@ console.log('\n== resetSite(): clear every echos.* key, keep other origin data =
   check('resetSite(): echos.v2 + echos.v2.info + echos.v2.searchHistory are gone',
     env.storage.getItem('echos.v2') === null && env.storage.getItem('echos.v2.info') === null
     && env.storage.getItem('echos.v2.searchHistory') === null);
+  check('resetSite() (batch 7): echos.v2.searchPresetsHidden is gone too', env.storage.getItem('echos.v2.searchPresetsHidden') === null);
   /* resetSite() does not touch the live catalog (community reloads right after);
      proving the in-memory infoCache was cleared: a rebuild alone drops overrides. */
   env.win.buildCatalog();

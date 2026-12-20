@@ -250,7 +250,9 @@ export function sanitizeAlbum(raw) {
     releaseDate: cleanText(raw.releaseDate, 20),
     trackCount: tracks.length,
     company: cleanText(raw.company, 200),
-    description: cleanText(raw.description || raw.desc, 4000),
+    /* keep the whole album story (same 20000 safety cap as the catalog) so a
+       recommendation snapshot never truncates the "显示更多" text */
+    description: cleanText(raw.description || raw.desc, 20000),
     tracks,
   };
 }

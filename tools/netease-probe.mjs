@@ -136,7 +136,7 @@ function assertAlbumDetail(al, expectedId) {
   check(al.releaseDate === null || /^\d{4}-\d{2}-\d{2}$/.test(al.releaseDate), 'album: releaseDate must be YYYY-MM-DD|null');
   check(Number.isInteger(al.trackCount) && al.trackCount >= 0, 'album: trackCount must be a non-negative integer');
   check(isStr(al.company), 'album: company must be a string');
-  check(isStr(al.description) && al.description.length <= 600, `album: description must be a string <= 600 chars (got ${al.description && al.description.length})`);
+  check(isStr(al.description) && al.description.length <= 20000, `album: description must be a string <= 20000 chars (got ${al.description && al.description.length})`);
   check(!/<[a-z/][^>]*>/i.test(al.description), 'album: description must be plain text (no tags)');
   check(Array.isArray(al.tags) && al.tags.length <= 6 && al.tags.every(isStr), 'album: tags must be a string array of <= 6 items');
   check(Array.isArray(al.tracks) && al.tracks.length > 0, 'album: tracks must be a non-empty array');
