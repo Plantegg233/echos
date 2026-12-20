@@ -1689,6 +1689,37 @@
     }
   }
   let caseFlipChain = Promise.resolve();
+  /* v112 batch6 m09894-2: a leaf turns through the space in front of the left
+     half of the box. If the lid is still shut at that moment it would be
+     opening at the same time as the leaf sweeps past and the two planes
+     briefly clip through each other. So a fold on a closed case first opens
+     the lid and lets it get a head start (CASE_LID_LEAD_MS) before the leaf
+     starts to turn; the lid keeps opening while the leaf follows it. */
+  const CASE_LID_LEAD_MS = 260;
+  function caseLidClosedNow() {
+    if (!inspect.albumId || !dom.inspectRig) return false;
+    if (!inspect.open) return true;
+    const caseEl = dom.inspectRig.querySelector('.inspect-case');
+    return !!(caseEl && !caseEl.classList.contains('is-open'));
+  }
+  function caseOpenLidForFlip() {
+    if (!inspect.albumId || !dom.inspectRig || !caseLidClosedNow()) return Promise.resolve(false);
+    window.clearTimeout(lidTimer);
+    lidClosing = false;
+    inspect.open = true;
+    const els = getInspectEls();
+    if (els.caseEl) {
+      els.caseEl.classList.remove('is-closing-fast');
+      els.caseEl.classList.add('is-open');
+    }
+    applySceneLayout();
+    updateEdgePeek();
+    if (scene === 'playing') syncPlayerUI(); else updateInspectDock();
+    updateTitleForStage();
+    syncReturnPrompt();
+    if (reduceMotion.matches) return Promise.resolve(true);
+    return new Promise(function (resolve) { window.setTimeout(resolve, CASE_LID_LEAD_MS); });
+  }
   /* Move the spread so `page` pages sit flipped-left. Returns a promise that
      settles once the 0.85s fold has finished (instant for reduced motion). */
   function caseSetPage(albumOrId, page, opts) {
@@ -1700,12 +1731,24 @@
     const run = function () {
       const current = caseAlbumOf(inspect.albumId) || album;
       if (!dom.inspectRig || !dom.inspectRig.querySelector('.cd-page')) return Promise.resolve();
-      inspect.page = target;
-      inspect.selectedDisc = caseTopDisc(current, target);
-      caseSyncPages();
-      updateInspectDock();
-      if (opts.instant || reduceMotion.matches) return Promise.resolve();
-      return new Promise(function (resolve) { window.setTimeout(resolve, 900); });
+      const applyPage = function () {
+        inspect.page = target;
+        inspect.selectedDisc = caseTopDisc(current, target);
+        caseSyncPages();
+        updateInspectDock();
+        if (opts.instant || reduceMotion.matches) return Promise.resolve();
+        return new Promise(function (resolve) { window.setTimeout(resolve, 900); });
+      };
+      if (caseLidClosedNow()) {
+        /* m09894-2: open the lid first and give it a head start; only then does
+           the leaf start to turn, so cover and inner page never unfold in
+           lock-step and never clip through each other. */
+        return caseOpenLidForFlip().then(function () {
+          if (!dom.inspectRig || !dom.inspectRig.querySelector('.cd-page')) return;
+          return applyPage();
+        });
+      }
+      return applyPage();
     };
     caseFlipChain = caseFlipChain.then(run, run);
     return caseFlipChain;
@@ -1826,8 +1869,12 @@
     const bookletName = fitBookletTitle ? fitBookletTitle(album.name) : album.name;
     const bookletChars = Array.from(String(album.name == null ? '' : album.name).replace(/\s+/g, ' ').trim()).length;
     const bookletClass = bookletChars > 17 ? ' is-xlong' : bookletChars > 12 ? ' is-long' : '';
+    const paletteZh = String(p.name == null ? '' : p.name).trim();
     const paletteEn = String(p.nameEn || '').trim();
-    const paletteStacked = paletteEn.split(/\s+/).filter(Boolean).length > 3;
+    /* m09894-7: vocabulary count = Chinese name (when present) + English words.
+       Three or more vocabulary items are split onto separate lines (Chinese on
+       one, English below) so the English never wraps mid-name; one/two stay inline. */
+    const paletteStacked = (paletteZh ? 1 : 0) + paletteEn.split(/\s+/).filter(Boolean).length >= 3;
     return '<div class="booklet">' +
       (back ? '<img class="booklet-art" src="' + esc(back) + '" alt="" draggable="false"' + loading + ' onerror="this.style.opacity=0">' : '') +
       '<span class="booklet-veil"></span><span class="booklet-grain"></span>' +
@@ -1837,7 +1884,11 @@
         '<p class="booklet-artist">' + esc(album.artist) + '</p>' +
         '<span class="booklet-rule"></span>' +
         (tags ? '<p class="booklet-tags">' + esc(tags) + '</p>' : '') +
-        '<div class="booklet-palette' + (paletteStacked ? ' is-stacked' : '') + '"><span class="booklet-palette-label">Palette</span><span class="booklet-palette-name">' + esc(p.name) + ' <em>' + esc(p.nameEn || '') + '</em></span><span class="booklet-dots">' +
+        '<div class="booklet-palette' + (paletteStacked ? ' is-stacked' : '') + '"><span class="booklet-palette-label">Palette</span><span class="booklet-palette-name">' +
+          (paletteStacked
+            ? '<span class="booklet-palette-zh">' + esc(p.name) + '</span><em>' + esc(p.nameEn || '') + '</em>'
+            : esc(p.name) + ' <em>' + esc(p.nameEn || '') + '</em>') +
+        '</span><span class="booklet-dots">' +
           sw.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('') +
         '</span></div>' +
         '<div class="booklet-foot"><span>Echos</span><span>' + esc(album.catalog) + '</span></div>' +
@@ -2359,9 +2410,16 @@
     return true;
   }
 
-  function flyWallReturn(album, origin, targetRect, land, page) {
+  function flyWallReturn(album, origin, targetRect, land) {
     const ar = clamp(targetRect.width / Math.max(1, targetRect.height), 0.4, 2.6);
-    const parts = buildWallStage(album, ar, { tray: true, page: page || 0 });
+    /* v112 batch6 m09894-1: the returning wall clone must be built with its
+       leaves already folded on the right stack. At hand-off the lid is already
+       swinging shut, so a clone built at the turned spread would stick its
+       turned page out to the left of the cover for a few frames and then snap
+       away — the "wrong texture flashes and disappears" seen on wall Back/logo.
+       The folded leaves still carry the page art on the right stack, matching
+       the live rig (which is folded in the same frame before the hand-off). */
+    const parts = buildWallStage(album, ar, { tray: true, page: 0 });
     const root = parts.root;
     const holder = parts.holder;
     const model = parts.model;
@@ -2426,21 +2484,6 @@
         { transform: 'rotateZ(0deg) rotateY(0deg) rotateX(0deg)' }
       ], { duration: DUR, easing: 'cubic-bezier(.34,.6,.3,1)', fill: 'both' }));
       flatTimer = window.setTimeout(function () { if (!settled) root.classList.add('is-flat'); }, DUR * 0.5);
-      /* batch5 #2: fold the clone's turned leaves back onto the right stack
-         (same fold as flyShelfReturn / the live rig, no skipped transition) so
-         no phantom page sticks out past the cover while the base dissolves
-         into the flat tile on the wall. */
-      const clonePages = model.querySelectorAll('.cd-page');
-      if (clonePages.length) {
-        window.setTimeout(function () {
-          if (settled) return;
-          for (let i = 0; i < clonePages.length; i++) {
-            clonePages[i].style.transition = 'none';
-            clonePages[i].classList.remove('is-flipped');
-            clonePages[i].style.setProperty('--page-z', '12px');
-          }
-        }, 60);
-      }
       if (lid) {
         anims.push(lid.animate([
           { transform: origin.lid },
@@ -6025,26 +6068,37 @@
     resetDiscCatch();
     const album = getAlbum(player.albumId) || getAlbum(inspect.albumId);
     const deckDiscNo = Math.max(1, Math.round(Number(player.disc) || 1));
-    /* multi-disc: the case opens straight at the page holding the returning
-       disc so the carried disc never lands on the wrong sleeve */
-    if (album && caseIsMulti(album) && caseDiscs(album).indexOf(deckDiscNo) >= 0) {
-      const wantPage = caseFlipsForDisc(album, deckDiscNo);
-      if (wantPage !== clamp(inspect.page, 0, caseMaxPage(album))) {
-        await caseSetPage(album, wantPage, { instant: true });
-      }
-      inspect.selectedDisc = deckDiscNo;
+    /* m09894-2: open the lid first; if the sleeve has to turn to the page that
+       holds the returning disc, give the lid a head start before the leaf
+       starts to turn (and wait for the whole fold to settle) so cover and
+       inner page never unfold in the same instant and clip through each other. */
+    const multiInCase = !!(album && caseIsMulti(album) && caseDiscs(album).indexOf(deckDiscNo) >= 0);
+    let needFlip = false;
+    if (multiInCase) {
+      const wantPage = Math.min(caseFlipsForDisc(album, deckDiscNo), caseMaxPage(album));
+      needFlip = wantPage !== clamp(inspect.page, 0, caseMaxPage(album));
     }
     inspect.open = true;
     const els = getInspectEls();
-    if (els.caseEl) els.caseEl.classList.add('is-open');
+    if (els.caseEl) {
+      els.caseEl.classList.remove('is-closing-fast');
+      els.caseEl.classList.add('is-open');
+    }
     applySceneLayout();
     updateEdgePeek();
+    if (scene === 'playing') syncPlayerUI(); else updateInspectDock();
     /* batch4 #4: the tray stays empty (hidden) while the case opens; the real
        tray disc is revealed in the same frame the flying ghost lands */
     if (album) caseHideDiscForFlight(deckDiscNo);
     /* batch4 #5: if the open sleeve faces away, turn it to the viewer first;
        only then aim the carried disc at the real tray pose */
     const lidOpenedAt = performance.now();
+    if (needFlip) {
+      await wait(reduceMotion.matches ? 0 : CASE_LID_LEAD_MS);
+      /* waits for the 0.85s fold to finish while the ghost hovers above the box */
+      await caseEnsureDiscOnTop(album, deckDiscNo);
+      if (album && caseIsMulti(album)) inspect.selectedDisc = deckDiscNo;
+    }
     await faceCaseForDisc(album, deckDiscNo);
     if (!d.ghost) { busy = false; inspect.locked = false; return; }
     const aim = ghostTargetPose('case');
@@ -6124,15 +6178,6 @@
     if (player.discOnDeck) {
       const album = getAlbum(player.albumId);
       const deckDiscNo = Math.max(1, Math.round(Number(player.disc) || 1));
-      /* multi-disc: turn to the page holding the playing disc before the lid
-         opens, so the disc flies home to its own tray (not the top page) */
-      if (album && caseIsMulti(album) && caseDiscs(album).indexOf(deckDiscNo) >= 0) {
-        const wantPage = caseFlipsForDisc(album, deckDiscNo);
-        if (wantPage !== clamp(inspect.page, 0, caseMaxPage(album))) {
-          await caseSetPage(album, wantPage, { instant: true });
-        }
-        inspect.selectedDisc = deckDiscNo;
-      }
       const els = getInspectEls();
       if (player.isPlaying || player.state === 'loading') {
         player.gen++;
@@ -6143,15 +6188,35 @@
         player.engine = 'none';
         player.state = 'paused';
       }
-      /* a closed case must open first: only then can the disc visibly travel
-         into its tray, and only after that does the lid fold shut again */
-      if (!inspect.open) {
+      /* m09894-2/-3: the sleeve turns to the page holding the playing disc.
+         - closed case: open the lid first and let it lead the leaf (no clipping
+           between the unfolding cover and the turning page);
+         - any case that needs a page turn: wait for the whole fold to settle
+           BEFORE the disc leaves the platter, so nothing flies while the box
+           is still turning. */
+      const multiInCase = !!(album && caseIsMulti(album) && caseDiscs(album).indexOf(deckDiscNo) >= 0);
+      let needFlip = false;
+      if (multiInCase) {
+        const wantPage = Math.min(caseFlipsForDisc(album, deckDiscNo), caseMaxPage(album));
+        needFlip = wantPage !== clamp(inspect.page, 0, caseMaxPage(album));
+      }
+      const lidWasClosed = !inspect.open || !els.caseEl || !els.caseEl.classList.contains('is-open');
+      if (lidWasClosed) {
         inspect.open = true;
-        if (els && els.caseEl) els.caseEl.classList.add('is-open');
+        if (els.caseEl) {
+          els.caseEl.classList.remove('is-closing-fast');
+          els.caseEl.classList.add('is-open');
+        }
         applySceneLayout();
         updateEdgePeek();
-        await wait(reduceMotion.matches ? 30 : 800);
+        if (needFlip) await wait(reduceMotion.matches ? 0 : CASE_LID_LEAD_MS);
+        else await wait(reduceMotion.matches ? 30 : 800);
       }
+      if (needFlip) {
+        /* waits for the 0.85s fold (plus the lid lead when the case was shut) */
+        await caseEnsureDiscOnTop(album, deckDiscNo);
+      }
+      if (multiInCase) inspect.selectedDisc = deckDiscNo;
       /* batch5 #1: Put away all / brand logo must check the sleeve's inner
          pages before sending the platter disc home: when the case is turned
          away (inner pages/back facing the viewer), swing it back to the
@@ -6387,7 +6452,7 @@
         } : null;
         dom.inspectLayer.classList.add('is-returning');
         dom.inspectLayer.style.visibility = 'hidden';
-        flyWallReturn(album, origin, targetRect, landTile, spreadPage);
+        flyWallReturn(album, origin, targetRect, landTile);
       }, 430);
       return;
     }
@@ -7790,6 +7855,130 @@
     }
   }
 
+  /* ---- search history (batch 6): persisted in core.js SEARCH_HISTORY_KEY ---- */
+  const SEARCH_HISTORY_MAX = 10;
+  const SEARCH_HISTORY_MAX_LEN = 80;
+  let searchHistory = loadSearchHistory();
+  let searchPresetsHidden = false;
+  let searchSuggestAnimSeq = 0;
+  let searchSuggestTimer = 0;
+
+  function loadSearchHistory() {
+    const out = [];
+    try {
+      const raw = window.localStorage.getItem(SEARCH_HISTORY_KEY);
+      if (!raw) return out;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return out;
+      parsed.forEach(function (item) {
+        if (typeof item !== 'string') return;
+        const q = item.trim().slice(0, SEARCH_HISTORY_MAX_LEN);
+        if (!q || out.indexOf(q) >= 0) return;
+        if (out.length < SEARCH_HISTORY_MAX) out.push(q);
+      });
+    } catch (err) { return out; }
+    return out;
+  }
+
+  function saveSearchHistory() {
+    try {
+      if (!searchHistory.length) window.localStorage.removeItem(SEARCH_HISTORY_KEY);
+      else window.localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(searchHistory));
+    } catch (err) { /* storage unavailable: keep the in-memory list */ }
+  }
+
+  function searchSuggestHasItems() {
+    return searchHistory.length > 0 || !searchPresetsHidden;
+  }
+
+  function renderSearchSuggest() {
+    const el = dom.searchSuggest;
+    if (!el) return;
+    const old = el.querySelectorAll('.search-history-item');
+    for (let i = 0; i < old.length; i++) old[i].remove();
+    const firstPreset = el.querySelector('.search-suggest-preset');
+    searchHistory.forEach(function (q) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'search-history-item';
+      btn.dataset.q = q;
+      btn.textContent = q;
+      el.insertBefore(btn, firstPreset);
+    });
+    const presets = el.querySelectorAll('.search-suggest-preset');
+    for (let i = 0; i < presets.length; i++) presets[i].hidden = searchPresetsHidden;
+    const clearBtn = el.querySelector('[data-clear-search-history]');
+    if (clearBtn) clearBtn.hidden = !searchSuggestHasItems();
+  }
+
+  function rememberSearch(raw) {
+    const q = String(raw == null ? '' : raw).trim().slice(0, SEARCH_HISTORY_MAX_LEN);
+    if (!q) return;
+    searchHistory = searchHistory.filter(function (item) { return item !== q; });
+    searchHistory.unshift(q);
+    if (searchHistory.length > SEARCH_HISTORY_MAX) searchHistory.length = SEARCH_HISTORY_MAX;
+    saveSearchHistory();
+    if (!searchOpen) return;
+    renderSearchSuggest();
+    setSearchSuggestOpen(true);
+  }
+
+  function setSearchSuggestOpen(open, opts) {
+    const el = dom.searchSuggest;
+    if (!el) return;
+    opts = opts || {};
+    const seq = ++searchSuggestAnimSeq;
+    const show = !!open;
+    if (opts.instant || reduceMotion.matches) {
+      el.classList.toggle('is-collapsed', !show);
+      if (show) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true');
+      el.style.height = '';
+      return;
+    }
+    if (show) {
+      el.classList.remove('is-collapsed');
+      el.removeAttribute('aria-hidden');
+      el.style.height = 'auto';
+      const target = el.scrollHeight;
+      el.style.height = '0px';
+      void el.offsetWidth;
+      el.style.height = target + 'px';
+    } else {
+      const current = el.getBoundingClientRect().height;
+      el.style.height = current + 'px';
+      void el.offsetWidth;
+      el.classList.add('is-collapsed');
+      el.setAttribute('aria-hidden', 'true');
+      el.style.height = '0px';
+    }
+    const onEnd = function (e) {
+      if (e.target !== el || e.propertyName !== 'height') return;
+      settle();
+    };
+    const settle = function () {
+      if (seq !== searchSuggestAnimSeq) return;
+      el.style.height = '';
+      el.removeEventListener('transitionend', onEnd);
+      window.clearTimeout(searchSuggestTimer);
+    };
+    el.addEventListener('transitionend', onEnd);
+    window.clearTimeout(searchSuggestTimer);
+    searchSuggestTimer = window.setTimeout(function () {
+      if (seq === searchSuggestAnimSeq && el.style.height && el.style.height !== 'auto') el.style.height = '';
+    }, 640);
+  }
+
+  function clearSearchHistory() {
+    searchPresetsHidden = true;
+    searchHistory = [];
+    saveSearchHistory();
+    renderSearchSuggest();
+    setSearchSuggestOpen(false);
+    if (searchOpen && dom.searchInput) {
+      try { dom.searchInput.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+    }
+  }
+
   function openSearch() {
     if (searchOpen) {
       if (dom.searchInput) { dom.searchInput.focus(); dom.searchInput.select(); }
@@ -7808,6 +7997,10 @@
     dom.searchLayer.inert = false;
     void dom.searchLayer.offsetWidth;
     dom.searchLayer.classList.add('is-open');
+    searchPresetsHidden = false;
+    searchHistory = loadSearchHistory();
+    renderSearchSuggest();
+    setSearchSuggestOpen(searchSuggestHasItems(), { instant: true });
     if (dom.searchInput) {
       dom.searchInput.focus();
       dom.searchInput.select();
@@ -7928,6 +8121,7 @@
       if (dom.searchInput) dom.searchInput.focus();
       return;
     }
+    rememberSearch(q);
     if (searchAc) { try { searchAc.abort(); } catch (err) { /* ignore */ } }
     const ac = new AbortController();
     searchAc = ac;
@@ -8850,9 +9044,14 @@
       runSearch(dom.searchInput.value);
     });
     on(dom.searchSuggest, 'click', function (e) {
+      if (e.target.closest && e.target.closest('[data-clear-search-history]')) {
+        clearSearchHistory();
+        return;
+      }
       const btn = e.target.closest ? e.target.closest('[data-q]') : null;
       if (!btn || addBusy) return;
       dom.searchInput.value = btn.dataset.q;
+      try { dom.searchInput.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
       runSearch(btn.dataset.q);
     });
     on(dom.searchResults, 'click', onSearchResultsClick);

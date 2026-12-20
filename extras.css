@@ -612,6 +612,61 @@ html[data-theme="night"] .liner-wash {
 }
 .liner-body::first-letter { font-style: normal; }
 
+/* "… 显示更多": rendered inline at the end of a truncated story.  Pressing it
+   fades the ellipsis and the button out; there is no collapse state, so the
+   control only ever leaves the page (extras.js builds it per open). */
+.liner-ellipsis,
+.liner-more {
+  transition: opacity .18s linear;
+}
+.liner-ellipsis.is-fading,
+.liner-more.is-fading { opacity: 0; }
+.liner-more {
+  display: inline;
+  margin: 0 0 0 .28em;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: .78em;
+  font-weight: 500;
+  line-height: inherit;
+  letter-spacing: .08em;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  transition: opacity .18s linear, color .25s, text-decoration-color .25s;
+}
+.liner-more:hover {
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}
+.liner-more:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 58%, transparent);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+.liner-more:disabled { cursor: default; }
+.liner-more.is-fading { pointer-events: none; }
+
+/* The revealed tail is wrapped in small inline chunks.  Each fades in a beat
+   after the one above it while the paragraph's height (animated from JS) clips
+   the new lines in from the top, so the story reads on line by line. */
+.liner-reveal {
+  animation: linerReveal .34s cubic-bezier(.22, .75, .2, 1) both;
+  animation-delay: calc(var(--liner-i, 0) * 24ms);
+}
+@keyframes linerReveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 /* --- empty description fallback ------------------------------------------- */
 .liner-empty {
   display: flex;
@@ -880,6 +935,9 @@ html[data-theme="night"] .liner-wash {
   .fullscreen-btn .fs-ico {
     transition-duration: .01ms !important;
   }
+  .liner-ellipsis,
+  .liner-more { transition: none !important; }
+  .liner-reveal { animation: none !important; }
 }
 
 /* --------------------------------------------------------------------------

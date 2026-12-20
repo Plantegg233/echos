@@ -787,7 +787,7 @@
 
     els.refreshBtn = h('button', {
       type: 'button', class: 'pill-btn pill-btn--solid community-data-action-btn', id: 'communityRefreshInfo',
-      'aria-label': '清除信息缓存（刷新专辑配色与内页随机美术设计）', text: '清除信息缓存'
+      'aria-label': '清除信息缓存（刷新专辑配色与内页随机美术设计，同时清除搜索历史记录）', text: '清除信息缓存'
     });
     els.refreshBtn.addEventListener('click', startInfoRefresh);
 
@@ -807,7 +807,8 @@
       h('div', { class: 'community-data-copy' }, [
         h('h3', { class: 'community-data-title', text: '清除信息缓存' }),
         h('p', { class: 'community-data-desc', text: '刷新专辑的配色描述与内页随机美术设计。' }),
-        h('p', { class: 'community-data-note', text: '只重置本地的信息缓存，不会影响登录状态与唱片库。' })
+        h('p', { class: 'community-data-note', text: '只重置本地的信息缓存，不会影响登录状态与唱片库。' }),
+        h('p', { class: 'community-data-note community-data-note--history', text: '同时清除搜索历史记录。' })
       ]),
       h('div', { class: 'community-data-action' }, [els.refreshBtn]),
       els.refreshStatus

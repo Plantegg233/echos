@@ -231,6 +231,9 @@ try {
       ids: cards.map((c) => c.id),
       titles: cards.map((c) => c.querySelector('.community-data-title').textContent),
       text: q('#communityData').textContent,
+      refreshText: q('#communityDataRefresh').textContent.replace(/\\s+/g, ' ').trim(),
+      resetText: q('#communityDataReset').textContent.replace(/\\s+/g, ' ').trim(),
+      historyNote: q('#communityDataRefresh .community-data-note--history') ? q('#communityDataRefresh .community-data-note--history').textContent : '',
       unavailableHidden: q('#communityDataUnavailable').hidden,
       errorHidden: q('#communityDataError').hidden,
       confirmHidden: q('#communityResetConfirm').hidden,
@@ -248,6 +251,8 @@ try {
   check('data pane has exactly the two cards (刷新 + 重置)', dataUi.cardCount === 2 && dataUi.ids.join(',') === 'communityDataRefresh,communityDataReset', dataUi.ids.join(','));
   check('card titles 清除信息缓存 / 重置网页', dataUi.titles.join('|') === '清除信息缓存|重置网页', dataUi.titles.join('|'));
   check('clear-info copy says local cache only, keeps login & library', /只重置本地的信息缓存/.test(dataUi.text) && /不会影响登录状态与唱片库/.test(dataUi.text));
+  check('clear-info note adds 同时清除搜索历史记录 (only on the 清除信息缓存 card)', dataUi.historyNote === '同时清除搜索历史记录。' && /同时清除搜索历史记录/.test(dataUi.refreshText) && !/搜索历史/.test(dataUi.resetText), JSON.stringify({ historyNote: dataUi.historyNote, resetHasHistory: /搜索历史/.test(dataUi.resetText) }));
+  check('clear-info button accessible name mentions 搜索历史记录', /搜索历史记录/.test(dataUi.refreshLabel || ''), dataUi.refreshLabel);
   check('reset copy warns about local data loss', /清除此网站本地保存的全部数据/.test(dataUi.text) && /唱片库/.test(dataUi.text) && /登录状态/.test(dataUi.text));
   check('no music cache / 音乐缓存 / 12-hour wording', !/音乐缓存|music|12\s*小时|十二小时/i.test(dataUi.text), dataUi.text.replace(/\s+/g, ' ').slice(0, 160));
   check('idle: unavailable/error/confirm/status all hidden', dataUi.unavailableHidden && dataUi.errorHidden && dataUi.confirmHidden && dataUi.refreshStatusHidden && dataUi.resetStatusHidden, JSON.stringify(dataUi));

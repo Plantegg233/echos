@@ -987,9 +987,13 @@ html[data-theme="night"] .deck-shadow { background: radial-gradient(ellipse at 5
 .search-submit { flex: none; height: 36px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--line-strong); background: transparent; color: var(--ink); font-family: var(--font-sans); font-size: 11.5px; font-weight: 500; letter-spacing: .02em; cursor: pointer; transition: background .3s, color .3s, border-color .3s, opacity .3s; -webkit-appearance: none; appearance: none; }
 .search-submit:hover { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .search-submit.is-loading { opacity: .55; pointer-events: none; }
-.search-suggest { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; flex: none; }
+.search-suggest { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; margin-left: -6px; margin-right: -6px; margin-bottom: -6px; padding: 6px; flex: none; overflow: hidden; transition: height .42s var(--ease), margin-top .42s var(--ease), margin-bottom .42s var(--ease), padding-top .42s var(--ease), padding-bottom .42s var(--ease), opacity .28s var(--ease); }
+.search-suggest.is-collapsed { height: 0; margin-top: 0; margin-bottom: 0; padding-top: 0; padding-bottom: 0; opacity: 0; pointer-events: none; }
 .search-suggest button { height: 30px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink-soft); font-size: 11px; letter-spacing: .01em; cursor: pointer; transition: color .25s, border-color .25s, transform .3s, background .25s; -webkit-appearance: none; appearance: none; }
 .search-suggest button:hover { color: var(--ink); border-color: var(--ink-soft); transform: translateY(-1px); }
+.search-suggest button.search-suggest-clear { width: 30px; padding: 0; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-faint); }
+.search-suggest button.search-suggest-clear:hover { color: var(--ink); border-color: var(--ink-soft); }
+.search-suggest button.search-suggest-clear svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .search-status { display: flex; align-items: center; gap: 9px; min-height: 20px; margin-top: 22px; font-family: var(--font-mono); font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-faint); flex: none; }
 .status-glyph { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .7; flex: none; }
 .search-status.is-loading .status-glyph { background: var(--accent); animation: blink 1s ease-in-out infinite; }
@@ -1133,7 +1137,7 @@ html[data-theme="night"] .search-status.is-error { color: #ff9d7a; }
   .dock-copy { min-width: 0; flex: 1 0 100%; text-align: center; }
   .dock-actions { flex-wrap: wrap; justify-content: center; }
   .search-panel { margin-top: 5vh; width: 90vw; }
-  .search-suggest { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+  .search-suggest { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
   .search-suggest::-webkit-scrollbar { display: none; }
   .result-meta { display: none; }
   .result-title { font-size: 19px; }
@@ -1172,7 +1176,7 @@ html[data-theme="night"] .search-status.is-error { color: #ff9d7a; }
 @media (prefers-reduced-motion: reduce) {
   .ambient-blob { animation: none; }
   .ring--pulse, .ring--orbit, .arm-lens, .deck-led, .wall-tile, .result-card, .toast { animation: none !important; }
-  .slot, .case, .inspect-rig, .info-panel, .search-panel, .topbar, .dock, .loader { transition-duration: .01ms !important; }
+  .slot, .case, .inspect-rig, .info-panel, .search-panel, .search-suggest, .topbar, .dock, .loader { transition-duration: .01ms !important; }
   .disc.is-spinning .disc-rotor { animation-duration: 14s; }
   .wall-tile:hover .wall-img { transform: none; }
 }
@@ -1487,14 +1491,15 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .68; }
 }
 .booklet-palette-label { opacity: .6; flex: none; }
 .booklet-palette-name { font-family: var(--font-serif); font-style: italic; font-size: 12px; letter-spacing: .02em; text-transform: none; color: color-mix(in srgb, var(--p-text, #241e1a) 80%, transparent); }
-/* A palette name with more than three word-groups (e.g. a four-word English
-   name) puts the Chinese and English onto separate lines instead of letting
-   the English wrap mid-name after the Chinese. */
-.booklet-palette.is-stacked { align-items: flex-start; }
-.booklet-palette.is-stacked .booklet-palette-label { padding-top: 3px; }
-.booklet-palette.is-stacked .booklet-palette-name { display: flex; flex-direction: column; gap: 2px; line-height: 1.35; min-width: 0; }
-.booklet-palette.is-stacked .booklet-palette-name em { display: block; }
-.booklet-palette.is-stacked .booklet-dots { margin-top: 4px; flex: none; }
+/* m09894-7: a palette name whose vocabulary (Chinese name when present + English
+   words) reaches three items puts the Chinese and English onto separate, tight
+   lines instead of letting the English wrap mid-name after the Chinese. */
+.booklet-palette.is-stacked { align-items: center; gap: 8px; margin-top: 12px; }
+.booklet-palette.is-stacked .booklet-palette-label { align-self: center; }
+.booklet-palette.is-stacked .booklet-palette-name { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; line-height: 1.25; min-width: 0; font-size: 11px; }
+.booklet-palette.is-stacked .booklet-palette-zh { display: block; letter-spacing: .05em; }
+.booklet-palette.is-stacked .booklet-palette-name em { display: block; font-size: 10px; letter-spacing: .03em; font-style: italic; opacity: .85; }
+.booklet-palette.is-stacked .booklet-dots { margin-top: 0; flex: none; }
 .booklet-dots { display: inline-flex; gap: 4px; margin-left: auto; }
 .booklet-dots i { width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.14); }
 .booklet-ornament {
@@ -1835,7 +1840,10 @@ html[data-theme="night"] .deck { filter: drop-shadow(0 40px 42px rgba(0, 0, 0, .
 }
 .transport .play-btn:hover:not(:disabled) { transform: translateY(-2px) scale(1.05); box-shadow: 0 16px 32px color-mix(in srgb, var(--ink) 30%, transparent); }
 .transport .play-btn:active:not(:disabled) { transform: translateY(0) scale(.96); }
-.info-panel .volume { margin-top: 13px; }
+/* v1.1.2 batch6: the slider lives inside .transport-side now; the old 13px
+   top margin (plus the UA 2px bottom margin) pushed it ~5.5px below the mute
+   icon. Flex centering only lines up when both vertical margins are 0. */
+.info-panel .volume { margin-top: 0; margin-bottom: 0; }
 
 .panel-pack {
   margin-top: 15px;
@@ -4792,6 +4800,61 @@ html[data-theme="night"] .liner-wash {
 }
 .liner-body::first-letter { font-style: normal; }
 
+/* "… 显示更多": rendered inline at the end of a truncated story.  Pressing it
+   fades the ellipsis and the button out; there is no collapse state, so the
+   control only ever leaves the page (extras.js builds it per open). */
+.liner-ellipsis,
+.liner-more {
+  transition: opacity .18s linear;
+}
+.liner-ellipsis.is-fading,
+.liner-more.is-fading { opacity: 0; }
+.liner-more {
+  display: inline;
+  margin: 0 0 0 .28em;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: .78em;
+  font-weight: 500;
+  line-height: inherit;
+  letter-spacing: .08em;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  transition: opacity .18s linear, color .25s, text-decoration-color .25s;
+}
+.liner-more:hover {
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}
+.liner-more:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 58%, transparent);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+.liner-more:disabled { cursor: default; }
+.liner-more.is-fading { pointer-events: none; }
+
+/* The revealed tail is wrapped in small inline chunks.  Each fades in a beat
+   after the one above it while the paragraph's height (animated from JS) clips
+   the new lines in from the top, so the story reads on line by line. */
+.liner-reveal {
+  animation: linerReveal .34s cubic-bezier(.22, .75, .2, 1) both;
+  animation-delay: calc(var(--liner-i, 0) * 24ms);
+}
+@keyframes linerReveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 /* --- empty description fallback ------------------------------------------- */
 .liner-empty {
   display: flex;
@@ -5060,6 +5123,9 @@ html[data-theme="night"] .liner-wash {
   .fullscreen-btn .fs-ico {
     transition-duration: .01ms !important;
   }
+  .liner-ellipsis,
+  .liner-more { transition: none !important; }
+  .liner-reveal { animation: none !important; }
 }
 
 /* --------------------------------------------------------------------------
@@ -7122,6 +7188,91 @@ html[data-theme="night"] .lib-form-error {
   opacity: .68;
 }
 
+/* --- drag-to-reorder grip (actions area, just left of the remove X) ------- */
+
+.lib-mini-btn.lib-album-grip {
+  flex: none;
+  cursor: grab;
+  color: var(--ink-soft);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.lib-mini-btn.lib-album-grip .lib-svg {
+  width: 13px;
+  height: 13px;
+  pointer-events: none;
+}
+
+.lib-mini-btn.lib-album-grip:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+}
+
+.lib-mini-btn.lib-album-grip:active {
+  cursor: grabbing;
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+/* A row held long enough to lift: highlighted while the others stay quiet. */
+.lib-album-row.is-dragging {
+  position: relative;
+  z-index: 2;
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--ink) 12%, transparent);
+  transition: none;
+}
+
+.lib-album-row.is-dragging .lib-album-idx {
+  color: var(--accent);
+}
+
+.lib-album-row.is-dragging .lib-album-actions {
+  opacity: 1;
+}
+
+/* While dragging, quiet the arrow / X buttons but keep the grabbed grip lit. */
+.lib-album-row.is-dragging .lib-mini-btn:not(.lib-album-grip) {
+  opacity: .28;
+}
+
+.lib-album-row.is-dragging .lib-album-grip {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  cursor: grabbing;
+}
+
+.lib-album-list.is-reordering,
+.lib-album-list.is-reordering .lib-album-row:not(.is-dragging) {
+  cursor: grabbing;
+}
+
+.lib-manager-panel.is-album-dragging,
+.lib-manager-panel.is-album-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Touch: a larger, easier-to-hold grip (it sits at the right end of the row,
+   so a bigger button does not push the cover or title around). */
+@media (pointer: coarse) {
+  .lib-mini-btn.lib-album-grip {
+    width: 34px;
+    height: 34px;
+    margin: 0 -2px;
+  }
+
+  .lib-mini-btn.lib-album-grip .lib-svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
 .lib-album-idx {
   flex: none;
   width: 20px;
@@ -7973,6 +8124,7 @@ html[data-theme="night"] .lib-picker-backdrop {
   .lib-picker-panel,
   .lib-add-tile,
   .lib-choice,
+  .lib-album-grip,
   .lib-dock-gear .lib-svg {
     transition-duration: .01ms !important;
   }
@@ -8795,6 +8947,7 @@ html.community-modal-open body { overflow: hidden; }
   color: var(--ink-faint);
   text-wrap: balance;
 }
+.community-data-note--history { color: var(--ink-soft); }
 .community-data-action { display: flex; align-items: center; justify-content: flex-end; }
 .community-data .pill-btn { min-width: 0; white-space: nowrap; }
 .community-data .pill-btn[disabled] { opacity: .55; cursor: default; transform: none; }
@@ -9726,12 +9879,15 @@ html.community-modal-open body { overflow: hidden; }
         <button class="search-submit" id="searchSubmit" type="submit"><span class="search-submit-text">Search</span></button>
       </form>
       <div class="search-suggest" id="searchSuggest" aria-label="Suggestions">
-        <button type="button" data-q="王菲">王菲</button>
-        <button type="button" data-q="陈绮贞">陈绮贞</button>
-        <button type="button" data-q="坂本龍一">坂本龍一</button>
-        <button type="button" data-q="万能青年旅店">万能青年旅店</button>
-        <button type="button" data-q="Radiohead">Radiohead</button>
-        <button type="button" data-q="陶喆">陶喆</button>
+        <button class="search-suggest-clear" type="button" data-clear-search-history aria-label="删除搜索历史与推荐关键词">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.8h5V7M6.8 7l.9 12.2h8.6L17.2 7M10 10.8v5.2M14 10.8v5.2"></path></svg>
+        </button>
+        <button class="search-suggest-preset" type="button" data-q="王菲">王菲</button>
+        <button class="search-suggest-preset" type="button" data-q="陈绮贞">陈绮贞</button>
+        <button class="search-suggest-preset" type="button" data-q="坂本龍一">坂本龍一</button>
+        <button class="search-suggest-preset" type="button" data-q="万能青年旅店">万能青年旅店</button>
+        <button class="search-suggest-preset" type="button" data-q="Radiohead">Radiohead</button>
+        <button class="search-suggest-preset" type="button" data-q="陶喆">陶喆</button>
       </div>
       <div class="search-status" id="searchStatus" aria-live="polite">
         <span class="status-glyph" aria-hidden="true"></span>
@@ -10564,6 +10720,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   const LEGACY_KEY = 'echos.v1';
   /* 1.1.2 batch 3 「清除信息缓存」: per-album artSeed + palette overrides */
   const INFO_KEY = STORAGE_KEY + '.info';
+  /* 1.1.2 batch 6: local search history (JSON string array, newest first).
+     「清除信息缓存」 also drops this key; resetSite() already covers all echos.*. */
+  const SEARCH_HISTORY_KEY = STORAGE_KEY + '.searchHistory';
   const IS_FILE = location.protocol === 'file:';
   /* The standalone build is marked in its <head>. Treat it as remote-capable
      no matter how it is opened: file://, an HTTP preview, a chat app's
@@ -11035,9 +11194,13 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     return { ok: true, count: done, failed: failedCount };
   }
 
-  /* Drop the info cache only (palettes fall back to the base records). */
+  /* 「清除信息缓存」: drop the info cache (palettes fall back to the base
+     records) AND the local search history. Other echos.* data (library state,
+     NetEase auth/session, recommendations, …) is left untouched — only
+     resetSite() wipes everything under `echos.`. */
   function clearInfo() {
     try { localStorage.removeItem(INFO_KEY); } catch (err) { /* ignore */ }
+    try { localStorage.removeItem(SEARCH_HISTORY_KEY); } catch (err) { /* ignore */ }
     infoCache = { version: 1, albums: {} };
     if (libraryLoaded || seedAlbums.length || customAlbums.length) buildCatalog();
   }
@@ -12644,7 +12807,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
      simply references these identifiers; window.Echos is a small debug hook) */
   window.Echos = {
     version: '1.1.2',
-    keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, INFO_KEY: INFO_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
+    keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, INFO_KEY: INFO_KEY, SEARCH_HISTORY_KEY: SEARCH_HISTORY_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
     get networkMode() { return NET.mode; },
     resolveNetworkMode: resolveNetworkMode,
     state: state, get catalog() { return catalog; }, get player() { return player; },
@@ -12944,6 +13107,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   var bubbleEl = null, bubbleListEl = null;
   var managerEl = null, managerPanel = null, sideListEl = null, mainEl = null, shareEl = null;
   var pickerEl = null, pickerPanel = null;
+  var grabPending = null; // pointer is down on a drag handle, waiting for the long-press timer
 
   var bubbleOpen = false;
   var bubbleCloseTimer = 0;
@@ -12953,7 +13117,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     confirmDelete: false, importText: '', importBusy: false, importStatus: '',
     share: { open: false, code: '', busy: false, copied: false, error: '' },
     searchSeq: 0, searchAc: null, searchTimer: 0, searchResults: [], searchState: 'idle', searchError: '',
-    lastFocus: null
+    lastFocus: null, viewSig: '', drag: null, renderQueued: false
   };
   var picker = {
     open: false, resolve: null, ids: [], albumName: '', albumArtist: '',
@@ -13966,6 +14130,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     up: svg('<path d="m6 14 6-6 6 6"/>'),
     down: svg('<path d="m6 10 6 6 6-6"/>'),
     minus: svg('<path d="M5 12h14"/>'),
+    grip: svg('<path d="M8 6h8M8 12h8M8 18h8"/>'),
     arrow: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
     importIco: svg('<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>'),
     folder: svg('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>'),
@@ -14239,9 +14404,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
             '<span class="lib-album-sub">' + escHtml(sub) + '</span>' +
           '</span>' +
           '<span class="lib-album-actions">' +
-            '<button type="button" class="lib-mini-btn" data-lib-mgr-action="album-up" data-key="' + escHtml(row.key) + '" aria-label="上移《' + escHtml(name) + '》" title="上移（分享码顺序）"' + (i === 0 ? ' disabled' : '') + '>' + ICON.up + '</button>' +
-            '<button type="button" class="lib-mini-btn" data-lib-mgr-action="album-down" data-key="' + escHtml(row.key) + '" aria-label="下移《' + escHtml(name) + '》" title="下移（分享码顺序）"' + (i === rows.length - 1 ? ' disabled' : '') + '>' + ICON.down + '</button>' +
-            '<button type="button" class="lib-mini-btn lib-mini-btn--remove" data-lib-mgr-action="album-remove" data-key="' + escHtml(row.key) + '" aria-label="把《' + escHtml(name) + '》移出这张唱片库" title="移出唱片库">' + ICON.minus + '</button>' +
+            '<button type="button" class="lib-mini-btn" data-lib-mgr-action="album-up" data-key="' + escHtml(row.key) + '" aria-label="上移《' + escHtml(name) + '》" title="上移一位（分享码顺序）"' + (i === 0 ? ' disabled' : '') + '>' + ICON.up + '</button>' +
+            '<button type="button" class="lib-mini-btn" data-lib-mgr-action="album-down" data-key="' + escHtml(row.key) + '" aria-label="下移《' + escHtml(name) + '》" title="下移一位（分享码顺序）"' + (i === rows.length - 1 ? ' disabled' : '') + '>' + ICON.down + '</button>' +
+            /* Long-press drag handle: right beside the remove (X) button, as asked
+               for; the up/down arrows stay as the keyboard / accessibility fallback. */
+            '<button type="button" class="lib-mini-btn lib-album-grip" data-lib-drag-handle aria-label="按住拖动《' + escHtml(name) + '》调整顺序" title="按住拖动排序">' + ICON.grip + '</button>' +
+            '<button type="button" class="lib-mini-btn lib-mini-btn--remove" data-lib-mgr-action="album-remove" data-key="' + escHtml(row.key) + '" aria-label="把《' + escHtml(name) + '》移出这张唱片库" title="移出唱片库">' + ICON.close + '</button>' +
           '</span>' +
         '</li>';
     }).join('') : '<li class="lib-album-empty"><p>这张唱片库还是空的。</p><p>去搜索页找到喜欢的唱片，点「Add」，勾选这张唱片库就能放进来；也可以在上面的搜索框里直接添加。</p></li>';
@@ -14291,7 +14459,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         '<section class="lib-albums" aria-label="收录唱片">' +
           '<header class="lib-albums-head">' +
             '<h4 class="lib-albums-title">收录唱片 <span class="lib-albums-count" data-lib-albums-count>' + rows.length + '</span></h4>' +
-            '<p class="lib-albums-hint">可以在这里调整收录顺序（也会写进分享码）、把唱片移出这张库，或者从下面搜索添加。</p>' +
+            '<p class="lib-albums-hint">按住每行右侧、叉号左边的三横杠把手可拖动排序（顺序也会写进分享码）；箭头可以上下微调，叉号把唱片移出这张库，也可以从下面搜索添加。</p>' +
           '</header>' +
           '<div class="lib-album-search">' +
             '<input type="search" class="lib-input lib-album-query" data-lib-album-query placeholder="搜索唱片名或音乐人，添加到这张库…" value="' + escHtml(mgr.albumQuery) + '" autocomplete="off" aria-label="搜索要添加到这张唱片库的唱片">' +
@@ -14394,18 +14562,40 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       '</footer>';
   }
 
+  /* The main pane is rebuilt with innerHTML on every manager render, which used
+     to reset `.lib-main-scroll` to the top (a list move jumped back to the
+     first row). Remember the scroll offset for the same view (mode + library)
+     and put it back right after the HTML swap. */
+  function captureManagerScroll() {
+    var sc = mainEl ? mainEl.querySelector('.lib-main-scroll') : null;
+    return { top: sc ? sc.scrollTop : 0, left: sc ? sc.scrollLeft : 0 };
+  }
+
+  function restoreManagerScroll(state) {
+    var sc = mainEl ? mainEl.querySelector('.lib-main-scroll') : null;
+    if (!sc || !state) return;
+    sc.scrollTop = state.top;
+    sc.scrollLeft = state.left;
+  }
+
   function renderManagerMain() {
     if (!mainEl) return;
+    /* Never swap the list out from under an in-flight drag: the dragged row
+       holds pointer capture. Remember the request and render once it ends. */
+    if (mgr.drag || grabPending) { mgr.renderQueued = true; return; }
+    var lib = mgr.mode === 'edit' ? findLib(mgr.libId) : null;
+    if (mgr.mode === 'edit' && !lib) mgr.mode = 'chooser';
+    var sig = mgr.mode + '|' + (mgr.mode === 'edit' ? (mgr.libId || '') : '');
+    var keepScroll = !!mgr.viewSig && mgr.viewSig === sig;
+    var scroll = keepScroll ? captureManagerScroll() : null;
     var html;
     if (mgr.mode === 'create') html = createMainHtml();
     else if (mgr.mode === 'import') html = importMainHtml();
     else if (mgr.mode === 'chooser') html = chooserMainHtml();
-    else {
-      var lib = findLib(mgr.libId);
-      if (!lib) { mgr.mode = 'chooser'; html = chooserMainHtml(); }
-      else html = editMainHtml(lib);
-    }
+    else html = editMainHtml(lib);
     mainEl.innerHTML = html;
+    mgr.viewSig = sig;
+    if (scroll) restoreManagerScroll(scroll);
     if (mgr.error) {
       var errEl = mainEl.querySelector('[data-lib-mgr-error]');
       if (errEl) { errEl.textContent = mgr.error; errEl.hidden = false; }
@@ -14955,7 +15145,284 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     });
   }
 
+  /* --------------------------------------------- manager: drag-to-reorder */
+  /*
+   * Every row has a grip handle right beside the remove (X) button (m09894-4:
+   * "在「删除此唱片」按钮的左侧"). Holding it for ~300 ms lifts
+   * the row into drag mode; pointer movement then swaps it with its neighbours
+   * in real time (pointer events cover mouse, touch and pen). The new order is
+   * saved on release; Esc / pointercancel restores the managed order. The
+   * up/down arrow buttons stay as the keyboard-accessible fallback.
+   */
+  var DRAG_HOLD_MS = 300;
+  var DRAG_EDGE_ZONE = 56;
+  var DRAG_EDGE_SPEED = 18;
+
+  function grabTolerance(pointerType) {
+    return pointerType === 'mouse' ? 6 : 10;
+  }
+
+  function focusAlbumRow(key, dir) {
+    if (!mainEl || key == null) return;
+    var escaped = String(key).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    function pick(action) {
+      return mainEl.querySelector('[data-lib-mgr-action="' + action + '"][data-key="' + escaped + '"]');
+    }
+    var primary = pick(dir === 'up' ? 'album-up' : 'album-down');
+    var secondary = pick(dir === 'up' ? 'album-down' : 'album-up');
+    var btn = primary && !primary.disabled ? primary : secondary;
+    if (btn && !btn.disabled) {
+      try { btn.focus({ preventScroll: true }); return; } catch (err) { /* ignore */ }
+      try { btn.focus(); return; } catch (err2) { /* ignore */ }
+    }
+    var row = mainEl.querySelector('[data-lib-album-row][data-key="' + escaped + '"]');
+    var handle = row ? row.querySelector('[data-lib-drag-handle]') : null;
+    if (handle) { try { handle.focus({ preventScroll: true }); } catch (err3) { /* ignore */ } }
+  }
+
+  function releaseGrab(p) {
+    if (!p) return;
+    if (p.timer) { try { win.clearTimeout(p.timer); } catch (err) { /* ignore */ } p.timer = 0; }
+    var target = p.capture || p.handle;
+    if (target && typeof target.releasePointerCapture === 'function') {
+      try {
+        if (typeof target.hasPointerCapture !== 'function' || target.hasPointerCapture(p.pointerId)) target.releasePointerCapture(p.pointerId);
+      } catch (err2) { /* ignore */ }
+    }
+  }
+
+  function cancelPendingGrab() {
+    var p = grabPending;
+    if (!p) return;
+    grabPending = null;
+    releaseGrab(p);
+  }
+
+  /* Put the dragged row in the slot under the pointer: before the first other
+     row whose vertical midpoint lies below the pointer, else at the end. */
+  function positionDraggedRow(y) {
+    var d = mgr.drag;
+    if (!d || !d.list || !d.row) return;
+    var rows = Array.prototype.slice.call(d.list.querySelectorAll('[data-lib-album-row]'));
+    var before = null;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (r === d.row) continue;
+      var rect = r.getBoundingClientRect();
+      if (y < rect.top + rect.height / 2) { before = r; break; }
+    }
+    if (before) {
+      if (d.row.nextElementSibling !== before) d.list.insertBefore(d.row, before);
+    } else if (d.list.lastElementChild !== d.row) {
+      d.list.appendChild(d.row);
+    }
+  }
+
+  /* Auto-scroll the list while the pointer sits near the top/bottom edge of
+     `.lib-main-scroll`; re-evaluate the slot after every scroll step. */
+  function dragAutoScroll() {
+    var d = mgr.drag;
+    if (!d) return;
+    d.raf = 0;
+    var sc = d.scroller;
+    if (sc) {
+      var rect = sc.getBoundingClientRect();
+      var y = d.lastY;
+      var dy = 0;
+      if (y < rect.top + DRAG_EDGE_ZONE) dy = -Math.ceil((rect.top + DRAG_EDGE_ZONE - y) / DRAG_EDGE_ZONE * DRAG_EDGE_SPEED);
+      else if (y > rect.bottom - DRAG_EDGE_ZONE) dy = Math.ceil((y - (rect.bottom - DRAG_EDGE_ZONE)) / DRAG_EDGE_ZONE * DRAG_EDGE_SPEED);
+      if (dy) {
+        dy = Math.max(-DRAG_EDGE_SPEED, Math.min(DRAG_EDGE_SPEED, dy));
+        var before = sc.scrollTop;
+        var next = Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, before + dy));
+        if (next !== before) {
+          sc.scrollTop = next;
+          positionDraggedRow(d.lastY);
+        }
+      }
+    }
+    d.raf = win.requestAnimationFrame(dragAutoScroll);
+  }
+
+  function restoreDragOrder(d) {
+    if (!d || !d.list || !d.originalKeys) return;
+    for (var i = 0; i < d.originalKeys.length; i++) {
+      var rows = d.list.querySelectorAll('[data-lib-album-row]');
+      for (var j = 0; j < rows.length; j++) {
+        if (rows[j].getAttribute('data-key') === d.originalKeys[i]) {
+          d.list.appendChild(rows[j]);
+          break;
+        }
+      }
+    }
+  }
+
+  function cleanupAlbumDrag(d) {
+    if (!d) return;
+    if (d.raf) { try { win.cancelAnimationFrame(d.raf); } catch (err) { /* ignore */ } d.raf = 0; }
+    if (d.row) d.row.classList.remove('is-dragging');
+    if (d.list) d.list.classList.remove('is-reordering');
+    if (managerEl) managerEl.classList.remove('is-album-dragging');
+    if (managerPanel) managerPanel.classList.remove('is-album-dragging');
+    releaseGrab({ handle: d.handle, capture: d.capture, pointerId: d.pointerId });
+  }
+
+  function beginAlbumDrag() {
+    var p = grabPending;
+    if (!p) return;
+    grabPending = null;
+    p.timer = 0;
+    if (!p.handle || !p.handle.isConnected || !mgr.open || mgr.mode !== 'edit' || !p.list) { releaseGrab(p); return; }
+    var rows = Array.prototype.slice.call(p.list.querySelectorAll('[data-lib-album-row]'));
+    if (rows.length < 2) { releaseGrab(p); return; }
+    mgr.drag = {
+      pointerId: p.pointerId, pointerType: p.pointerType,
+      handle: p.handle, capture: p.capture, row: p.row, list: p.list, scroller: p.scroller,
+      lastY: p.lastY, originalKeys: rows.map(function (r) { return r.getAttribute('data-key'); }),
+      raf: 0
+    };
+    /* Pointer capture lives on the stable manager panel, not on the handle:
+       moving the dragged row inside the <ol> would make the browser drop the
+       capture (and end the drag at the first live swap). The row itself keeps
+       its DOM node, so no full re-render happens while it moves. */
+    try { (p.capture || p.handle).setPointerCapture(p.pointerId); } catch (err) { /* ignore */ }
+    p.row.classList.add('is-dragging');
+    p.list.classList.add('is-reordering');
+    if (managerEl) managerEl.classList.add('is-album-dragging');
+    if (managerPanel) managerPanel.classList.add('is-album-dragging');
+    positionDraggedRow(p.lastY);
+    mgr.drag.raf = win.requestAnimationFrame(dragAutoScroll);
+  }
+
+  function finishAlbumDrag(commit) {
+    var d = mgr.drag;
+    if (!d) { cancelPendingGrab(); return; }
+    mgr.drag = null;
+    var lib = findLib(mgr.libId);
+    var keys = [];
+    if (commit && d.list) {
+      var rows = d.list.querySelectorAll('[data-lib-album-row]');
+      for (var i = 0; i < rows.length; i++) keys.push(rows[i].getAttribute('data-key'));
+    }
+    var movedKey = d.row ? d.row.getAttribute('data-key') : null;
+    if (!commit) restoreDragOrder(d);
+    cleanupAlbumDrag(d);
+    var queued = mgr.renderQueued;
+    mgr.renderQueued = false;
+    if (!commit || !lib || !keys.length) {
+      if (queued) render();
+      return;
+    }
+    var changed = keys.length !== lib.albumIds.length;
+    if (!changed) {
+      for (var j = 0; j < keys.length; j++) { if (keys[j] !== lib.albumIds[j]) { changed = true; break; } }
+    }
+    if (!changed) {
+      if (queued) render();
+      return;
+    }
+    lib.albumIds = keys;
+    lib.updatedAt = now();
+    writeStore();
+    render(); // same view signature -> the scroll offset is restored
+    notify();
+    if (movedKey != null) focusAlbumRow(movedKey, 'up');
+  }
+
+  /* Cancel an in-flight drag (or a pending long press) without saving. */
+  function abortAlbumDrag() {
+    cancelPendingGrab();
+    var d = mgr.drag;
+    if (!d) return;
+    mgr.drag = null;
+    restoreDragOrder(d);
+    cleanupAlbumDrag(d);
+    if (mgr.renderQueued) { mgr.renderQueued = false; render(); }
+  }
+
+  function onManagerContextMenu(e) {
+    var target = e.target;
+    if (target && target.closest && target.closest('[data-lib-drag-handle]')) e.preventDefault();
+  }
+
+  function onManagerPointerDown(e) {
+    if (!mgr.open || !uiReady || mgr.mode !== 'edit' || grabPending || mgr.drag) return;
+    if (mgr.share && mgr.share.open) return;
+    if (e.button != null && e.button !== 0) return;
+    if (e.isPrimary === false) return;
+    var target = e.target;
+    var handle = target && target.closest ? target.closest('[data-lib-drag-handle]') : null;
+    if (!handle || !mainEl || !mainEl.contains(handle)) return;
+    var row = handle.closest('[data-lib-album-row]');
+    var list = row ? row.parentNode : null;
+    if (!row || !list) return;
+    var scroller = mainEl.querySelector('.lib-main-scroll');
+    /* Capture on the manager panel (stable while the dragged row moves in the
+       list); capture on the handle itself is lost as soon as the row is moved
+       to another slot. */
+    var capture = managerPanel || managerEl || handle;
+    grabPending = {
+      pointerId: e.pointerId, pointerType: e.pointerType || 'mouse',
+      handle: handle, capture: capture, row: row, list: list, scroller: scroller,
+      startX: e.clientX, startY: e.clientY, lastY: e.clientY, timer: 0
+    };
+    try { capture.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    grabPending.timer = win.setTimeout(beginAlbumDrag, DRAG_HOLD_MS);
+    if (e.cancelable) e.preventDefault(); // no text selection / compatibility mouse events
+  }
+
+  function onDragPointerMove(e) {
+    var d = mgr.drag;
+    if (d) {
+      if (e.pointerId !== d.pointerId) return;
+      if (d.row && !d.row.isConnected) { finishAlbumDrag(false); return; }
+      d.lastY = e.clientY;
+      if (e.cancelable) e.preventDefault();
+      positionDraggedRow(e.clientY);
+      return;
+    }
+    var p = grabPending;
+    if (!p || e.pointerId !== p.pointerId) return;
+    p.lastY = e.clientY;
+    var dx = e.clientX - p.startX;
+    var dy = e.clientY - p.startY;
+    /* Small jitter is fine; moving past the threshold before the hold timer
+       fires means this is not a long press, so drop it (no drag starts). */
+    if (Math.sqrt(dx * dx + dy * dy) > grabTolerance(p.pointerType)) cancelPendingGrab();
+  }
+
+  function onDragPointerUp(e) {
+    var d = mgr.drag;
+    if (d && e.pointerId === d.pointerId) { finishAlbumDrag(true); return; }
+    var p = grabPending;
+    if (p && e.pointerId === p.pointerId) cancelPendingGrab();
+  }
+
+  function onDragPointerCancel(e) {
+    var d = mgr.drag;
+    if (d && e.pointerId === d.pointerId) { finishAlbumDrag(false); return; }
+    var p = grabPending;
+    if (p && e.pointerId === p.pointerId) cancelPendingGrab();
+  }
+
+  /* Capture is held by the stable manager panel, so this only fires on a real
+     capture loss (pointerup/cancel release it right after their own events,
+     when the drag is already finished). An unexpected loss means we can no
+     longer track the pointer: cancel and restore the original order. */
+  function onDragLostCapture(e) {
+    var d = mgr.drag;
+    if (d && e.pointerId === d.pointerId) { finishAlbumDrag(false); return; }
+    var p = grabPending;
+    if (p && e.pointerId === p.pointerId) cancelPendingGrab();
+  }
+
+  function onDragWindowBlur() {
+    if (mgr.drag) finishAlbumDrag(false);
+    else if (grabPending) cancelPendingGrab();
+  }
+
   function managerAlbumRemove(key) {
+    if (mgr.drag) return;
     var lib = findLib(mgr.libId);
     if (!lib) return;
     var idx = lib.albumIds.indexOf(key);
@@ -14965,11 +15432,20 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     writeStore();
     render();
     notify();
-    var list = mainEl && mainEl.querySelector('[data-lib-album-list]');
-    if (list) { try { list.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+    /* renderManagerMain keeps the scroll offset; move focus to the row that
+       now sits at the removed position (or previous last row / search box). */
+    var after = resolvedRows(findLib(mgr.libId));
+    if (after.length) {
+      var pick = after[Math.min(idx, after.length - 1)];
+      if (pick) focusAlbumRow(pick.key, 'down');
+    } else {
+      var q = mainEl && mainEl.querySelector('[data-lib-album-query]');
+      if (q) { try { q.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+    }
   }
 
   function managerAlbumMove(key, dir) {
+    if (mgr.drag) return;
     var lib = findLib(mgr.libId);
     if (!lib) return;
     var idx = lib.albumIds.indexOf(key);
@@ -14982,8 +15458,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     writeStore();
     render();
     notify();
-    var btn = mainEl && mainEl.querySelector('[data-lib-mgr-action="album-' + (dir < 0 ? 'up' : 'down') + '"][data-key="' + String(key).replace(/"/g, '\\"') + '"]');
-    if (btn && !btn.disabled) { try { btn.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+    /* Keep focus on the moved row's arrow; when that arrow became disabled at
+       the end of the list, fall back to the opposite arrow of the same row. */
+    focusAlbumRow(key, dir < 0 ? 'up' : 'down');
   }
 
   /* ------------------------------------------------------- manager: lifecycle */
@@ -14994,6 +15471,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (!findLib(mgr.libId)) mgr.libId = store.activeId;
     mgr.open = true;
     mgr.mode = 'edit';
+    mgr.viewSig = ''; // a freshly opened manager starts at the top of its pane
+    mgr.renderQueued = false;
     mgr.lastFocus = doc.activeElement;
     mgr.share = { open: false, code: '', busy: false, copied: false, error: '' };
     if (!findLib(mgr.libId)) mgr.libId = store.activeId;
@@ -15010,6 +15489,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
 
   function closeManager() {
     if (!mgr.open) return;
+    abortAlbumDrag();
+    mgr.renderQueued = false;
+    mgr.viewSig = '';
     mgr.open = false;
     mgr.mode = 'edit';
     mgr.confirmDelete = false;
@@ -15222,6 +15704,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     var key = e.key || '';
     if (mgr.open) {
       e.stopImmediatePropagation();
+      if (mgr.drag || grabPending) {
+        if (key === 'Escape') { e.preventDefault(); abortAlbumDrag(); }
+        return; // ignore other shortcuts while a row is being dragged
+      }
       if (key === 'Escape') {
         e.preventDefault();
         if (mgr.share && mgr.share.open) closeShare();
@@ -15422,6 +15908,13 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
     managerEl.addEventListener('click', onManagerClick);
     managerEl.addEventListener('input', onManagerInput);
+    managerEl.addEventListener('pointerdown', onManagerPointerDown);
+    managerEl.addEventListener('contextmenu', onManagerContextMenu);
+    managerEl.addEventListener('lostpointercapture', onDragLostCapture);
+    win.addEventListener('pointermove', onDragPointerMove, { passive: false });
+    win.addEventListener('pointerup', onDragPointerUp);
+    win.addEventListener('pointercancel', onDragPointerCancel);
+    win.addEventListener('blur', onDragWindowBlur);
     pickerEl.addEventListener('click', onPickerClick);
     pickerEl.addEventListener('change', onPickerChange);
   }
@@ -16437,7 +16930,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
 
     els.refreshBtn = h('button', {
       type: 'button', class: 'pill-btn pill-btn--solid community-data-action-btn', id: 'communityRefreshInfo',
-      'aria-label': '清除信息缓存（刷新专辑配色与内页随机美术设计）', text: '清除信息缓存'
+      'aria-label': '清除信息缓存（刷新专辑配色与内页随机美术设计，同时清除搜索历史记录）', text: '清除信息缓存'
     });
     els.refreshBtn.addEventListener('click', startInfoRefresh);
 
@@ -16457,7 +16950,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       h('div', { class: 'community-data-copy' }, [
         h('h3', { class: 'community-data-title', text: '清除信息缓存' }),
         h('p', { class: 'community-data-desc', text: '刷新专辑的配色描述与内页随机美术设计。' }),
-        h('p', { class: 'community-data-note', text: '只重置本地的信息缓存，不会影响登录状态与唱片库。' })
+        h('p', { class: 'community-data-note', text: '只重置本地的信息缓存，不会影响登录状态与唱片库。' }),
+        h('p', { class: 'community-data-note community-data-note--history', text: '同时清除搜索历史记录。' })
       ]),
       h('div', { class: 'community-data-action' }, [els.refreshBtn]),
       els.refreshStatus
@@ -19906,6 +20400,37 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
   }
   let caseFlipChain = Promise.resolve();
+  /* v112 batch6 m09894-2: a leaf turns through the space in front of the left
+     half of the box. If the lid is still shut at that moment it would be
+     opening at the same time as the leaf sweeps past and the two planes
+     briefly clip through each other. So a fold on a closed case first opens
+     the lid and lets it get a head start (CASE_LID_LEAD_MS) before the leaf
+     starts to turn; the lid keeps opening while the leaf follows it. */
+  const CASE_LID_LEAD_MS = 260;
+  function caseLidClosedNow() {
+    if (!inspect.albumId || !dom.inspectRig) return false;
+    if (!inspect.open) return true;
+    const caseEl = dom.inspectRig.querySelector('.inspect-case');
+    return !!(caseEl && !caseEl.classList.contains('is-open'));
+  }
+  function caseOpenLidForFlip() {
+    if (!inspect.albumId || !dom.inspectRig || !caseLidClosedNow()) return Promise.resolve(false);
+    window.clearTimeout(lidTimer);
+    lidClosing = false;
+    inspect.open = true;
+    const els = getInspectEls();
+    if (els.caseEl) {
+      els.caseEl.classList.remove('is-closing-fast');
+      els.caseEl.classList.add('is-open');
+    }
+    applySceneLayout();
+    updateEdgePeek();
+    if (scene === 'playing') syncPlayerUI(); else updateInspectDock();
+    updateTitleForStage();
+    syncReturnPrompt();
+    if (reduceMotion.matches) return Promise.resolve(true);
+    return new Promise(function (resolve) { window.setTimeout(resolve, CASE_LID_LEAD_MS); });
+  }
   /* Move the spread so `page` pages sit flipped-left. Returns a promise that
      settles once the 0.85s fold has finished (instant for reduced motion). */
   function caseSetPage(albumOrId, page, opts) {
@@ -19917,12 +20442,24 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const run = function () {
       const current = caseAlbumOf(inspect.albumId) || album;
       if (!dom.inspectRig || !dom.inspectRig.querySelector('.cd-page')) return Promise.resolve();
-      inspect.page = target;
-      inspect.selectedDisc = caseTopDisc(current, target);
-      caseSyncPages();
-      updateInspectDock();
-      if (opts.instant || reduceMotion.matches) return Promise.resolve();
-      return new Promise(function (resolve) { window.setTimeout(resolve, 900); });
+      const applyPage = function () {
+        inspect.page = target;
+        inspect.selectedDisc = caseTopDisc(current, target);
+        caseSyncPages();
+        updateInspectDock();
+        if (opts.instant || reduceMotion.matches) return Promise.resolve();
+        return new Promise(function (resolve) { window.setTimeout(resolve, 900); });
+      };
+      if (caseLidClosedNow()) {
+        /* m09894-2: open the lid first and give it a head start; only then does
+           the leaf start to turn, so cover and inner page never unfold in
+           lock-step and never clip through each other. */
+        return caseOpenLidForFlip().then(function () {
+          if (!dom.inspectRig || !dom.inspectRig.querySelector('.cd-page')) return;
+          return applyPage();
+        });
+      }
+      return applyPage();
     };
     caseFlipChain = caseFlipChain.then(run, run);
     return caseFlipChain;
@@ -20043,8 +20580,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const bookletName = fitBookletTitle ? fitBookletTitle(album.name) : album.name;
     const bookletChars = Array.from(String(album.name == null ? '' : album.name).replace(/\s+/g, ' ').trim()).length;
     const bookletClass = bookletChars > 17 ? ' is-xlong' : bookletChars > 12 ? ' is-long' : '';
+    const paletteZh = String(p.name == null ? '' : p.name).trim();
     const paletteEn = String(p.nameEn || '').trim();
-    const paletteStacked = paletteEn.split(/\s+/).filter(Boolean).length > 3;
+    /* m09894-7: vocabulary count = Chinese name (when present) + English words.
+       Three or more vocabulary items are split onto separate lines (Chinese on
+       one, English below) so the English never wraps mid-name; one/two stay inline. */
+    const paletteStacked = (paletteZh ? 1 : 0) + paletteEn.split(/\s+/).filter(Boolean).length >= 3;
     return '<div class="booklet">' +
       (back ? '<img class="booklet-art" src="' + esc(back) + '" alt="" draggable="false"' + loading + ' onerror="this.style.opacity=0">' : '') +
       '<span class="booklet-veil"></span><span class="booklet-grain"></span>' +
@@ -20054,7 +20595,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         '<p class="booklet-artist">' + esc(album.artist) + '</p>' +
         '<span class="booklet-rule"></span>' +
         (tags ? '<p class="booklet-tags">' + esc(tags) + '</p>' : '') +
-        '<div class="booklet-palette' + (paletteStacked ? ' is-stacked' : '') + '"><span class="booklet-palette-label">Palette</span><span class="booklet-palette-name">' + esc(p.name) + ' <em>' + esc(p.nameEn || '') + '</em></span><span class="booklet-dots">' +
+        '<div class="booklet-palette' + (paletteStacked ? ' is-stacked' : '') + '"><span class="booklet-palette-label">Palette</span><span class="booklet-palette-name">' +
+          (paletteStacked
+            ? '<span class="booklet-palette-zh">' + esc(p.name) + '</span><em>' + esc(p.nameEn || '') + '</em>'
+            : esc(p.name) + ' <em>' + esc(p.nameEn || '') + '</em>') +
+        '</span><span class="booklet-dots">' +
           sw.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('') +
         '</span></div>' +
         '<div class="booklet-foot"><span>Echos</span><span>' + esc(album.catalog) + '</span></div>' +
@@ -20576,9 +21121,16 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     return true;
   }
 
-  function flyWallReturn(album, origin, targetRect, land, page) {
+  function flyWallReturn(album, origin, targetRect, land) {
     const ar = clamp(targetRect.width / Math.max(1, targetRect.height), 0.4, 2.6);
-    const parts = buildWallStage(album, ar, { tray: true, page: page || 0 });
+    /* v112 batch6 m09894-1: the returning wall clone must be built with its
+       leaves already folded on the right stack. At hand-off the lid is already
+       swinging shut, so a clone built at the turned spread would stick its
+       turned page out to the left of the cover for a few frames and then snap
+       away — the "wrong texture flashes and disappears" seen on wall Back/logo.
+       The folded leaves still carry the page art on the right stack, matching
+       the live rig (which is folded in the same frame before the hand-off). */
+    const parts = buildWallStage(album, ar, { tray: true, page: 0 });
     const root = parts.root;
     const holder = parts.holder;
     const model = parts.model;
@@ -20643,21 +21195,6 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         { transform: 'rotateZ(0deg) rotateY(0deg) rotateX(0deg)' }
       ], { duration: DUR, easing: 'cubic-bezier(.34,.6,.3,1)', fill: 'both' }));
       flatTimer = window.setTimeout(function () { if (!settled) root.classList.add('is-flat'); }, DUR * 0.5);
-      /* batch5 #2: fold the clone's turned leaves back onto the right stack
-         (same fold as flyShelfReturn / the live rig, no skipped transition) so
-         no phantom page sticks out past the cover while the base dissolves
-         into the flat tile on the wall. */
-      const clonePages = model.querySelectorAll('.cd-page');
-      if (clonePages.length) {
-        window.setTimeout(function () {
-          if (settled) return;
-          for (let i = 0; i < clonePages.length; i++) {
-            clonePages[i].style.transition = 'none';
-            clonePages[i].classList.remove('is-flipped');
-            clonePages[i].style.setProperty('--page-z', '12px');
-          }
-        }, 60);
-      }
       if (lid) {
         anims.push(lid.animate([
           { transform: origin.lid },
@@ -24242,26 +24779,37 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     resetDiscCatch();
     const album = getAlbum(player.albumId) || getAlbum(inspect.albumId);
     const deckDiscNo = Math.max(1, Math.round(Number(player.disc) || 1));
-    /* multi-disc: the case opens straight at the page holding the returning
-       disc so the carried disc never lands on the wrong sleeve */
-    if (album && caseIsMulti(album) && caseDiscs(album).indexOf(deckDiscNo) >= 0) {
-      const wantPage = caseFlipsForDisc(album, deckDiscNo);
-      if (wantPage !== clamp(inspect.page, 0, caseMaxPage(album))) {
-        await caseSetPage(album, wantPage, { instant: true });
-      }
-      inspect.selectedDisc = deckDiscNo;
+    /* m09894-2: open the lid first; if the sleeve has to turn to the page that
+       holds the returning disc, give the lid a head start before the leaf
+       starts to turn (and wait for the whole fold to settle) so cover and
+       inner page never unfold in the same instant and clip through each other. */
+    const multiInCase = !!(album && caseIsMulti(album) && caseDiscs(album).indexOf(deckDiscNo) >= 0);
+    let needFlip = false;
+    if (multiInCase) {
+      const wantPage = Math.min(caseFlipsForDisc(album, deckDiscNo), caseMaxPage(album));
+      needFlip = wantPage !== clamp(inspect.page, 0, caseMaxPage(album));
     }
     inspect.open = true;
     const els = getInspectEls();
-    if (els.caseEl) els.caseEl.classList.add('is-open');
+    if (els.caseEl) {
+      els.caseEl.classList.remove('is-closing-fast');
+      els.caseEl.classList.add('is-open');
+    }
     applySceneLayout();
     updateEdgePeek();
+    if (scene === 'playing') syncPlayerUI(); else updateInspectDock();
     /* batch4 #4: the tray stays empty (hidden) while the case opens; the real
        tray disc is revealed in the same frame the flying ghost lands */
     if (album) caseHideDiscForFlight(deckDiscNo);
     /* batch4 #5: if the open sleeve faces away, turn it to the viewer first;
        only then aim the carried disc at the real tray pose */
     const lidOpenedAt = performance.now();
+    if (needFlip) {
+      await wait(reduceMotion.matches ? 0 : CASE_LID_LEAD_MS);
+      /* waits for the 0.85s fold to finish while the ghost hovers above the box */
+      await caseEnsureDiscOnTop(album, deckDiscNo);
+      if (album && caseIsMulti(album)) inspect.selectedDisc = deckDiscNo;
+    }
     await faceCaseForDisc(album, deckDiscNo);
     if (!d.ghost) { busy = false; inspect.locked = false; return; }
     const aim = ghostTargetPose('case');
@@ -24341,15 +24889,6 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (player.discOnDeck) {
       const album = getAlbum(player.albumId);
       const deckDiscNo = Math.max(1, Math.round(Number(player.disc) || 1));
-      /* multi-disc: turn to the page holding the playing disc before the lid
-         opens, so the disc flies home to its own tray (not the top page) */
-      if (album && caseIsMulti(album) && caseDiscs(album).indexOf(deckDiscNo) >= 0) {
-        const wantPage = caseFlipsForDisc(album, deckDiscNo);
-        if (wantPage !== clamp(inspect.page, 0, caseMaxPage(album))) {
-          await caseSetPage(album, wantPage, { instant: true });
-        }
-        inspect.selectedDisc = deckDiscNo;
-      }
       const els = getInspectEls();
       if (player.isPlaying || player.state === 'loading') {
         player.gen++;
@@ -24360,15 +24899,35 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         player.engine = 'none';
         player.state = 'paused';
       }
-      /* a closed case must open first: only then can the disc visibly travel
-         into its tray, and only after that does the lid fold shut again */
-      if (!inspect.open) {
+      /* m09894-2/-3: the sleeve turns to the page holding the playing disc.
+         - closed case: open the lid first and let it lead the leaf (no clipping
+           between the unfolding cover and the turning page);
+         - any case that needs a page turn: wait for the whole fold to settle
+           BEFORE the disc leaves the platter, so nothing flies while the box
+           is still turning. */
+      const multiInCase = !!(album && caseIsMulti(album) && caseDiscs(album).indexOf(deckDiscNo) >= 0);
+      let needFlip = false;
+      if (multiInCase) {
+        const wantPage = Math.min(caseFlipsForDisc(album, deckDiscNo), caseMaxPage(album));
+        needFlip = wantPage !== clamp(inspect.page, 0, caseMaxPage(album));
+      }
+      const lidWasClosed = !inspect.open || !els.caseEl || !els.caseEl.classList.contains('is-open');
+      if (lidWasClosed) {
         inspect.open = true;
-        if (els && els.caseEl) els.caseEl.classList.add('is-open');
+        if (els.caseEl) {
+          els.caseEl.classList.remove('is-closing-fast');
+          els.caseEl.classList.add('is-open');
+        }
         applySceneLayout();
         updateEdgePeek();
-        await wait(reduceMotion.matches ? 30 : 800);
+        if (needFlip) await wait(reduceMotion.matches ? 0 : CASE_LID_LEAD_MS);
+        else await wait(reduceMotion.matches ? 30 : 800);
       }
+      if (needFlip) {
+        /* waits for the 0.85s fold (plus the lid lead when the case was shut) */
+        await caseEnsureDiscOnTop(album, deckDiscNo);
+      }
+      if (multiInCase) inspect.selectedDisc = deckDiscNo;
       /* batch5 #1: Put away all / brand logo must check the sleeve's inner
          pages before sending the platter disc home: when the case is turned
          away (inner pages/back facing the viewer), swing it back to the
@@ -24604,7 +25163,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         } : null;
         dom.inspectLayer.classList.add('is-returning');
         dom.inspectLayer.style.visibility = 'hidden';
-        flyWallReturn(album, origin, targetRect, landTile, spreadPage);
+        flyWallReturn(album, origin, targetRect, landTile);
       }, 430);
       return;
     }
@@ -26007,6 +26566,130 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
   }
 
+  /* ---- search history (batch 6): persisted in core.js SEARCH_HISTORY_KEY ---- */
+  const SEARCH_HISTORY_MAX = 10;
+  const SEARCH_HISTORY_MAX_LEN = 80;
+  let searchHistory = loadSearchHistory();
+  let searchPresetsHidden = false;
+  let searchSuggestAnimSeq = 0;
+  let searchSuggestTimer = 0;
+
+  function loadSearchHistory() {
+    const out = [];
+    try {
+      const raw = window.localStorage.getItem(SEARCH_HISTORY_KEY);
+      if (!raw) return out;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return out;
+      parsed.forEach(function (item) {
+        if (typeof item !== 'string') return;
+        const q = item.trim().slice(0, SEARCH_HISTORY_MAX_LEN);
+        if (!q || out.indexOf(q) >= 0) return;
+        if (out.length < SEARCH_HISTORY_MAX) out.push(q);
+      });
+    } catch (err) { return out; }
+    return out;
+  }
+
+  function saveSearchHistory() {
+    try {
+      if (!searchHistory.length) window.localStorage.removeItem(SEARCH_HISTORY_KEY);
+      else window.localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(searchHistory));
+    } catch (err) { /* storage unavailable: keep the in-memory list */ }
+  }
+
+  function searchSuggestHasItems() {
+    return searchHistory.length > 0 || !searchPresetsHidden;
+  }
+
+  function renderSearchSuggest() {
+    const el = dom.searchSuggest;
+    if (!el) return;
+    const old = el.querySelectorAll('.search-history-item');
+    for (let i = 0; i < old.length; i++) old[i].remove();
+    const firstPreset = el.querySelector('.search-suggest-preset');
+    searchHistory.forEach(function (q) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'search-history-item';
+      btn.dataset.q = q;
+      btn.textContent = q;
+      el.insertBefore(btn, firstPreset);
+    });
+    const presets = el.querySelectorAll('.search-suggest-preset');
+    for (let i = 0; i < presets.length; i++) presets[i].hidden = searchPresetsHidden;
+    const clearBtn = el.querySelector('[data-clear-search-history]');
+    if (clearBtn) clearBtn.hidden = !searchSuggestHasItems();
+  }
+
+  function rememberSearch(raw) {
+    const q = String(raw == null ? '' : raw).trim().slice(0, SEARCH_HISTORY_MAX_LEN);
+    if (!q) return;
+    searchHistory = searchHistory.filter(function (item) { return item !== q; });
+    searchHistory.unshift(q);
+    if (searchHistory.length > SEARCH_HISTORY_MAX) searchHistory.length = SEARCH_HISTORY_MAX;
+    saveSearchHistory();
+    if (!searchOpen) return;
+    renderSearchSuggest();
+    setSearchSuggestOpen(true);
+  }
+
+  function setSearchSuggestOpen(open, opts) {
+    const el = dom.searchSuggest;
+    if (!el) return;
+    opts = opts || {};
+    const seq = ++searchSuggestAnimSeq;
+    const show = !!open;
+    if (opts.instant || reduceMotion.matches) {
+      el.classList.toggle('is-collapsed', !show);
+      if (show) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true');
+      el.style.height = '';
+      return;
+    }
+    if (show) {
+      el.classList.remove('is-collapsed');
+      el.removeAttribute('aria-hidden');
+      el.style.height = 'auto';
+      const target = el.scrollHeight;
+      el.style.height = '0px';
+      void el.offsetWidth;
+      el.style.height = target + 'px';
+    } else {
+      const current = el.getBoundingClientRect().height;
+      el.style.height = current + 'px';
+      void el.offsetWidth;
+      el.classList.add('is-collapsed');
+      el.setAttribute('aria-hidden', 'true');
+      el.style.height = '0px';
+    }
+    const onEnd = function (e) {
+      if (e.target !== el || e.propertyName !== 'height') return;
+      settle();
+    };
+    const settle = function () {
+      if (seq !== searchSuggestAnimSeq) return;
+      el.style.height = '';
+      el.removeEventListener('transitionend', onEnd);
+      window.clearTimeout(searchSuggestTimer);
+    };
+    el.addEventListener('transitionend', onEnd);
+    window.clearTimeout(searchSuggestTimer);
+    searchSuggestTimer = window.setTimeout(function () {
+      if (seq === searchSuggestAnimSeq && el.style.height && el.style.height !== 'auto') el.style.height = '';
+    }, 640);
+  }
+
+  function clearSearchHistory() {
+    searchPresetsHidden = true;
+    searchHistory = [];
+    saveSearchHistory();
+    renderSearchSuggest();
+    setSearchSuggestOpen(false);
+    if (searchOpen && dom.searchInput) {
+      try { dom.searchInput.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+    }
+  }
+
   function openSearch() {
     if (searchOpen) {
       if (dom.searchInput) { dom.searchInput.focus(); dom.searchInput.select(); }
@@ -26025,6 +26708,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     dom.searchLayer.inert = false;
     void dom.searchLayer.offsetWidth;
     dom.searchLayer.classList.add('is-open');
+    searchPresetsHidden = false;
+    searchHistory = loadSearchHistory();
+    renderSearchSuggest();
+    setSearchSuggestOpen(searchSuggestHasItems(), { instant: true });
     if (dom.searchInput) {
       dom.searchInput.focus();
       dom.searchInput.select();
@@ -26145,6 +26832,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       if (dom.searchInput) dom.searchInput.focus();
       return;
     }
+    rememberSearch(q);
     if (searchAc) { try { searchAc.abort(); } catch (err) { /* ignore */ } }
     const ac = new AbortController();
     searchAc = ac;
@@ -27067,9 +27755,14 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       runSearch(dom.searchInput.value);
     });
     on(dom.searchSuggest, 'click', function (e) {
+      if (e.target.closest && e.target.closest('[data-clear-search-history]')) {
+        clearSearchHistory();
+        return;
+      }
       const btn = e.target.closest ? e.target.closest('[data-q]') : null;
       if (!btn || addBusy) return;
       dom.searchInput.value = btn.dataset.q;
+      try { dom.searchInput.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
       runSearch(btn.dataset.q);
     });
     on(dom.searchResults, 'click', onSearchResultsClick);
@@ -27360,6 +28053,19 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   var linerTimer = 0;
   var linerAlbum = null;
   var linerFactsObserver = null;
+  /* Long liner notes stop after LINER_FOLD_CHARS characters and end with
+     "… 显示更多".  Pressing it fades the ellipsis / button and reveals the rest
+     of the story in one top-to-bottom pass while the paragraph's growing height
+     slides the track list down; the reading position is kept (scroll anchored).
+     There is no way back to the folded state in this view — closing and
+     reopening the liner starts folded again. */
+  var LINER_FOLD_CHARS = 500;
+  var LINER_REVEAL_STEP = 34;
+  var linerFullText = '';
+  var linerExpanded = false;
+  var linerExpanding = false;
+  var linerExpandDelay = 0;
+  var linerExpandTimer = 0;
 
   /* Keep one veil layer in the overlay, right above the backdrop and below the
      panel.  The backdrop's blur stays at full strength while the veil fades,
@@ -27621,6 +28327,162 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     return '<li class="liner-track"><span class="liner-track-no">' + String(no).padStart(2, '0') + '</span><span class="liner-track-name">' + escHtml(name) + '</span><span class="liner-track-dur">' + escHtml(dur) + '</span></li>';
   }
 
+  /* ---- long liner notes: truncate, then reveal the rest in one pass -------- */
+  /* Newlines survive untouched: the body is plain text rendered with
+     white-space: pre-wrap.  The cut never splits a Latin word in half (CJK can
+     break anywhere) and trailing whitespace / weak punctuation is dropped
+     before the ellipsis, but every dropped code point comes back once the
+     story is expanded. */
+  function linerFoldPlan(text) {
+    var chars = Array.from ? Array.from(text) : text.split('');
+    if (chars.length <= LINER_FOLD_CHARS) return null;
+    var cut = LINER_FOLD_CHARS;
+    var wordChar = /[A-Za-z0-9\u00C0-\u024F']/;
+    if (wordChar.test(chars[cut - 1]) && wordChar.test(chars[cut])) {
+      var floor = Math.max(0, cut - 28);
+      for (var i = cut - 1; i >= floor; i--) {
+        if (/\s/.test(chars[i])) { cut = i; break; }
+      }
+    }
+    while (cut > 0 && /[\s,;:，、；：]/.test(chars[cut - 1])) cut--;
+    if (cut < 1) cut = LINER_FOLD_CHARS;
+    return { showLen: cut, shown: chars.slice(0, cut).join(''), total: chars.length };
+  }
+
+  function prefersReducedMotion() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+    catch (err) { return false; }
+  }
+
+  /* Folded state: [opening LINER_FOLD_CHARS characters] … [显示更多]. */
+  function renderLinerFolded(body, plan) {
+    body.textContent = '';
+    body.appendChild(doc.createTextNode(plan.shown));
+    var dots = doc.createElement('span');
+    dots.className = 'liner-ellipsis';
+    dots.textContent = '…';
+    body.appendChild(dots);
+    var more = doc.createElement('button');
+    more.type = 'button';
+    more.className = 'liner-more';
+    more.textContent = '显示更多';
+    more.addEventListener('click', expandLiner);
+    body.appendChild(more);
+  }
+
+  /* Expanded state: the visible prefix stays put; every remaining code point is
+     wrapped in small inline chunks so the tail can fade in from the top while
+     the paragraph's growing height clips it in line by line. */
+  function renderLinerReveal(body, plan) {
+    var chars = Array.from(linerFullText);
+    var frag = doc.createDocumentFragment();
+    frag.appendChild(doc.createTextNode(plan.shown));
+    var chunk = '';
+    var index = 0;
+    var flush = function () {
+      if (!chunk) return;
+      var span = doc.createElement('span');
+      span.className = 'liner-reveal';
+      span.style.setProperty('--liner-i', String(Math.min(index, 12)));
+      span.textContent = chunk;
+      frag.appendChild(span);
+      chunk = '';
+      index++;
+    };
+    for (var i = plan.showLen; i < chars.length; i++) {
+      chunk += chars[i];
+      if (chars[i] === '\n' || chunk.length >= LINER_REVEAL_STEP) flush();
+    }
+    flush();
+    body.textContent = '';
+    body.appendChild(frag);
+  }
+
+  function clearLinerExpandStyle() {
+    window.clearTimeout(linerExpandDelay);
+    window.clearTimeout(linerExpandTimer);
+    var body = byId('linerBody');
+    var scroll = byId('linerScroll');
+    if (body) {
+      body.removeEventListener('transitionend', onLinerExpandEnd);
+      body.style.transition = '';
+      body.style.height = '';
+      body.style.overflow = '';
+    }
+    if (scroll && scroll.dataset.anchorOff === '1') {
+      scroll.style.overflowAnchor = '';
+      delete scroll.dataset.anchorOff;
+    }
+  }
+
+  function finishLinerExpand() {
+    clearLinerExpandStyle();
+    linerExpanding = false;
+    /* the "显示更多" button is gone now — continue from the reader itself
+       without moving the viewport */
+    var scroll = byId('linerScroll');
+    var active = doc.activeElement;
+    if (scroll && (!active || active === doc.body)) {
+      try { scroll.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function onLinerExpandEnd(ev) {
+    if (!linerExpanding) return;
+    var body = byId('linerBody');
+    if (!body || ev.target !== body || ev.propertyName !== 'height') return;
+    finishLinerExpand();
+  }
+
+  function expandLiner() {
+    if (linerExpanded || linerExpanding || !linerFullText) return;
+    var plan = linerFoldPlan(linerFullText);
+    var body = byId('linerBody');
+    if (!plan || !body) return;
+    var scroll = byId('linerScroll');
+    var reduce = prefersReducedMotion();
+    /* keep the reading position: stop the scroller from re-anchoring itself
+       while the paragraph grows above / below the viewport */
+    var anchor = 0;
+    if (scroll) {
+      scroll.style.overflowAnchor = 'none';
+      scroll.dataset.anchorOff = '1';
+    }
+    linerExpanded = true;
+    linerExpanding = true;
+    window.clearTimeout(linerExpandDelay);
+    window.clearTimeout(linerExpandTimer);
+    var more = body.querySelector('.liner-more');
+    var dots = body.querySelector('.liner-ellipsis');
+    var start = function () {
+      if (!linerOpen || !linerExpanded) return;
+      anchor = scroll ? scroll.scrollTop : 0;
+      var from = body.getBoundingClientRect().height;
+      renderLinerReveal(body, plan);
+      if (scroll) scroll.scrollTop = anchor;
+      if (reduce) { finishLinerExpand(); return; }
+      body.style.transition = 'none';
+      body.style.overflow = 'hidden';
+      body.style.height = 'auto';
+      var to = body.getBoundingClientRect().height;
+      /* nothing to slide (e.g. the hidden tail fits on the same last line):
+         settle at once so the anchor override and inline height do not linger */
+      if (Math.abs(to - from) < 0.5) { finishLinerExpand(); return; }
+      body.style.height = from + 'px';
+      void body.offsetHeight;
+      body.style.transition = 'height .5s cubic-bezier(.22, .75, .2, 1)';
+      body.style.height = to + 'px';
+      if (scroll) scroll.scrollTop = anchor;
+      body.addEventListener('transitionend', onLinerExpandEnd);
+      linerExpandTimer = window.setTimeout(finishLinerExpand, 680);
+    };
+    if (reduce) { start(); return; }
+    /* the ellipsis and "显示更多" fade out first, then the rest appears */
+    if (more) { more.disabled = true; more.classList.add('is-fading'); }
+    if (dots) dots.classList.add('is-fading');
+    linerExpandDelay = window.setTimeout(start, 170);
+  }
+
   function fillLiner(album) {
     var title = album.name || 'Untitled';
     var initial = initialOf(title);
@@ -27668,8 +28530,19 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     var text = raw.replace(/\r\n?/g, '\n').trim();
     var body = byId('linerBody');
     var empty = byId('linerEmpty');
+    /* every album starts folded after LINER_FOLD_CHARS characters; a short text
+       shows in full with no "显示更多" at all */
+    clearLinerExpandStyle();
+    linerExpanding = false;
+    linerFullText = text;
+    linerExpanded = false;
+    var foldPlan = text ? linerFoldPlan(text) : null;
     if (text) {
-      if (body) { body.textContent = text; body.hidden = false; }
+      if (body) {
+        if (foldPlan) renderLinerFolded(body, foldPlan);
+        else body.textContent = text;
+        body.hidden = false;
+      }
       if (empty) empty.hidden = true;
     } else {
       if (body) { body.textContent = ''; body.hidden = true; }
@@ -27768,6 +28641,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   function closeLiner() {
     if (!linerLayer || !linerOpen) return;
     linerOpen = false;
+    clearLinerExpandStyle();
+    linerExpanding = false;
     linerLayer.classList.remove('is-open');
     linerLayer.setAttribute('aria-hidden', 'true');
     linerLayer.inert = true;

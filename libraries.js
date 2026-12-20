@@ -37,6 +37,7 @@
   var bubbleEl = null, bubbleListEl = null;
   var managerEl = null, managerPanel = null, sideListEl = null, mainEl = null, shareEl = null;
   var pickerEl = null, pickerPanel = null;
+  var grabPending = null; // pointer is down on a drag handle, waiting for the long-press timer
 
   var bubbleOpen = false;
   var bubbleCloseTimer = 0;
@@ -46,7 +47,7 @@
     confirmDelete: false, importText: '', importBusy: false, importStatus: '',
     share: { open: false, code: '', busy: false, copied: false, error: '' },
     searchSeq: 0, searchAc: null, searchTimer: 0, searchResults: [], searchState: 'idle', searchError: '',
-    lastFocus: null
+    lastFocus: null, viewSig: '', drag: null, renderQueued: false
   };
   var picker = {
     open: false, resolve: null, ids: [], albumName: '', albumArtist: '',
@@ -1059,6 +1060,7 @@
     up: svg('<path d="m6 14 6-6 6 6"/>'),
     down: svg('<path d="m6 10 6 6 6-6"/>'),
     minus: svg('<path d="M5 12h14"/>'),
+    grip: svg('<path d="M8 6h8M8 12h8M8 18h8"/>'),
     arrow: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
     importIco: svg('<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>'),
     folder: svg('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>'),
@@ -1332,9 +1334,12 @@
             '<span class="lib-album-sub">' + escHtml(sub) + '</span>' +
           '</span>' +
           '<span class="lib-album-actions">' +
-            '<button type="button" class="lib-mini-btn" data-lib-mgr-action="album-up" data-key="' + escHtml(row.key) + '" aria-label="上移《' + escHtml(name) + '》" title="上移（分享码顺序）"' + (i === 0 ? ' disabled' : '') + '>' + ICON.up + '</button>' +
-            '<button type="button" class="lib-mini-btn" data-lib-mgr-action="album-down" data-key="' + escHtml(row.key) + '" aria-label="下移《' + escHtml(name) + '》" title="下移（分享码顺序）"' + (i === rows.length - 1 ? ' disabled' : '') + '>' + ICON.down + '</button>' +
-            '<button type="button" class="lib-mini-btn lib-mini-btn--remove" data-lib-mgr-action="album-remove" data-key="' + escHtml(row.key) + '" aria-label="把《' + escHtml(name) + '》移出这张唱片库" title="移出唱片库">' + ICON.minus + '</button>' +
+            '<button type="button" class="lib-mini-btn" data-lib-mgr-action="album-up" data-key="' + escHtml(row.key) + '" aria-label="上移《' + escHtml(name) + '》" title="上移一位（分享码顺序）"' + (i === 0 ? ' disabled' : '') + '>' + ICON.up + '</button>' +
+            '<button type="button" class="lib-mini-btn" data-lib-mgr-action="album-down" data-key="' + escHtml(row.key) + '" aria-label="下移《' + escHtml(name) + '》" title="下移一位（分享码顺序）"' + (i === rows.length - 1 ? ' disabled' : '') + '>' + ICON.down + '</button>' +
+            /* Long-press drag handle: right beside the remove (X) button, as asked
+               for; the up/down arrows stay as the keyboard / accessibility fallback. */
+            '<button type="button" class="lib-mini-btn lib-album-grip" data-lib-drag-handle aria-label="按住拖动《' + escHtml(name) + '》调整顺序" title="按住拖动排序">' + ICON.grip + '</button>' +
+            '<button type="button" class="lib-mini-btn lib-mini-btn--remove" data-lib-mgr-action="album-remove" data-key="' + escHtml(row.key) + '" aria-label="把《' + escHtml(name) + '》移出这张唱片库" title="移出唱片库">' + ICON.close + '</button>' +
           '</span>' +
         '</li>';
     }).join('') : '<li class="lib-album-empty"><p>这张唱片库还是空的。</p><p>去搜索页找到喜欢的唱片，点「Add」，勾选这张唱片库就能放进来；也可以在上面的搜索框里直接添加。</p></li>';
@@ -1384,7 +1389,7 @@
         '<section class="lib-albums" aria-label="收录唱片">' +
           '<header class="lib-albums-head">' +
             '<h4 class="lib-albums-title">收录唱片 <span class="lib-albums-count" data-lib-albums-count>' + rows.length + '</span></h4>' +
-            '<p class="lib-albums-hint">可以在这里调整收录顺序（也会写进分享码）、把唱片移出这张库，或者从下面搜索添加。</p>' +
+            '<p class="lib-albums-hint">按住每行右侧、叉号左边的三横杠把手可拖动排序（顺序也会写进分享码）；箭头可以上下微调，叉号把唱片移出这张库，也可以从下面搜索添加。</p>' +
           '</header>' +
           '<div class="lib-album-search">' +
             '<input type="search" class="lib-input lib-album-query" data-lib-album-query placeholder="搜索唱片名或音乐人，添加到这张库…" value="' + escHtml(mgr.albumQuery) + '" autocomplete="off" aria-label="搜索要添加到这张唱片库的唱片">' +
@@ -1487,18 +1492,40 @@
       '</footer>';
   }
 
+  /* The main pane is rebuilt with innerHTML on every manager render, which used
+     to reset `.lib-main-scroll` to the top (a list move jumped back to the
+     first row). Remember the scroll offset for the same view (mode + library)
+     and put it back right after the HTML swap. */
+  function captureManagerScroll() {
+    var sc = mainEl ? mainEl.querySelector('.lib-main-scroll') : null;
+    return { top: sc ? sc.scrollTop : 0, left: sc ? sc.scrollLeft : 0 };
+  }
+
+  function restoreManagerScroll(state) {
+    var sc = mainEl ? mainEl.querySelector('.lib-main-scroll') : null;
+    if (!sc || !state) return;
+    sc.scrollTop = state.top;
+    sc.scrollLeft = state.left;
+  }
+
   function renderManagerMain() {
     if (!mainEl) return;
+    /* Never swap the list out from under an in-flight drag: the dragged row
+       holds pointer capture. Remember the request and render once it ends. */
+    if (mgr.drag || grabPending) { mgr.renderQueued = true; return; }
+    var lib = mgr.mode === 'edit' ? findLib(mgr.libId) : null;
+    if (mgr.mode === 'edit' && !lib) mgr.mode = 'chooser';
+    var sig = mgr.mode + '|' + (mgr.mode === 'edit' ? (mgr.libId || '') : '');
+    var keepScroll = !!mgr.viewSig && mgr.viewSig === sig;
+    var scroll = keepScroll ? captureManagerScroll() : null;
     var html;
     if (mgr.mode === 'create') html = createMainHtml();
     else if (mgr.mode === 'import') html = importMainHtml();
     else if (mgr.mode === 'chooser') html = chooserMainHtml();
-    else {
-      var lib = findLib(mgr.libId);
-      if (!lib) { mgr.mode = 'chooser'; html = chooserMainHtml(); }
-      else html = editMainHtml(lib);
-    }
+    else html = editMainHtml(lib);
     mainEl.innerHTML = html;
+    mgr.viewSig = sig;
+    if (scroll) restoreManagerScroll(scroll);
     if (mgr.error) {
       var errEl = mainEl.querySelector('[data-lib-mgr-error]');
       if (errEl) { errEl.textContent = mgr.error; errEl.hidden = false; }
@@ -2048,7 +2075,284 @@
     });
   }
 
+  /* --------------------------------------------- manager: drag-to-reorder */
+  /*
+   * Every row has a grip handle right beside the remove (X) button (m09894-4:
+   * "在「删除此唱片」按钮的左侧"). Holding it for ~300 ms lifts
+   * the row into drag mode; pointer movement then swaps it with its neighbours
+   * in real time (pointer events cover mouse, touch and pen). The new order is
+   * saved on release; Esc / pointercancel restores the managed order. The
+   * up/down arrow buttons stay as the keyboard-accessible fallback.
+   */
+  var DRAG_HOLD_MS = 300;
+  var DRAG_EDGE_ZONE = 56;
+  var DRAG_EDGE_SPEED = 18;
+
+  function grabTolerance(pointerType) {
+    return pointerType === 'mouse' ? 6 : 10;
+  }
+
+  function focusAlbumRow(key, dir) {
+    if (!mainEl || key == null) return;
+    var escaped = String(key).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    function pick(action) {
+      return mainEl.querySelector('[data-lib-mgr-action="' + action + '"][data-key="' + escaped + '"]');
+    }
+    var primary = pick(dir === 'up' ? 'album-up' : 'album-down');
+    var secondary = pick(dir === 'up' ? 'album-down' : 'album-up');
+    var btn = primary && !primary.disabled ? primary : secondary;
+    if (btn && !btn.disabled) {
+      try { btn.focus({ preventScroll: true }); return; } catch (err) { /* ignore */ }
+      try { btn.focus(); return; } catch (err2) { /* ignore */ }
+    }
+    var row = mainEl.querySelector('[data-lib-album-row][data-key="' + escaped + '"]');
+    var handle = row ? row.querySelector('[data-lib-drag-handle]') : null;
+    if (handle) { try { handle.focus({ preventScroll: true }); } catch (err3) { /* ignore */ } }
+  }
+
+  function releaseGrab(p) {
+    if (!p) return;
+    if (p.timer) { try { win.clearTimeout(p.timer); } catch (err) { /* ignore */ } p.timer = 0; }
+    var target = p.capture || p.handle;
+    if (target && typeof target.releasePointerCapture === 'function') {
+      try {
+        if (typeof target.hasPointerCapture !== 'function' || target.hasPointerCapture(p.pointerId)) target.releasePointerCapture(p.pointerId);
+      } catch (err2) { /* ignore */ }
+    }
+  }
+
+  function cancelPendingGrab() {
+    var p = grabPending;
+    if (!p) return;
+    grabPending = null;
+    releaseGrab(p);
+  }
+
+  /* Put the dragged row in the slot under the pointer: before the first other
+     row whose vertical midpoint lies below the pointer, else at the end. */
+  function positionDraggedRow(y) {
+    var d = mgr.drag;
+    if (!d || !d.list || !d.row) return;
+    var rows = Array.prototype.slice.call(d.list.querySelectorAll('[data-lib-album-row]'));
+    var before = null;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (r === d.row) continue;
+      var rect = r.getBoundingClientRect();
+      if (y < rect.top + rect.height / 2) { before = r; break; }
+    }
+    if (before) {
+      if (d.row.nextElementSibling !== before) d.list.insertBefore(d.row, before);
+    } else if (d.list.lastElementChild !== d.row) {
+      d.list.appendChild(d.row);
+    }
+  }
+
+  /* Auto-scroll the list while the pointer sits near the top/bottom edge of
+     `.lib-main-scroll`; re-evaluate the slot after every scroll step. */
+  function dragAutoScroll() {
+    var d = mgr.drag;
+    if (!d) return;
+    d.raf = 0;
+    var sc = d.scroller;
+    if (sc) {
+      var rect = sc.getBoundingClientRect();
+      var y = d.lastY;
+      var dy = 0;
+      if (y < rect.top + DRAG_EDGE_ZONE) dy = -Math.ceil((rect.top + DRAG_EDGE_ZONE - y) / DRAG_EDGE_ZONE * DRAG_EDGE_SPEED);
+      else if (y > rect.bottom - DRAG_EDGE_ZONE) dy = Math.ceil((y - (rect.bottom - DRAG_EDGE_ZONE)) / DRAG_EDGE_ZONE * DRAG_EDGE_SPEED);
+      if (dy) {
+        dy = Math.max(-DRAG_EDGE_SPEED, Math.min(DRAG_EDGE_SPEED, dy));
+        var before = sc.scrollTop;
+        var next = Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, before + dy));
+        if (next !== before) {
+          sc.scrollTop = next;
+          positionDraggedRow(d.lastY);
+        }
+      }
+    }
+    d.raf = win.requestAnimationFrame(dragAutoScroll);
+  }
+
+  function restoreDragOrder(d) {
+    if (!d || !d.list || !d.originalKeys) return;
+    for (var i = 0; i < d.originalKeys.length; i++) {
+      var rows = d.list.querySelectorAll('[data-lib-album-row]');
+      for (var j = 0; j < rows.length; j++) {
+        if (rows[j].getAttribute('data-key') === d.originalKeys[i]) {
+          d.list.appendChild(rows[j]);
+          break;
+        }
+      }
+    }
+  }
+
+  function cleanupAlbumDrag(d) {
+    if (!d) return;
+    if (d.raf) { try { win.cancelAnimationFrame(d.raf); } catch (err) { /* ignore */ } d.raf = 0; }
+    if (d.row) d.row.classList.remove('is-dragging');
+    if (d.list) d.list.classList.remove('is-reordering');
+    if (managerEl) managerEl.classList.remove('is-album-dragging');
+    if (managerPanel) managerPanel.classList.remove('is-album-dragging');
+    releaseGrab({ handle: d.handle, capture: d.capture, pointerId: d.pointerId });
+  }
+
+  function beginAlbumDrag() {
+    var p = grabPending;
+    if (!p) return;
+    grabPending = null;
+    p.timer = 0;
+    if (!p.handle || !p.handle.isConnected || !mgr.open || mgr.mode !== 'edit' || !p.list) { releaseGrab(p); return; }
+    var rows = Array.prototype.slice.call(p.list.querySelectorAll('[data-lib-album-row]'));
+    if (rows.length < 2) { releaseGrab(p); return; }
+    mgr.drag = {
+      pointerId: p.pointerId, pointerType: p.pointerType,
+      handle: p.handle, capture: p.capture, row: p.row, list: p.list, scroller: p.scroller,
+      lastY: p.lastY, originalKeys: rows.map(function (r) { return r.getAttribute('data-key'); }),
+      raf: 0
+    };
+    /* Pointer capture lives on the stable manager panel, not on the handle:
+       moving the dragged row inside the <ol> would make the browser drop the
+       capture (and end the drag at the first live swap). The row itself keeps
+       its DOM node, so no full re-render happens while it moves. */
+    try { (p.capture || p.handle).setPointerCapture(p.pointerId); } catch (err) { /* ignore */ }
+    p.row.classList.add('is-dragging');
+    p.list.classList.add('is-reordering');
+    if (managerEl) managerEl.classList.add('is-album-dragging');
+    if (managerPanel) managerPanel.classList.add('is-album-dragging');
+    positionDraggedRow(p.lastY);
+    mgr.drag.raf = win.requestAnimationFrame(dragAutoScroll);
+  }
+
+  function finishAlbumDrag(commit) {
+    var d = mgr.drag;
+    if (!d) { cancelPendingGrab(); return; }
+    mgr.drag = null;
+    var lib = findLib(mgr.libId);
+    var keys = [];
+    if (commit && d.list) {
+      var rows = d.list.querySelectorAll('[data-lib-album-row]');
+      for (var i = 0; i < rows.length; i++) keys.push(rows[i].getAttribute('data-key'));
+    }
+    var movedKey = d.row ? d.row.getAttribute('data-key') : null;
+    if (!commit) restoreDragOrder(d);
+    cleanupAlbumDrag(d);
+    var queued = mgr.renderQueued;
+    mgr.renderQueued = false;
+    if (!commit || !lib || !keys.length) {
+      if (queued) render();
+      return;
+    }
+    var changed = keys.length !== lib.albumIds.length;
+    if (!changed) {
+      for (var j = 0; j < keys.length; j++) { if (keys[j] !== lib.albumIds[j]) { changed = true; break; } }
+    }
+    if (!changed) {
+      if (queued) render();
+      return;
+    }
+    lib.albumIds = keys;
+    lib.updatedAt = now();
+    writeStore();
+    render(); // same view signature -> the scroll offset is restored
+    notify();
+    if (movedKey != null) focusAlbumRow(movedKey, 'up');
+  }
+
+  /* Cancel an in-flight drag (or a pending long press) without saving. */
+  function abortAlbumDrag() {
+    cancelPendingGrab();
+    var d = mgr.drag;
+    if (!d) return;
+    mgr.drag = null;
+    restoreDragOrder(d);
+    cleanupAlbumDrag(d);
+    if (mgr.renderQueued) { mgr.renderQueued = false; render(); }
+  }
+
+  function onManagerContextMenu(e) {
+    var target = e.target;
+    if (target && target.closest && target.closest('[data-lib-drag-handle]')) e.preventDefault();
+  }
+
+  function onManagerPointerDown(e) {
+    if (!mgr.open || !uiReady || mgr.mode !== 'edit' || grabPending || mgr.drag) return;
+    if (mgr.share && mgr.share.open) return;
+    if (e.button != null && e.button !== 0) return;
+    if (e.isPrimary === false) return;
+    var target = e.target;
+    var handle = target && target.closest ? target.closest('[data-lib-drag-handle]') : null;
+    if (!handle || !mainEl || !mainEl.contains(handle)) return;
+    var row = handle.closest('[data-lib-album-row]');
+    var list = row ? row.parentNode : null;
+    if (!row || !list) return;
+    var scroller = mainEl.querySelector('.lib-main-scroll');
+    /* Capture on the manager panel (stable while the dragged row moves in the
+       list); capture on the handle itself is lost as soon as the row is moved
+       to another slot. */
+    var capture = managerPanel || managerEl || handle;
+    grabPending = {
+      pointerId: e.pointerId, pointerType: e.pointerType || 'mouse',
+      handle: handle, capture: capture, row: row, list: list, scroller: scroller,
+      startX: e.clientX, startY: e.clientY, lastY: e.clientY, timer: 0
+    };
+    try { capture.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    grabPending.timer = win.setTimeout(beginAlbumDrag, DRAG_HOLD_MS);
+    if (e.cancelable) e.preventDefault(); // no text selection / compatibility mouse events
+  }
+
+  function onDragPointerMove(e) {
+    var d = mgr.drag;
+    if (d) {
+      if (e.pointerId !== d.pointerId) return;
+      if (d.row && !d.row.isConnected) { finishAlbumDrag(false); return; }
+      d.lastY = e.clientY;
+      if (e.cancelable) e.preventDefault();
+      positionDraggedRow(e.clientY);
+      return;
+    }
+    var p = grabPending;
+    if (!p || e.pointerId !== p.pointerId) return;
+    p.lastY = e.clientY;
+    var dx = e.clientX - p.startX;
+    var dy = e.clientY - p.startY;
+    /* Small jitter is fine; moving past the threshold before the hold timer
+       fires means this is not a long press, so drop it (no drag starts). */
+    if (Math.sqrt(dx * dx + dy * dy) > grabTolerance(p.pointerType)) cancelPendingGrab();
+  }
+
+  function onDragPointerUp(e) {
+    var d = mgr.drag;
+    if (d && e.pointerId === d.pointerId) { finishAlbumDrag(true); return; }
+    var p = grabPending;
+    if (p && e.pointerId === p.pointerId) cancelPendingGrab();
+  }
+
+  function onDragPointerCancel(e) {
+    var d = mgr.drag;
+    if (d && e.pointerId === d.pointerId) { finishAlbumDrag(false); return; }
+    var p = grabPending;
+    if (p && e.pointerId === p.pointerId) cancelPendingGrab();
+  }
+
+  /* Capture is held by the stable manager panel, so this only fires on a real
+     capture loss (pointerup/cancel release it right after their own events,
+     when the drag is already finished). An unexpected loss means we can no
+     longer track the pointer: cancel and restore the original order. */
+  function onDragLostCapture(e) {
+    var d = mgr.drag;
+    if (d && e.pointerId === d.pointerId) { finishAlbumDrag(false); return; }
+    var p = grabPending;
+    if (p && e.pointerId === p.pointerId) cancelPendingGrab();
+  }
+
+  function onDragWindowBlur() {
+    if (mgr.drag) finishAlbumDrag(false);
+    else if (grabPending) cancelPendingGrab();
+  }
+
   function managerAlbumRemove(key) {
+    if (mgr.drag) return;
     var lib = findLib(mgr.libId);
     if (!lib) return;
     var idx = lib.albumIds.indexOf(key);
@@ -2058,11 +2362,20 @@
     writeStore();
     render();
     notify();
-    var list = mainEl && mainEl.querySelector('[data-lib-album-list]');
-    if (list) { try { list.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+    /* renderManagerMain keeps the scroll offset; move focus to the row that
+       now sits at the removed position (or previous last row / search box). */
+    var after = resolvedRows(findLib(mgr.libId));
+    if (after.length) {
+      var pick = after[Math.min(idx, after.length - 1)];
+      if (pick) focusAlbumRow(pick.key, 'down');
+    } else {
+      var q = mainEl && mainEl.querySelector('[data-lib-album-query]');
+      if (q) { try { q.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+    }
   }
 
   function managerAlbumMove(key, dir) {
+    if (mgr.drag) return;
     var lib = findLib(mgr.libId);
     if (!lib) return;
     var idx = lib.albumIds.indexOf(key);
@@ -2075,8 +2388,9 @@
     writeStore();
     render();
     notify();
-    var btn = mainEl && mainEl.querySelector('[data-lib-mgr-action="album-' + (dir < 0 ? 'up' : 'down') + '"][data-key="' + String(key).replace(/"/g, '\\"') + '"]');
-    if (btn && !btn.disabled) { try { btn.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+    /* Keep focus on the moved row's arrow; when that arrow became disabled at
+       the end of the list, fall back to the opposite arrow of the same row. */
+    focusAlbumRow(key, dir < 0 ? 'up' : 'down');
   }
 
   /* ------------------------------------------------------- manager: lifecycle */
@@ -2087,6 +2401,8 @@
     if (!findLib(mgr.libId)) mgr.libId = store.activeId;
     mgr.open = true;
     mgr.mode = 'edit';
+    mgr.viewSig = ''; // a freshly opened manager starts at the top of its pane
+    mgr.renderQueued = false;
     mgr.lastFocus = doc.activeElement;
     mgr.share = { open: false, code: '', busy: false, copied: false, error: '' };
     if (!findLib(mgr.libId)) mgr.libId = store.activeId;
@@ -2103,6 +2419,9 @@
 
   function closeManager() {
     if (!mgr.open) return;
+    abortAlbumDrag();
+    mgr.renderQueued = false;
+    mgr.viewSig = '';
     mgr.open = false;
     mgr.mode = 'edit';
     mgr.confirmDelete = false;
@@ -2315,6 +2634,10 @@
     var key = e.key || '';
     if (mgr.open) {
       e.stopImmediatePropagation();
+      if (mgr.drag || grabPending) {
+        if (key === 'Escape') { e.preventDefault(); abortAlbumDrag(); }
+        return; // ignore other shortcuts while a row is being dragged
+      }
       if (key === 'Escape') {
         e.preventDefault();
         if (mgr.share && mgr.share.open) closeShare();
@@ -2515,6 +2838,13 @@
     }
     managerEl.addEventListener('click', onManagerClick);
     managerEl.addEventListener('input', onManagerInput);
+    managerEl.addEventListener('pointerdown', onManagerPointerDown);
+    managerEl.addEventListener('contextmenu', onManagerContextMenu);
+    managerEl.addEventListener('lostpointercapture', onDragLostCapture);
+    win.addEventListener('pointermove', onDragPointerMove, { passive: false });
+    win.addEventListener('pointerup', onDragPointerUp);
+    win.addEventListener('pointercancel', onDragPointerCancel);
+    win.addEventListener('blur', onDragWindowBlur);
     pickerEl.addEventListener('click', onPickerClick);
     pickerEl.addEventListener('change', onPickerChange);
   }

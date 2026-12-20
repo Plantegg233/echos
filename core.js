@@ -11,6 +11,9 @@
   const LEGACY_KEY = 'echos.v1';
   /* 1.1.2 batch 3 「清除信息缓存」: per-album artSeed + palette overrides */
   const INFO_KEY = STORAGE_KEY + '.info';
+  /* 1.1.2 batch 6: local search history (JSON string array, newest first).
+     「清除信息缓存」 also drops this key; resetSite() already covers all echos.*. */
+  const SEARCH_HISTORY_KEY = STORAGE_KEY + '.searchHistory';
   const IS_FILE = location.protocol === 'file:';
   /* The standalone build is marked in its <head>. Treat it as remote-capable
      no matter how it is opened: file://, an HTTP preview, a chat app's
@@ -482,9 +485,13 @@
     return { ok: true, count: done, failed: failedCount };
   }
 
-  /* Drop the info cache only (palettes fall back to the base records). */
+  /* 「清除信息缓存」: drop the info cache (palettes fall back to the base
+     records) AND the local search history. Other echos.* data (library state,
+     NetEase auth/session, recommendations, …) is left untouched — only
+     resetSite() wipes everything under `echos.`. */
   function clearInfo() {
     try { localStorage.removeItem(INFO_KEY); } catch (err) { /* ignore */ }
+    try { localStorage.removeItem(SEARCH_HISTORY_KEY); } catch (err) { /* ignore */ }
     infoCache = { version: 1, albums: {} };
     if (libraryLoaded || seedAlbums.length || customAlbums.length) buildCatalog();
   }
@@ -2091,7 +2098,7 @@
      simply references these identifiers; window.Echos is a small debug hook) */
   window.Echos = {
     version: '1.1.2',
-    keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, INFO_KEY: INFO_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
+    keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, INFO_KEY: INFO_KEY, SEARCH_HISTORY_KEY: SEARCH_HISTORY_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
     get networkMode() { return NET.mode; },
     resolveNetworkMode: resolveNetworkMode,
     state: state, get catalog() { return catalog; }, get player() { return player; },

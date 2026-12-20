@@ -954,9 +954,13 @@ html[data-theme="night"] .deck-shadow { background: radial-gradient(ellipse at 5
 .search-submit { flex: none; height: 36px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--line-strong); background: transparent; color: var(--ink); font-family: var(--font-sans); font-size: 11.5px; font-weight: 500; letter-spacing: .02em; cursor: pointer; transition: background .3s, color .3s, border-color .3s, opacity .3s; -webkit-appearance: none; appearance: none; }
 .search-submit:hover { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .search-submit.is-loading { opacity: .55; pointer-events: none; }
-.search-suggest { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; flex: none; }
+.search-suggest { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; margin-left: -6px; margin-right: -6px; margin-bottom: -6px; padding: 6px; flex: none; overflow: hidden; transition: height .42s var(--ease), margin-top .42s var(--ease), margin-bottom .42s var(--ease), padding-top .42s var(--ease), padding-bottom .42s var(--ease), opacity .28s var(--ease); }
+.search-suggest.is-collapsed { height: 0; margin-top: 0; margin-bottom: 0; padding-top: 0; padding-bottom: 0; opacity: 0; pointer-events: none; }
 .search-suggest button { height: 30px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink-soft); font-size: 11px; letter-spacing: .01em; cursor: pointer; transition: color .25s, border-color .25s, transform .3s, background .25s; -webkit-appearance: none; appearance: none; }
 .search-suggest button:hover { color: var(--ink); border-color: var(--ink-soft); transform: translateY(-1px); }
+.search-suggest button.search-suggest-clear { width: 30px; padding: 0; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-faint); }
+.search-suggest button.search-suggest-clear:hover { color: var(--ink); border-color: var(--ink-soft); }
+.search-suggest button.search-suggest-clear svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .search-status { display: flex; align-items: center; gap: 9px; min-height: 20px; margin-top: 22px; font-family: var(--font-mono); font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-faint); flex: none; }
 .status-glyph { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .7; flex: none; }
 .search-status.is-loading .status-glyph { background: var(--accent); animation: blink 1s ease-in-out infinite; }
@@ -1100,7 +1104,7 @@ html[data-theme="night"] .search-status.is-error { color: #ff9d7a; }
   .dock-copy { min-width: 0; flex: 1 0 100%; text-align: center; }
   .dock-actions { flex-wrap: wrap; justify-content: center; }
   .search-panel { margin-top: 5vh; width: 90vw; }
-  .search-suggest { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+  .search-suggest { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
   .search-suggest::-webkit-scrollbar { display: none; }
   .result-meta { display: none; }
   .result-title { font-size: 19px; }
@@ -1139,7 +1143,7 @@ html[data-theme="night"] .search-status.is-error { color: #ff9d7a; }
 @media (prefers-reduced-motion: reduce) {
   .ambient-blob { animation: none; }
   .ring--pulse, .ring--orbit, .arm-lens, .deck-led, .wall-tile, .result-card, .toast { animation: none !important; }
-  .slot, .case, .inspect-rig, .info-panel, .search-panel, .topbar, .dock, .loader { transition-duration: .01ms !important; }
+  .slot, .case, .inspect-rig, .info-panel, .search-panel, .search-suggest, .topbar, .dock, .loader { transition-duration: .01ms !important; }
   .disc.is-spinning .disc-rotor { animation-duration: 14s; }
   .wall-tile:hover .wall-img { transform: none; }
 }
@@ -1454,14 +1458,15 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .68; }
 }
 .booklet-palette-label { opacity: .6; flex: none; }
 .booklet-palette-name { font-family: var(--font-serif); font-style: italic; font-size: 12px; letter-spacing: .02em; text-transform: none; color: color-mix(in srgb, var(--p-text, #241e1a) 80%, transparent); }
-/* A palette name with more than three word-groups (e.g. a four-word English
-   name) puts the Chinese and English onto separate lines instead of letting
-   the English wrap mid-name after the Chinese. */
-.booklet-palette.is-stacked { align-items: flex-start; }
-.booklet-palette.is-stacked .booklet-palette-label { padding-top: 3px; }
-.booklet-palette.is-stacked .booklet-palette-name { display: flex; flex-direction: column; gap: 2px; line-height: 1.35; min-width: 0; }
-.booklet-palette.is-stacked .booklet-palette-name em { display: block; }
-.booklet-palette.is-stacked .booklet-dots { margin-top: 4px; flex: none; }
+/* m09894-7: a palette name whose vocabulary (Chinese name when present + English
+   words) reaches three items puts the Chinese and English onto separate, tight
+   lines instead of letting the English wrap mid-name after the Chinese. */
+.booklet-palette.is-stacked { align-items: center; gap: 8px; margin-top: 12px; }
+.booklet-palette.is-stacked .booklet-palette-label { align-self: center; }
+.booklet-palette.is-stacked .booklet-palette-name { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; line-height: 1.25; min-width: 0; font-size: 11px; }
+.booklet-palette.is-stacked .booklet-palette-zh { display: block; letter-spacing: .05em; }
+.booklet-palette.is-stacked .booklet-palette-name em { display: block; font-size: 10px; letter-spacing: .03em; font-style: italic; opacity: .85; }
+.booklet-palette.is-stacked .booklet-dots { margin-top: 0; flex: none; }
 .booklet-dots { display: inline-flex; gap: 4px; margin-left: auto; }
 .booklet-dots i { width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.14); }
 .booklet-ornament {
@@ -1802,7 +1807,10 @@ html[data-theme="night"] .deck { filter: drop-shadow(0 40px 42px rgba(0, 0, 0, .
 }
 .transport .play-btn:hover:not(:disabled) { transform: translateY(-2px) scale(1.05); box-shadow: 0 16px 32px color-mix(in srgb, var(--ink) 30%, transparent); }
 .transport .play-btn:active:not(:disabled) { transform: translateY(0) scale(.96); }
-.info-panel .volume { margin-top: 13px; }
+/* v1.1.2 batch6: the slider lives inside .transport-side now; the old 13px
+   top margin (plus the UA 2px bottom margin) pushed it ~5.5px below the mute
+   icon. Flex centering only lines up when both vertical margins are 0. */
+.info-panel .volume { margin-top: 0; margin-bottom: 0; }
 
 .panel-pack {
   margin-top: 15px;

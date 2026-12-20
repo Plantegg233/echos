@@ -808,6 +808,7 @@ html.community-modal-open body { overflow: hidden; }
   color: var(--ink-faint);
   text-wrap: balance;
 }
+.community-data-note--history { color: var(--ink-soft); }
 .community-data-action { display: flex; align-items: center; justify-content: flex-end; }
 .community-data .pill-btn { min-width: 0; white-space: nowrap; }
 .community-data .pill-btn[disabled] { opacity: .55; cursor: default; transform: none; }

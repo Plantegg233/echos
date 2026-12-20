@@ -390,12 +390,15 @@
         <button class="search-submit" id="searchSubmit" type="submit"><span class="search-submit-text">Search</span></button>
       </form>
       <div class="search-suggest" id="searchSuggest" aria-label="Suggestions">
-        <button type="button" data-q="王菲">王菲</button>
-        <button type="button" data-q="陈绮贞">陈绮贞</button>
-        <button type="button" data-q="坂本龍一">坂本龍一</button>
-        <button type="button" data-q="万能青年旅店">万能青年旅店</button>
-        <button type="button" data-q="Radiohead">Radiohead</button>
-        <button type="button" data-q="陶喆">陶喆</button>
+        <button class="search-suggest-clear" type="button" data-clear-search-history aria-label="删除搜索历史与推荐关键词">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.8h5V7M6.8 7l.9 12.2h8.6L17.2 7M10 10.8v5.2M14 10.8v5.2"></path></svg>
+        </button>
+        <button class="search-suggest-preset" type="button" data-q="王菲">王菲</button>
+        <button class="search-suggest-preset" type="button" data-q="陈绮贞">陈绮贞</button>
+        <button class="search-suggest-preset" type="button" data-q="坂本龍一">坂本龍一</button>
+        <button class="search-suggest-preset" type="button" data-q="万能青年旅店">万能青年旅店</button>
+        <button class="search-suggest-preset" type="button" data-q="Radiohead">Radiohead</button>
+        <button class="search-suggest-preset" type="button" data-q="陶喆">陶喆</button>
       </div>
       <div class="search-status" id="searchStatus" aria-live="polite">
         <span class="status-glyph" aria-hidden="true"></span>

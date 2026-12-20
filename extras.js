@@ -189,6 +189,19 @@
   var linerTimer = 0;
   var linerAlbum = null;
   var linerFactsObserver = null;
+  /* Long liner notes stop after LINER_FOLD_CHARS characters and end with
+     "… 显示更多".  Pressing it fades the ellipsis / button and reveals the rest
+     of the story in one top-to-bottom pass while the paragraph's growing height
+     slides the track list down; the reading position is kept (scroll anchored).
+     There is no way back to the folded state in this view — closing and
+     reopening the liner starts folded again. */
+  var LINER_FOLD_CHARS = 500;
+  var LINER_REVEAL_STEP = 34;
+  var linerFullText = '';
+  var linerExpanded = false;
+  var linerExpanding = false;
+  var linerExpandDelay = 0;
+  var linerExpandTimer = 0;
 
   /* Keep one veil layer in the overlay, right above the backdrop and below the
      panel.  The backdrop's blur stays at full strength while the veil fades,
@@ -450,6 +463,162 @@
     return '<li class="liner-track"><span class="liner-track-no">' + String(no).padStart(2, '0') + '</span><span class="liner-track-name">' + escHtml(name) + '</span><span class="liner-track-dur">' + escHtml(dur) + '</span></li>';
   }
 
+  /* ---- long liner notes: truncate, then reveal the rest in one pass -------- */
+  /* Newlines survive untouched: the body is plain text rendered with
+     white-space: pre-wrap.  The cut never splits a Latin word in half (CJK can
+     break anywhere) and trailing whitespace / weak punctuation is dropped
+     before the ellipsis, but every dropped code point comes back once the
+     story is expanded. */
+  function linerFoldPlan(text) {
+    var chars = Array.from ? Array.from(text) : text.split('');
+    if (chars.length <= LINER_FOLD_CHARS) return null;
+    var cut = LINER_FOLD_CHARS;
+    var wordChar = /[A-Za-z0-9\u00C0-\u024F']/;
+    if (wordChar.test(chars[cut - 1]) && wordChar.test(chars[cut])) {
+      var floor = Math.max(0, cut - 28);
+      for (var i = cut - 1; i >= floor; i--) {
+        if (/\s/.test(chars[i])) { cut = i; break; }
+      }
+    }
+    while (cut > 0 && /[\s,;:，、；：]/.test(chars[cut - 1])) cut--;
+    if (cut < 1) cut = LINER_FOLD_CHARS;
+    return { showLen: cut, shown: chars.slice(0, cut).join(''), total: chars.length };
+  }
+
+  function prefersReducedMotion() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+    catch (err) { return false; }
+  }
+
+  /* Folded state: [opening LINER_FOLD_CHARS characters] … [显示更多]. */
+  function renderLinerFolded(body, plan) {
+    body.textContent = '';
+    body.appendChild(doc.createTextNode(plan.shown));
+    var dots = doc.createElement('span');
+    dots.className = 'liner-ellipsis';
+    dots.textContent = '…';
+    body.appendChild(dots);
+    var more = doc.createElement('button');
+    more.type = 'button';
+    more.className = 'liner-more';
+    more.textContent = '显示更多';
+    more.addEventListener('click', expandLiner);
+    body.appendChild(more);
+  }
+
+  /* Expanded state: the visible prefix stays put; every remaining code point is
+     wrapped in small inline chunks so the tail can fade in from the top while
+     the paragraph's growing height clips it in line by line. */
+  function renderLinerReveal(body, plan) {
+    var chars = Array.from(linerFullText);
+    var frag = doc.createDocumentFragment();
+    frag.appendChild(doc.createTextNode(plan.shown));
+    var chunk = '';
+    var index = 0;
+    var flush = function () {
+      if (!chunk) return;
+      var span = doc.createElement('span');
+      span.className = 'liner-reveal';
+      span.style.setProperty('--liner-i', String(Math.min(index, 12)));
+      span.textContent = chunk;
+      frag.appendChild(span);
+      chunk = '';
+      index++;
+    };
+    for (var i = plan.showLen; i < chars.length; i++) {
+      chunk += chars[i];
+      if (chars[i] === '\n' || chunk.length >= LINER_REVEAL_STEP) flush();
+    }
+    flush();
+    body.textContent = '';
+    body.appendChild(frag);
+  }
+
+  function clearLinerExpandStyle() {
+    window.clearTimeout(linerExpandDelay);
+    window.clearTimeout(linerExpandTimer);
+    var body = byId('linerBody');
+    var scroll = byId('linerScroll');
+    if (body) {
+      body.removeEventListener('transitionend', onLinerExpandEnd);
+      body.style.transition = '';
+      body.style.height = '';
+      body.style.overflow = '';
+    }
+    if (scroll && scroll.dataset.anchorOff === '1') {
+      scroll.style.overflowAnchor = '';
+      delete scroll.dataset.anchorOff;
+    }
+  }
+
+  function finishLinerExpand() {
+    clearLinerExpandStyle();
+    linerExpanding = false;
+    /* the "显示更多" button is gone now — continue from the reader itself
+       without moving the viewport */
+    var scroll = byId('linerScroll');
+    var active = doc.activeElement;
+    if (scroll && (!active || active === doc.body)) {
+      try { scroll.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function onLinerExpandEnd(ev) {
+    if (!linerExpanding) return;
+    var body = byId('linerBody');
+    if (!body || ev.target !== body || ev.propertyName !== 'height') return;
+    finishLinerExpand();
+  }
+
+  function expandLiner() {
+    if (linerExpanded || linerExpanding || !linerFullText) return;
+    var plan = linerFoldPlan(linerFullText);
+    var body = byId('linerBody');
+    if (!plan || !body) return;
+    var scroll = byId('linerScroll');
+    var reduce = prefersReducedMotion();
+    /* keep the reading position: stop the scroller from re-anchoring itself
+       while the paragraph grows above / below the viewport */
+    var anchor = 0;
+    if (scroll) {
+      scroll.style.overflowAnchor = 'none';
+      scroll.dataset.anchorOff = '1';
+    }
+    linerExpanded = true;
+    linerExpanding = true;
+    window.clearTimeout(linerExpandDelay);
+    window.clearTimeout(linerExpandTimer);
+    var more = body.querySelector('.liner-more');
+    var dots = body.querySelector('.liner-ellipsis');
+    var start = function () {
+      if (!linerOpen || !linerExpanded) return;
+      anchor = scroll ? scroll.scrollTop : 0;
+      var from = body.getBoundingClientRect().height;
+      renderLinerReveal(body, plan);
+      if (scroll) scroll.scrollTop = anchor;
+      if (reduce) { finishLinerExpand(); return; }
+      body.style.transition = 'none';
+      body.style.overflow = 'hidden';
+      body.style.height = 'auto';
+      var to = body.getBoundingClientRect().height;
+      /* nothing to slide (e.g. the hidden tail fits on the same last line):
+         settle at once so the anchor override and inline height do not linger */
+      if (Math.abs(to - from) < 0.5) { finishLinerExpand(); return; }
+      body.style.height = from + 'px';
+      void body.offsetHeight;
+      body.style.transition = 'height .5s cubic-bezier(.22, .75, .2, 1)';
+      body.style.height = to + 'px';
+      if (scroll) scroll.scrollTop = anchor;
+      body.addEventListener('transitionend', onLinerExpandEnd);
+      linerExpandTimer = window.setTimeout(finishLinerExpand, 680);
+    };
+    if (reduce) { start(); return; }
+    /* the ellipsis and "显示更多" fade out first, then the rest appears */
+    if (more) { more.disabled = true; more.classList.add('is-fading'); }
+    if (dots) dots.classList.add('is-fading');
+    linerExpandDelay = window.setTimeout(start, 170);
+  }
+
   function fillLiner(album) {
     var title = album.name || 'Untitled';
     var initial = initialOf(title);
@@ -497,8 +666,19 @@
     var text = raw.replace(/\r\n?/g, '\n').trim();
     var body = byId('linerBody');
     var empty = byId('linerEmpty');
+    /* every album starts folded after LINER_FOLD_CHARS characters; a short text
+       shows in full with no "显示更多" at all */
+    clearLinerExpandStyle();
+    linerExpanding = false;
+    linerFullText = text;
+    linerExpanded = false;
+    var foldPlan = text ? linerFoldPlan(text) : null;
     if (text) {
-      if (body) { body.textContent = text; body.hidden = false; }
+      if (body) {
+        if (foldPlan) renderLinerFolded(body, foldPlan);
+        else body.textContent = text;
+        body.hidden = false;
+      }
       if (empty) empty.hidden = true;
     } else {
       if (body) { body.textContent = ''; body.hidden = true; }
@@ -597,6 +777,8 @@
   function closeLiner() {
     if (!linerLayer || !linerOpen) return;
     linerOpen = false;
+    clearLinerExpandStyle();
+    linerExpanding = false;
     linerLayer.classList.remove('is-open');
     linerLayer.setAttribute('aria-hidden', 'true');
     linerLayer.inert = true;

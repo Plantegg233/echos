@@ -1289,6 +1289,91 @@ html[data-theme="night"] .lib-form-error {
   opacity: .68;
 }
 
+/* --- drag-to-reorder grip (actions area, just left of the remove X) ------- */
+
+.lib-mini-btn.lib-album-grip {
+  flex: none;
+  cursor: grab;
+  color: var(--ink-soft);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.lib-mini-btn.lib-album-grip .lib-svg {
+  width: 13px;
+  height: 13px;
+  pointer-events: none;
+}
+
+.lib-mini-btn.lib-album-grip:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+}
+
+.lib-mini-btn.lib-album-grip:active {
+  cursor: grabbing;
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+/* A row held long enough to lift: highlighted while the others stay quiet. */
+.lib-album-row.is-dragging {
+  position: relative;
+  z-index: 2;
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--ink) 12%, transparent);
+  transition: none;
+}
+
+.lib-album-row.is-dragging .lib-album-idx {
+  color: var(--accent);
+}
+
+.lib-album-row.is-dragging .lib-album-actions {
+  opacity: 1;
+}
+
+/* While dragging, quiet the arrow / X buttons but keep the grabbed grip lit. */
+.lib-album-row.is-dragging .lib-mini-btn:not(.lib-album-grip) {
+  opacity: .28;
+}
+
+.lib-album-row.is-dragging .lib-album-grip {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  cursor: grabbing;
+}
+
+.lib-album-list.is-reordering,
+.lib-album-list.is-reordering .lib-album-row:not(.is-dragging) {
+  cursor: grabbing;
+}
+
+.lib-manager-panel.is-album-dragging,
+.lib-manager-panel.is-album-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Touch: a larger, easier-to-hold grip (it sits at the right end of the row,
+   so a bigger button does not push the cover or title around). */
+@media (pointer: coarse) {
+  .lib-mini-btn.lib-album-grip {
+    width: 34px;
+    height: 34px;
+    margin: 0 -2px;
+  }
+
+  .lib-mini-btn.lib-album-grip .lib-svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
 .lib-album-idx {
   flex: none;
   width: 20px;
@@ -2140,6 +2225,7 @@ html[data-theme="night"] .lib-picker-backdrop {
   .lib-picker-panel,
   .lib-add-tile,
   .lib-choice,
+  .lib-album-grip,
   .lib-dock-gear .lib-svg {
     transition-duration: .01ms !important;
   }

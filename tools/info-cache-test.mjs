@@ -12,7 +12,8 @@
  *     fallback, albums without a cover, empty eligible set, onProgress throwing
  *   - refresh rejects before boot / when echos.v2.info cannot be written, and
  *     leaves stored + in-memory overrides untouched on a failed write
- *   - clear(): drops echos.v2.info only and falls back to base palettes
+ *   - clear(): drops echos.v2.info + echos.v2.searchHistory only (1.1.2 batch 6)
+ *     and falls back to base palettes; other echos.* / non-echos keys stay
  *   - resetSite(): removes every `echos.*` key from localStorage + sessionStorage
  *     and leaves unrelated keys alone; returns undefined (caller reloads)
  *
@@ -388,6 +389,7 @@ console.log('\n== main env: refresh -> info cache -> catalog merge ==');
   check('window.EchosInfo exposed: refresh/clear/resetSite + key', EI && typeof EI.refresh === 'function' && typeof EI.clear === 'function'
     && typeof EI.resetSite === 'function' && EI.key === 'echos.v2.info');
   eq('Echos.keys.INFO_KEY', env.win.Echos.keys.INFO_KEY, 'echos.v2.info');
+  eq('Echos.keys.SEARCH_HISTORY_KEY', env.win.Echos.keys.SEARCH_HISTORY_KEY, 'echos.v2.searchHistory');
   eq('Echos.version stays 1.1.2', env.win.Echos.version, '1.1.2');
 
   await env.boot();
@@ -608,7 +610,7 @@ console.log('\n== guard + edge cases ==');
 }
 
 /* ========================================================================== */
-console.log('\n== clear(): drop the info cache only ==');
+console.log('\n== clear(): drop the info cache + search history, keep other data ==');
 {
   const env = makeEnv({ seedAlbums: SEED_ALBUMS.slice(0, 1), state: cleanState() });
   await env.boot();
@@ -618,14 +620,31 @@ console.log('\n== clear(): drop the info cache only ==');
   check('clear setup: refresh gives an override in the catalog', r1.ok && info1.albums.s1
     && env.get('s1').palette.name === info1.albums.s1.palette.name && env.get('s1').artSeed === info1.albums.s1.artSeed);
   const stateBefore = env.storage.getItem('echos.v2');
+  /* 1.1.2 batch 6: 「清除信息缓存」 also clears the local search history, while
+     every other echos.* key (library state, NetEase auth/session, …) and any
+     unrelated origin key is left alone. */
+  env.storage.setItem('echos.v2.searchHistory', JSON.stringify(['周杰伦', 'The Wall', '晴天']));
+  env.storage.setItem('echos.v2.netease.auth', '{"token":"keep"}');
+  env.storage.setItem('echos.v2.other', 'keep-other');
+  env.session.setItem('echos.session.keep', 'keep-session-echos');
+  env.storage.setItem('other.key', 'keep-me');
   const ret = env.win.EchosInfo.clear();
   check('clear(): removes echos.v2.info', env.storage.getItem('echos.v2.info') === null);
+  check('clear(): also removes echos.v2.searchHistory', env.storage.getItem('echos.v2.searchHistory') === null,
+    String(env.storage.getItem('echos.v2.searchHistory')));
   check('clear(): returns undefined', ret === undefined);
   check('clear(): catalog falls back to the base palette + no artSeed',
     env.get('s1').palette.name === 'Base One' && typeof env.get('s1').artSeed === 'undefined' && env.album('s1').palette.name === 'Base One',
     `${env.get('s1').palette.name}/${env.get('s1').artSeed}`);
   eq('clear(): leaves the library state (echos.v2) untouched', env.storage.getItem('echos.v2'), stateBefore);
-  check('clear(): idempotent (second call is safe)', env.win.EchosInfo.clear() === undefined && env.storage.getItem('echos.v2.info') === null);
+  check('clear(): leaves other echos.* keys untouched (local + session)',
+    env.storage.getItem('echos.v2.netease.auth') === '{"token":"keep"}'
+    && env.storage.getItem('echos.v2.other') === 'keep-other'
+    && env.session.getItem('echos.session.keep') === 'keep-session-echos',
+    `${env.storage.getItem('echos.v2.netease.auth')}/${env.storage.getItem('echos.v2.other')}/${env.session.getItem('echos.session.keep')}`);
+  check('clear(): leaves unrelated origin keys untouched', env.storage.getItem('other.key') === 'keep-me');
+  check('clear(): idempotent (second call is safe)', env.win.EchosInfo.clear() === undefined
+    && env.storage.getItem('echos.v2.info') === null && env.storage.getItem('echos.v2.searchHistory') === null);
   eq('clear(): does not recreate the info key', env.info(), null);
   const rAgain = await env.win.EchosInfo.refresh();
   const infoAgain = env.info();
@@ -641,12 +660,14 @@ console.log('\n== resetSite(): clear every echos.* key, keep other origin data =
   await env.boot();
   stubPalette(env, saltedHandler);
   await env.win.EchosInfo.refresh();
+  env.storage.setItem('echos.v2.searchHistory', JSON.stringify(['周杰伦', 'The Wall']));
   env.storage.setItem('other.key', 'keep-me');
   env.session.setItem('echos.temp', 'x');
   env.session.setItem('other.session', 'keep-session');
   const beforeKeys = Array.from(env.storage._map.keys());
-  check('resetSite setup: echos.* + non-echos keys exist in both storages',
-    beforeKeys.some((k) => k.indexOf('echos.') === 0) && beforeKeys.includes('other.key')
+  check('resetSite setup: echos.* (incl. searchHistory) + non-echos keys exist in both storages',
+    beforeKeys.some((k) => k.indexOf('echos.') === 0) && beforeKeys.includes('echos.v2.searchHistory')
+    && beforeKeys.includes('other.key')
     && env.session.length === 2 && env.session.getItem('echos.v2.info') === null);
   const ret = env.win.EchosInfo.resetSite();
   check('resetSite(): returns undefined', ret === undefined);
@@ -656,7 +677,9 @@ console.log('\n== resetSite(): clear every echos.* key, keep other origin data =
   check('resetSite(): removes echos.* keys from sessionStorage', afterSession.every((k) => k.indexOf('echos.') !== 0) && afterSession.includes('other.session'), JSON.stringify(afterSession));
   check('resetSite(): leaves unrelated localStorage/sessionStorage keys alone',
     env.storage.getItem('other.key') === 'keep-me' && env.session.getItem('other.session') === 'keep-session');
-  check('resetSite(): echos.v2 + echos.v2.info are gone', env.storage.getItem('echos.v2') === null && env.storage.getItem('echos.v2.info') === null);
+  check('resetSite(): echos.v2 + echos.v2.info + echos.v2.searchHistory are gone',
+    env.storage.getItem('echos.v2') === null && env.storage.getItem('echos.v2.info') === null
+    && env.storage.getItem('echos.v2.searchHistory') === null);
   /* resetSite() does not touch the live catalog (community reloads right after);
      proving the in-memory infoCache was cleared: a rebuild alone drops overrides. */
   env.win.buildCatalog();
