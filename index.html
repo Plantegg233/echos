@@ -12931,6 +12931,66 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         });
       });
     }
+    if (p === '/api/netease/playlist') {
+      const id = (url.searchParams.get('id') || '').trim();
+      if (!/^\d{1,15}$/.test(id)) return Promise.reject(netRemoteError('歌单 ID 格式不正确。', { status: 400 }));
+      return onlineApiJson('/netease/playlist?id=' + encodeURIComponent(id), {
+        auth: true,
+        signal: opts.signal,
+        timeout: Math.min(opts.timeout || 45000, 45000)
+      }).then(function (data) {
+        if (!data || !data.playlist || typeof data.playlist !== 'object' || !Array.isArray(data.albums)) {
+          throw netRemoteError('在线歌单服务返回了无效内容，请稍后再试。', { badReply: true });
+        }
+        return Object.assign({}, data, { source: 'netease', remote: true });
+      });
+    }
+    if (p === '/api/netease/user-albums') {
+      const saved = onlineReadAuth();
+      if (!ONLINE_API_BASE || !saved) {
+        return Promise.reject(netRemoteError('读取网易云收藏需要先登录：请在 Echos 中扫码登录网易云音乐后再试。', { status: 401 }));
+      }
+      const uid = (url.searchParams.get('uid') || '').trim();
+      if (uid && !/^\d{1,15}$/.test(uid)) {
+        return Promise.reject(netRemoteError('用户 ID 格式不正确。', { status: 400 }));
+      }
+      return onlineApiJson('/netease/user-albums' + (uid ? '?uid=' + encodeURIComponent(uid) : ''), {
+        auth: true,
+        signal: opts.signal,
+        timeout: Math.min(opts.timeout || 30000, 30000)
+      }).then(function (data) {
+        if (!data || !Array.isArray(data.albums)) {
+          throw netRemoteError('在线收藏服务返回了无效内容，请稍后再试。', { badReply: true });
+        }
+        return Object.assign({}, data, { source: 'netease', remote: true });
+      }).catch(function (err) {
+        if (err && err.status === 401) onlineClearAuth();
+        throw err;
+      });
+    }
+    if (p === '/api/netease/albums') {
+      const raw = (url.searchParams.get('ids') || '').split(',');
+      const ids = [];
+      for (let i = 0; i < raw.length; i++) {
+        const id = raw[i].trim();
+        if (!id) continue;
+        if (!/^\d{1,15}$/.test(id)) {
+          return Promise.reject(netRemoteError('Album ids must be numbers.', { status: 400 }));
+        }
+        if (ids.indexOf(id) < 0) ids.push(id);
+      }
+      if (!ids.length) return Promise.reject(netRemoteError('Missing album ids.', { status: 400 }));
+      if (ids.length > 12) return Promise.reject(netRemoteError('At most 12 album ids per request.', { status: 400 }));
+      return onlineApiJson('/netease/albums?ids=' + encodeURIComponent(ids.join(',')), {
+        signal: opts.signal,
+        timeout: Math.min(opts.timeout || 45000, 45000)
+      }).then(function (data) {
+        if (!data || !data.albums || typeof data.albums !== 'object' || Array.isArray(data.albums)) {
+          throw netRemoteError('在线专辑服务返回了无效内容，请稍后再试。', { badReply: true });
+        }
+        return Object.assign({}, data, { source: 'netease', remote: true });
+      });
+    }
     if (p === '/api/netease/audio-url') {
       const id = (url.searchParams.get('id') || '').trim();
       const skip = (url.searchParams.get('skip') || '').split(',').filter(Boolean);
