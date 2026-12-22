@@ -213,7 +213,7 @@ node tools/recommendations-test.mjs
 - 线上后端地址写在 `index.html` 的 `meta[name="echos-online-api"]` 中；更换域名后重新构建单文件即可。
 - 部署后端时上传包含 `serverless/`、`netlify/`、`netlify.toml` 的 zip；设置 `ECHOS_SESSION_SECRET`（至少 32 字符，只放在托管环境变量中）。更换它会让已有登录令牌失效。
 - 生产推荐数据存放在 Netlify Blobs 的站点级 store；不需要额外数据库或 token。不要把会话文件、令牌或密钥提交到仓库。
-- 发布前确认：`main` 与 `gh-pages` 指向本次提交；`v1.0.0` 标签与 Release 已创建；线上 `index.html` 的版本与构建时间正确。
+- 发布前确认：`main` 与 `gh-pages` 指向本次发布提交；本次版本的标签与 Release 已创建；线上 `index.html` 的版本与构建时间正确。
 
 ## 已知限制
 
