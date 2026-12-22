@@ -13,6 +13,9 @@
      GET  /netease/logout
      GET  /netease/search?q=&limit=      -> { source, query, albums }   (cached, timeout-bounded)
      GET  /netease/album/:id             -> { source, album }           (cached, timeout-bounded)
+     GET  /netease/playlist?id=...       -> { source, playlist, albums } (import; full track order)
+     GET  /netease/user-albums?uid=...   -> { source, user, albums }    (Bearer; own collection)
+     GET  /netease/albums?ids=a,b,c      -> { source, albums, failed }  (import; <= 12 ids)
      GET  /netease/audio-url?id=...&skip=...
      GET/POST /community/stats           -> { ok, visits, albums, counted? }
      GET  /community/admin               -> { ok, admin, profile }      (Bearer, server-verified)
@@ -48,7 +51,7 @@ import {
   recordCommunityEvent,
   updateChangelogEntry,
 } from './community.mjs';
-import { CatalogUpstreamError, getAlbum, searchAlbums } from './netease-catalog.mjs';
+import { CatalogUpstreamError, getAlbum, normalizeAlbumSummary, searchAlbums } from './netease-catalog.mjs';
 import { PUBLIC_RESOLVER_NAMES, normalizeSkipSet, resolvePublicAudio } from './netease-resolvers.mjs';
 
 const LOGIN_BASE = 'https://interface.music.163.com';
@@ -305,6 +308,305 @@ function apiPost(pathname, fields, cookie, env) {
   });
 }
 
+/* --------------------------------------------------------------------------
+   Library import helpers (playlist / collected albums / bulk album details)
+   -------------------------------------------------------------------------- */
+const NETEASE_IMPORT_CONCURRENCY = 4;
+const NETEASE_IMPORT_MAX_IDS = 12;
+const NETEASE_IMPORT_MAX_TRACKS = 20000;
+const NETEASE_IMPORT_MAX_PAGES = 20;
+const NETEASE_SONG_DETAIL_CHUNK = 400;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Call a music.163.com web API endpoint directly for an import. */
+async function importJson(env, pathOrUrl, {
+  method = 'GET', form = null, cookie = '', timeoutMs = 10000, retries = 2,
+} = {}) {
+  const body = form == null ? null : typeof form === 'string' ? form : new URLSearchParams(form).toString();
+  const url = /^https?:\/\//i.test(pathOrUrl) ? pathOrUrl : `${apiBase(env)}${pathOrUrl}`;
+  let lastErr = null;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const headers = { ...API_HEADERS };
+      if (cookie) headers.Cookie = cookie;
+      if (body != null) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+      const res = await fetch(url, {
+        method, headers, body: body == null ? undefined : body, signal: ctrl.signal, redirect: 'follow',
+      });
+      const text = await res.text();
+      if (res.status !== 200) throw new UpstreamError(`import upstream HTTP ${res.status}`);
+      if (!text.trim()) throw new UpstreamError('import upstream returned an empty body');
+      let json;
+      try {
+        json = JSON.parse(text);
+      } catch (err) {
+        throw new UpstreamError('import upstream returned invalid JSON');
+      }
+      if (json && typeof json === 'object' && json.code != null) {
+        const code = Number(json.code);
+        if (code === 404) {
+          const missing = new UpstreamError('upstream reported code 404');
+          missing.notFound = true;
+          throw missing;
+        }
+        if (code !== 200 && code !== 0) {
+          const failure = new UpstreamError(`NetEase code ${json.code}`);
+          failure.upstreamCode = code;
+          throw failure;
+        }
+      }
+      return json;
+    } catch (err) {
+      if (err && err.notFound) throw err;
+      lastErr = err && err.name === 'AbortError' ? new UpstreamError('import upstream timeout') : err;
+      if (attempt < retries) await sleep(450 + attempt * 650);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastErr || new UpstreamError('import upstream unavailable');
+}
+
+function optionalSession(request, secret) {
+  const token = authToken(request);
+  if (!token || !secret || secret.length < 32) return Promise.resolve(null);
+  return openToken(secret, 'session', token);
+}
+
+/* --------------------------------------------------------------------------
+   Library import routes
+   -------------------------------------------------------------------------- */
+
+/** Playlist detail (full trackIds order) + song details -> albums in first-appearance order. */
+async function handlePlaylistRoute(request, url, secret, env) {
+  const playlistId = String(url.searchParams.get('id') || '').trim();
+  if (!/^\d{1,15}$/.test(playlistId)) {
+    return jsonResponse(400, { error: 'invalid_playlist_id', message: '歌单 ID 格式不正确。' }, env);
+  }
+  let cookie = '';
+  const session = await optionalSession(request, secret);
+  if (session) cookie = cookieHeaderFor(sanitizeJar(session.cookies));
+  try {
+    const detail = await importJson(env, `/api/v6/playlist/detail?id=${playlistId}&n=1&s=8`, {
+      cookie, timeoutMs: 10000, retries: 2,
+    });
+    const playlist = detail && detail.playlist;
+    const code = Number(detail && detail.code);
+    if (!playlist || !playlist.id || code === 404) {
+      return jsonResponse(404, { error: 'playlist_not_found', message: '没有找到这个网易云歌单，请检查链接或 ID。' }, env);
+    }
+    /* `trackIds` holds the complete order; `tracks` in this response is only a preview. */
+    const trackIds = [];
+    const seenTrack = new Set();
+    for (const item of Array.isArray(playlist.trackIds) ? playlist.trackIds : []) {
+      const id = toId(item && typeof item === 'object' ? item.id : item);
+      if (!id || seenTrack.has(id)) continue;
+      seenTrack.add(id);
+      trackIds.push(id);
+      if (trackIds.length >= NETEASE_IMPORT_MAX_TRACKS) break;
+    }
+    /* Map songs -> albums in song order. One POST per 400 tracks. */
+    const albums = [];
+    const seenAlbum = new Set();
+    let songsResolved = 0;
+    for (let i = 0; i < trackIds.length && albums.length < NETEASE_IMPORT_MAX_TRACKS; i += NETEASE_SONG_DETAIL_CHUNK) {
+      const chunk = trackIds.slice(i, i + NETEASE_SONG_DETAIL_CHUNK);
+      const form = `c=${encodeURIComponent(JSON.stringify(chunk.map((id) => ({ id }))))}`;
+      const json = await importJson(env, '/api/v3/song/detail', {
+        method: 'POST', form, cookie, timeoutMs: 15000, retries: 2,
+      });
+      const byId = new Map();
+      for (const song of Array.isArray(json.songs) ? json.songs : []) {
+        const sid = toId(song && song.id);
+        if (sid) byId.set(sid, song);
+      }
+      for (const tid of chunk) {
+        const song = byId.get(tid);
+        if (!song) continue;
+        songsResolved += 1;
+        const al = song.al && typeof song.al === 'object' ? song.al : {};
+        const albumId = toId(al.id);
+        if (!albumId || seenAlbum.has(albumId)) continue;
+        seenAlbum.add(albumId);
+        albums.push({
+          id: albumId,
+          name: cleanText(al.name) || '未知专辑',
+          cover: toHttpsUrl(al.picUrl || al.blurPicUrl),
+        });
+      }
+    }
+    /* Creator first, then every collaborator of a shared playlist, deduped. */
+    const creator = playlist.creator && typeof playlist.creator === 'object' ? playlist.creator : {};
+    const contributors = [];
+    const seenContrib = new Set();
+    const addContributor = (user) => {
+      if (!user || typeof user !== 'object') return;
+      const nickname = cleanText(user.nickname);
+      if (!nickname) return;
+      const userId = toId(user.userId);
+      const key = userId || `name:${nickname}`;
+      if (seenContrib.has(key)) return;
+      seenContrib.add(key);
+      contributors.push({ userId, nickname });
+    };
+    addContributor(creator);
+    for (const user of Array.isArray(playlist.sharedUsers) ? playlist.sharedUsers : []) addContributor(user);
+    const tags = (Array.isArray(playlist.tags) ? playlist.tags : []).map(cleanText).filter(Boolean);
+    const shared = contributors.length > 1 || (Array.isArray(playlist.sharedUsers) && playlist.sharedUsers.length > 0);
+    return jsonResponse(200, {
+      source: 'netease',
+      playlist: {
+        id: toId(playlist.id),
+        name: cleanText(playlist.name) || '',
+        creator: { userId: toId(creator.userId), nickname: cleanText(creator.nickname) || '' },
+        tags,
+        description: cleanText(playlist.description) || '',
+        trackCount: Number(playlist.trackCount) > 0 ? Math.trunc(Number(playlist.trackCount)) : trackIds.length,
+        specialType: Number(playlist.specialType) || 0,
+      },
+      contributors,
+      author: contributors.map((c) => c.nickname).join(' / '),
+      shared,
+      albums,
+      skippedTracks: Math.max(0, trackIds.length - songsResolved),
+    }, env);
+  } catch (err) {
+    if (err && err.notFound) {
+      return jsonResponse(404, { error: 'playlist_not_found', message: '没有找到这个网易云歌单，请检查链接或 ID。' }, env);
+    }
+    throw err;
+  }
+}
+
+/** The logged-in session's collected albums (NetEase has no public API for other users). */
+async function handleUserAlbumsRoute(request, url, secret, env) {
+  const uid = String(url.searchParams.get('uid') || '').trim();
+  if (uid && !/^\d{1,15}$/.test(uid)) {
+    return jsonResponse(400, { error: 'invalid_user_id', message: '用户 ID 格式不正确。' }, env);
+  }
+  const token = authToken(request);
+  if (!token) {
+    return jsonResponse(401, {
+      error: 'login_required',
+      message: '读取网易云收藏专辑需要先登录：请在 Echos 中扫码登录网易云音乐后再试。',
+    }, env);
+  }
+  const session = await openToken(secret, 'session', token);
+  if (!session) {
+    return jsonResponse(401, { error: 'login_required', message: '登录已失效，请重新登录。' }, env);
+  }
+  const cookie = cookieHeaderFor(sanitizeJar(session.cookies));
+  if (!cookie) {
+    return jsonResponse(401, {
+      error: 'login_required',
+      message: '读取网易云收藏专辑需要先登录：请在 Echos 中扫码登录网易云音乐后再试。',
+    }, env);
+  }
+  let profile = normalizeProfile(session.profile);
+  if (!profile) {
+    try {
+      profile = await fetchProfile(cookie, env);
+    } catch (err) {
+      profile = null;
+    }
+  }
+  if (!profile) {
+    return jsonResponse(401, { error: 'login_required', message: '登录已失效，请重新登录。' }, env);
+  }
+  const selfId = String(profile.userId);
+  if (uid && uid !== selfId) {
+    const who = profile.nickname
+      ? `当前 Echos 登录的网易云账号是「${profile.nickname}」（ID ${selfId}）`
+      : '当前 Echos 登录的网易云账号不是这个用户';
+    return jsonResponse(403, {
+      error: 'user_not_accessible',
+      message: `网易云没有公开接口可以读取其他用户收藏的专辑，只能读取当前登录账号自己的收藏（${who}）。请登录该用户（ID ${uid}）的网易云账号后再试。`,
+    }, env);
+  }
+  try {
+    const albums = [];
+    const seen = new Set();
+    let offset = 0;
+    let hasMore = true;
+    let pages = 0;
+    while (hasMore && pages < NETEASE_IMPORT_MAX_PAGES) {
+      const json = await importJson(env, `/api/album/sublist?limit=500&offset=${offset}&total=true`, {
+        cookie, timeoutMs: 10000, retries: 2,
+      });
+      const list = Array.isArray(json.data) ? json.data : [];
+      for (const item of list) {
+        const album = normalizeAlbumSummary(item || {});
+        if (!album.id || !/^\d{1,15}$/.test(album.id) || seen.has(album.id)) continue;
+        seen.add(album.id);
+        albums.push({ id: album.id, name: album.name, artist: album.artist, artists: album.artists, cover: album.cover, year: album.year });
+      }
+      offset += list.length;
+      hasMore = json.hasMore === true || json.more === true;
+      pages += 1;
+      if (!list.length) break;
+      if (offset > 5000) break;
+    }
+    return jsonResponse(200, {
+      source: 'netease',
+      user: { userId: selfId, nickname: profile.nickname || `网易云用户 ${selfId}` },
+      albums,
+      count: albums.length,
+      truncated: hasMore,
+    }, env);
+  } catch (err) {
+    if (err && (err.upstreamCode === 301 || err.upstreamCode === 401)) {
+      return jsonResponse(401, { error: 'login_required', message: '登录已失效，请重新登录。' }, env);
+    }
+    throw err;
+  }
+}
+
+/** Batch album details for the generated library: GET /api/netease/albums?ids=a,b,c (<= 12 ids). */
+async function handleAlbumsBulkRoute(url, env) {
+  const ids = [];
+  for (const part of String(url.searchParams.get('ids') || '').split(',')) {
+    const id = part.trim();
+    if (!id) continue;
+    if (!/^\d{1,15}$/.test(id)) {
+      return jsonResponse(400, { error: 'invalid_request', message: 'Album ids must be numbers.' }, env);
+    }
+    if (!ids.includes(id)) ids.push(id);
+  }
+  if (!ids.length) return jsonResponse(400, { error: 'invalid_request', message: 'Missing album ids.' }, env);
+  if (ids.length > NETEASE_IMPORT_MAX_IDS) {
+    return jsonResponse(400, { error: 'invalid_request', message: `At most ${NETEASE_IMPORT_MAX_IDS} album ids per request.` }, env);
+  }
+  const albums = {};
+  const failed = [];
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < ids.length) {
+      const id = ids[cursor];
+      cursor += 1;
+      try {
+        const album = await getAlbum(env, id, { timeoutMs: 8000, attempts: 2, skipGenreTags: true });
+        if (!album) {
+          failed.push({ id, error: 'not_found' });
+          continue;
+        }
+        albums[id] = album;
+      } catch (err) {
+        failed.push({ id, error: String((err && err.message) || err).slice(0, 160) });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(NETEASE_IMPORT_CONCURRENCY, ids.length) }, worker));
+  if (failed.length === ids.length) {
+    return jsonResponse(502, { error: 'upstream_failed', message: '暂时无法从网易云载入这些专辑，请稍后再试。', failed }, env);
+  }
+  return jsonResponse(200, { source: 'netease', albums, failed }, env);
+}
+
 function cleanText(value) {
   return typeof value === 'string' ? value.replace(/\u0000/g, '').trim() : '';
 }
@@ -314,6 +616,11 @@ function toHttpsUrl(value) {
   if (s.indexOf('//') === 0) s = 'https:' + s;
   else if (/^http:\/\//i.test(s)) s = 'https://' + s.slice(7);
   return /^https:\/\/[^\s]+$/i.test(s) ? s : '';
+}
+function toId(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(Math.trunc(value));
+  if (typeof value === 'string') return value.trim();
+  return '';
 }
 function normalizeProfile(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -852,6 +1159,8 @@ export async function handleRequest(request, env = process.env) {
     /* Album search / album detail (hosted mode). Public catalog reads do not depend on the
        login secret, so they stay available even before ECHOS_SESSION_SECRET is configured. */
     if (path === '/netease/search' && method === 'GET') return await handleSearchRoute(url, env);
+    if (path === '/netease/playlist' && method === 'GET') return await handlePlaylistRoute(request, url, secret, env);
+    if (path === '/netease/albums' && method === 'GET') return await handleAlbumsBulkRoute(url, env);
     const albumMatch = /^\/netease\/album\/([^/]+)$/.exec(path);
     if (albumMatch && method === 'GET') return await handleAlbumRoute(albumMatch[1], env);
 
@@ -885,6 +1194,7 @@ export async function handleRequest(request, env = process.env) {
     if (recMatch && method === 'PUT') return await updateRecommendation(request, secret, env, decodeURIComponent(recMatch[1]));
     if (recMatch && method === 'DELETE') return await deleteRecommendation(request, secret, env, decodeURIComponent(recMatch[1]));
 
+    if (path === '/netease/user-albums' && method === 'GET') return await handleUserAlbumsRoute(request, url, secret, env);
     if (path === '/netease/login/status') return loginStatus(request, secret, env);
     if (path === '/netease/login/qr/key') return qrKey(secret, env);
     if (path === '/netease/login/qr/check') return qrCheck(request, url, secret, env);

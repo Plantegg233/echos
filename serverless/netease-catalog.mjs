@@ -225,6 +225,7 @@ export async function collectSongStyleTags(tracks, fetchTags, options = {}) {
 
 /** Fill `album.tags` from its songs' 曲风 labels when NetEase returned no album tags. */
 async function enrichAlbumGenreTags(env, album, options = {}) {
+  if (options.skipGenreTags === true) return album;
   if (!album || !Array.isArray(album.tracks) || !album.tracks.length) return album;
   if (Array.isArray(album.tags) && album.tags.length) return album;
   const before = Array.isArray(album.tags) ? album.tags.length : 0;
