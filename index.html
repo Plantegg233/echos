@@ -173,6 +173,9 @@
       </div>
     </section>
 
+    <!-- snow particles: above the blurred wall / stage, below case + text -->
+    <canvas class="snow-particles" id="snowParticles" aria-hidden="true" hidden></canvas>
+
     <!-- CD player -->
     <section class="player-layer" id="playerLayer" hidden aria-label="CD player">
       <div class="deck" id="deck" data-state="eject">
@@ -393,13 +396,10 @@
         <button class="search-suggest-clear" type="button" data-clear-search-history aria-label="删除搜索历史与推荐关键词">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.8h5V7M6.8 7l.9 12.2h8.6L17.2 7M10 10.8v5.2M14 10.8v5.2"></path></svg>
         </button>
-        <span class="search-suggest-gap" aria-hidden="true"></span>
-        <button class="search-suggest-preset" type="button" data-q="王菲">王菲</button>
-        <button class="search-suggest-preset" type="button" data-q="陈绮贞">陈绮贞</button>
-        <button class="search-suggest-preset" type="button" data-q="坂本龍一">坂本龍一</button>
-        <button class="search-suggest-preset" type="button" data-q="万能青年旅店">万能青年旅店</button>
-        <button class="search-suggest-preset" type="button" data-q="Radiohead">Radiohead</button>
-        <button class="search-suggest-preset" type="button" data-q="陶喆">陶喆</button>
+        <button class="search-suggest-preset" type="button" data-q="橙月">橙月</button>
+        <button class="search-suggest-preset" type="button" data-q="方大同">方大同</button>
+        <button class="search-suggest-preset" type="button" data-q="8116">8116</button>
+        <button class="search-suggest-preset" type="button" data-q="https://music.163.com/album?id=8116">https://music.163.com/album?id=8116</button>
       </div>
       <div class="search-status" id="searchStatus" aria-live="polite">
         <span class="status-glyph" aria-hidden="true"></span>
@@ -419,7 +419,7 @@
       <div class="login-copy">
         <p class="login-kicker">NETEASE CLOUD MUSIC · 网易云音乐</p>
         <h2 class="login-title" id="loginTitle">Sign in to hear<br><em>the whole record.</em></h2>
-        <p class="login-desc">扫码登录后，可播放更高音质与会员完整曲目。登录状态仅保存在你的浏览器或本机服务端中。</p>
+        <p class="login-desc">扫码登录后，可播放更高音质，还可以导入你收藏的专辑！</p>
         <div class="login-user" id="loginUser" hidden>
           <span class="login-avatar" id="loginAvatar" aria-hidden="true"></span>
           <div class="login-user-copy">

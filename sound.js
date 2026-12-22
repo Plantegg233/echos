@@ -24,7 +24,7 @@
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   if (window.EchosSound) return;
 
-  var VERSION = '1.1.2';
+  var VERSION = '1.1.3';
   var settings = { volume: 0.62, hover: true };
 
   /* ---------- runtime state ---------- */
@@ -33,7 +33,6 @@
   var noiseBuffer = null;
   var activeVoices = 0;
   var MAX_VOICES = 34;
-  var humStarted = false;
   var userGestured = false;
   var lastGestureAt = -1e9;
   var endedAt = -1e9;
@@ -103,23 +102,6 @@
     comp.connect(ctx.destination);
     noiseBuffer = makeNoiseBuffer(ctx);
     return ctx;
-  }
-
-  /* a whisper-quiet motor ambience under the player — the room tone of a hi-fi */
-  function startHum() {
-    if (!ctx || !master || humStarted) return;
-    humStarted = true;
-    try {
-      var g = ctx.createGain();
-      g.gain.value = 0.0042;
-      var lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass'; lp.frequency.value = 140; lp.Q.value = 0.4;
-      var o1 = ctx.createOscillator(); o1.type = 'sine'; o1.frequency.value = 58;
-      var o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = 116;
-      var g2 = ctx.createGain(); g2.gain.value = 0.32;
-      o1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(g); g.connect(master);
-      o1.start(); o2.start();
-    } catch (e) { /* ignore */ }
   }
 
   function connectOut(pan) {
@@ -757,7 +739,6 @@
     autoMuteUntil = 0;
     var ac = ensureContext();
     if (!ac) return;
-    startHum();
     if (ac.state === 'suspended') {
       try {
         var p = ac.resume();

@@ -183,7 +183,7 @@ console.log('\n== unit: normalizeAlbum robust disc + ordering ==');
   }, { id: 'robust' });
   eq('normalizeAlbum: disc parsing (cd "01"/"2", disc "3", float, clamp) + sort',
     album.tracks.map((t) => `${t.id}:d${t.disc}:n${t.no}`).join(','),
-    'c:d1:n1,d:d1:n2,e:d2:n1,a:d2:n2,b:d3:n1,f:d99:n3');
+    'c:d1:n1,d:d1:n2,e:d2:n1,a:d2:n2,b:d3:n1,f:d99:n1');
   eq('normalizeAlbum: every track carries integer disc >= 1', album.tracks.every((t) => Number.isInteger(t.disc) && t.disc >= 1), true);
   const stable = normalizeAlbum({ name: 'Stable', tracks: [{ id: 'x', no: 1, disc: 2 }, { id: 'y', no: 1, disc: 2 }, { id: 'z', no: 1, disc: 1 }] }, { id: 'stable' });
   eq('normalizeAlbum: stable within same (disc, no)', ids(stable.tracks), 'z,x,y');
@@ -475,7 +475,7 @@ console.log('\n== recommendation snapshot sanitizeAlbum keeps disc ==');
   const alb = sanitizeAlbum(raw);
   eq('sanitizeAlbum: disc preserved (disc/cd/"2/2"/legacy), sorted by (disc,no)',
     alb.tracks.map((t) => `${t.id}:d${t.disc}:n${t.no}`).join(','),
-    '2743481008:d1:n1,2743481009:d1:n2,:d1:n9,2743486308:d2:n1,2743486309:d2:n2');
+    '2743481008:d1:n1,2743481009:d1:n2,:d1:n3,2743486308:d2:n1,2743486309:d2:n2');
   check('sanitizeAlbum: every track has integer disc >= 1', alb.tracks.every((t) => Number.isInteger(t.disc) && t.disc >= 1));
   check('sanitizeAlbum: response shape still has id/name/artist/trackCount',
     alb.id === '284075851' && alb.name === 'SWAG II' && alb.artist === 'Justin Bieber' && alb.trackCount === 5);

@@ -903,6 +903,6 @@
     backInsideMarkup: backInsideMarkup,
     motifOf: motifOf,
     motifs: MOTIFS.slice(),
-    version: '1.1.2'
+    version: '1.1.3'
   };
 })(typeof window !== 'undefined' ? window : this);

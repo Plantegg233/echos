@@ -1,4 +1,13 @@
 
+  /* v1.1.3 snow easter egg: a track whose name contains "Christmas" or "Xmas"
+     (case-insensitive) lets white snow dots drift down over the playing stage.
+     The canvas lives between the ambient wall and the inspect/player layers;
+     stop spawning at track end, but let existing flakes finish falling out. */
+  const SNOW_TRACK_RE = /(?:christmas|xmas)/i;
+  const SNOW_RATE = 13;
+  const SNOW_MAX = 220;
+  let snowState = { raf: 0, last: 0, particles: [], spawning: false, acc: 0, w: 0, h: 0 };
+
   /* ==========================================================================
      THEME / BOOT / CHROME
      ========================================================================== */
@@ -70,6 +79,8 @@
     if (name !== 'inspect') dom.app.classList.remove('is-peek-dock');
     updateDockVisibility();
     syncRecommendationChrome();
+    /* 1.1.3: the snow easter egg only lives on the playing stage */
+    if (typeof syncSnowParticles === 'function') syncSnowParticles();
   }
   function updateDockVisibility() {
     const show = scene === 'inspect' && !busy && !searchOpen && !deckPeek && !caseDiscDrag && !loginOpen && !inspect.locked;
@@ -88,7 +99,28 @@
     updateDockVisibility();
   }
 
+  /* v1.1.3: libraries over 150 albums are wall-only. A shelf with hundreds of
+     full 3D jewel cases is too costly to build and scroll, so above the limit
+     the shelf view is unavailable and the cover wall is the only library view. */
+  const SHELF_ALBUM_LIMIT = 150;
+  function shelfModeAllowed() {
+    return !catalog || catalog.length <= SHELF_ALBUM_LIMIT;
+  }
+  function syncShelfAvailability() {
+    const allowed = shelfModeAllowed();
+    dom.viewBtns.forEach((b) => {
+      if (b.dataset.view !== 'shelf') return;
+      b.hidden = !allowed;
+      b.disabled = !allowed;
+      if (b.dataset.view === 'shelf') b.title = allowed ? '' : 'Libraries over ' + SHELF_ALBUM_LIMIT + ' albums are wall-only';
+    });
+    const layoutWrap = dom.layoutBtn && dom.layoutBtn.closest ? dom.layoutBtn.closest('.layout-wrap') : null;
+    if (layoutWrap) layoutWrap.hidden = !allowed;
+    if (!allowed) closeLayoutMenu();
+  }
+
   function syncTopbarControls() {
+    syncShelfAvailability();
     dom.viewBtns.forEach((b) => {
       const active = b.dataset.view === state.view;
       b.classList.toggle('is-active', active);
@@ -123,6 +155,7 @@
   function toggleSortMenu() { if (dom.sortMenu.hidden) openSortMenu(); else closeSortMenu(); }
   function openLayoutMenu() {
     if (!dom.layoutMenu) return;
+    if (!shelfModeAllowed()) return;
     closeSortMenu();
     dom.layoutMenu.hidden = false;
     dom.layoutBtn.setAttribute('aria-expanded', 'true');
@@ -165,6 +198,7 @@
 
   function applyLayout(value) {
     closeMenus();
+    if (!shelfModeAllowed()) return;
     if (!LAYOUTS.includes(value) || value === state.layout) return;
     if (scene === 'shelf' && busy) return;
     if (scene === 'inspect' || scene === 'playing') return;
@@ -190,6 +224,10 @@
   function switchLibraryView(view, opts) {
     opts = opts || {};
     view = view === 'wall' ? 'wall' : 'shelf';
+    if (view === 'shelf' && !shelfModeAllowed()) {
+      if (opts.user) announce('Libraries over ' + SHELF_ALBUM_LIMIT + ' albums are wall-only');
+      view = 'wall';
+    }
     if (scene !== 'shelf' && scene !== 'wall') return;
     if (state.view === view && (scene === view)) { if (opts.user) return; }
     if (view === 'wall' && !entranceDone) finishEntranceInstant();
@@ -464,6 +502,12 @@
     window.clearTimeout(layoutAnimTimer);
     cancelShelfCameraGesture();
     resetShelfCamera({ direct: true });
+    if (!shelfModeAllowed()) {
+      dom.shelf.innerHTML = '';
+      dom.shelf.dataset.layout = state.layout;
+      shelfSlots = [];
+      return;
+    }
     dom.shelf.dataset.layout = state.layout;
     dom.shelf.innerHTML = catalog.map((a, i) => slotMarkup(a, i)).join('');
     shelfSlots = $$('.slot', dom.shelf).map((el) => {
@@ -603,22 +647,71 @@
     if (layout === 'ring') {
       const cx = vw / 2;
       const cy = vh * 0.52;
-      const ax = Math.min(vw * 0.30, 352);
-      const ay = Math.min(vh * 0.245, 196);
-      const rings = [];
-      if (n <= 12) rings.push({ ax, ay, count: n });
-      else {
-        const outer = Math.ceil(n * 0.58);
-        rings.push({ ax, ay, count: outer });
-        rings.push({ ax: ax * 0.58, ay: ay * 0.56, count: n - outer });
-      }
+      const baseAx = Math.min(vw * 0.30, 352);
+      const baseAy = Math.min(vh * 0.245, 196);
+      /* Halo (ring) layout: radius and ring count are dynamic.
+         - Few albums → one small ring, radius shrinks so the group stays compact.
+         - Many albums → add inner rings so albums keep a readable size instead
+           of shrinking forever. Ring counts are proportional to each ring's
+           perimeter so inner rings are never overcrowded. */
+      const grow = clamp(0.46 + n * 0.03, 0.46, 1);
+      const ax0 = baseAx * grow;
+      const ay0 = baseAy * grow;
+      const ringCount = n <= 10 ? 1 : n <= 24 ? 2 : n <= 42 ? 3 : n <= 64 ? 4 : 5;
+      const RING_RATIOS = {
+        1: [1],
+        2: [1, 0.62],
+        3: [1, 0.70, 0.42],
+        4: [1, 0.76, 0.54, 0.32],
+        5: [1, 0.80, 0.62, 0.45, 0.28]
+      };
+      const ratios = RING_RATIOS[ringCount];
       const perim = (a, b) => {
         const h = Math.pow(a - b, 2) / Math.pow(a + b, 2);
         return Math.PI * (a + b) * (1 + (3 * h) / (10 + Math.sqrt(4 - 3 * h)));
       };
+      const ringDefs = ratios.map((q, r) => ({
+        ax: ax0 * q, ay: ay0 * q, ratio: q
+      }));
+      let ringCounts;
+      if (n === 1) ringCounts = [1];
+      else {
+        const perims = ringDefs.map((ring) => perim(Math.max(ring.ax, 1), Math.max(ring.ay, 1)));
+        const totalP = perims.reduce((a, b) => a + b, 0) || 1;
+        const raws = perims.map((P) => (n * P) / totalP);
+        ringCounts = raws.map((v) => Math.max(1, Math.floor(v)));
+        let left = n - ringCounts.reduce((a, b) => a + b, 0);
+        if (left > 0) {
+          const order = raws
+            .map((v, i) => ({ i, frac: v - Math.floor(v) }))
+            .sort((a, b) => b.frac - a.frac);
+          for (let j = 0; left > 0 && j < order.length; j++, left--) ringCounts[order[j].i]++;
+        } else if (left < 0) {
+          /* extremely narrow viewport: fall back to proportional rounding */
+          ringCounts = raws.map((v) => Math.max(1, Math.round(v)));
+          let diff = n - ringCounts.reduce((a, b) => a + b, 0);
+          for (let j = 0; diff !== 0 && j < ringDefs.length * 2; j++) {
+            const idx = j % ringDefs.length;
+            if (diff > 0) { ringCounts[idx]++; diff--; }
+            else if (ringCounts[idx] > 1) { ringCounts[idx]--; diff++; }
+          }
+        }
+      }
+      const rings = ringDefs.map((ring, r) => ({ ...ring, count: ringCounts[r] }));
+      const minRingSize = ringCount >= 3 ? 44 : 58;
       rings.forEach((ring, r) => {
-        const P = perim(ring.ax, ring.ay);
-        const s = clamp(Math.round((P / ring.count) * (r === 0 ? 0.78 : 0.74)), 58, 152);
+        if (n === 1) {
+          const s = clamp(140, 44, 152);
+          const ch = Math.round(s * 0.885);
+          const cd = Math.max(7, Math.round(s * 0.10));
+          slots.push({
+            x: cx, y: cy, left: Math.round(cx - s / 2), top: Math.round(cy - ch / 2), w: s, h: ch,
+            cw: s, ch, cd, rz: 0, ry: -32, rx: 0, z: 100 + Math.round(cy / 2)
+          });
+          return;
+        }
+        const P = perim(Math.max(ring.ax, 1), Math.max(ring.ay, 1));
+        const s = clamp(Math.round((P / ring.count) * (r === 0 ? 0.78 : 0.74)), minRingSize, 152);
         const ch = Math.round(s * 0.885);
         const cd = Math.max(7, Math.round(s * 0.10));
         for (let k = 0; k < ring.count; k++) {
@@ -633,7 +726,9 @@
         }
       });
       return Object.assign(base, {
-        cw: slots[0].cw, ch: slots[0].ch, cd: slots[0].cd, slots, cx, cy, rowW: vw, scrollable: false
+        cw: slots[0].cw, ch: slots[0].ch, cd: slots[0].cd, slots, cx, cy, rowW: vw, scrollable: false,
+        ringAx: ax0, ringAy: ay0, ringCount,
+        ringGuides: ringDefs.map((ring) => ({ ax: Math.max(ring.ax, 1), ay: Math.max(ring.ay, 1) }))
       });
     }
 
@@ -643,64 +738,233 @@
       const sinY = Math.sin((yaw * Math.PI) / 180);
       const tr = 30 / 340; /* real closed-case depth of the shared 340×300×30 model */
       const gapRatio = 0.24;
-      const avail = Math.max(120, vw - pad * 2);
-      let cw = clamp(Math.floor((avail - 4 * n) / (n * (cosY + tr * sinY) + Math.max(0, n - 1) * gapRatio)), 118, 264);
-      let ch = Math.round(cw * 0.885);
-      let cd = Math.round(cw * tr);
-      let gap = Math.round(cw * gapRatio);
-      const footOf = () => Math.round(cw * cosY + cd * sinY + 4);
-      let foot = footOf();
-      let rowW = n * foot + Math.max(0, n - 1) * gap;
-      while (rowW > avail && cw > 118) {
-        cw -= 1; ch = Math.round(cw * 0.885); cd = Math.round(cw * tr); gap = Math.round(cw * gapRatio);
-        foot = footOf(); rowW = n * foot + Math.max(0, n - 1) * gap;
+      /* The resting shelf camera scales the whole shelf (side: 118%). Lay out
+         inside the zoomed-away viewport so the enlarged grid still fits edge to
+         edge instead of letting the outer albums push past the screen edges. */
+      const viewZoom = 1.18;
+      const avail = Math.max(120, (vw - pad * 2) / viewZoom);
+      const availH = Math.max(160, (vh - 2 * clamp(vh * 0.10, 56, 96)) / viewZoom);
+      const rowGapRatio = 0.20;
+      const minW = vw < 720 ? 96 : 100;
+      const maxW = 264;
+      /* How many rows does the collection need at the minimum width before it
+         can be laid out without overflowing sideways? That is also the row cap
+         we search: like front view, a huge collection grows downwards (the
+         shelf camera can pan the extra rows into view) instead of stretching
+         into one impossibly wide strip. */
+      const minFoot = Math.round(minW * cosY + Math.round(minW * tr) * sinY + 4);
+      const minGap = Math.floor(minW * gapRatio);
+      const colsAtMin = Math.max(1, Math.floor((avail + minGap) / (minFoot + minGap)));
+      const rowsNeeded = Math.ceil(n / colsAtMin);
+      const maxRows = Math.min(n, Math.max(6, rowsNeeded));
+      let best = null;
+      for (let r = 1; r <= maxRows; r++) {
+        const cols = Math.ceil(n / r);
+        const cwW = (avail - cols * 4) / (cols * (cosY + tr * sinY) + Math.max(0, cols - 1) * gapRatio);
+        const cwH = availH / (0.885 * (r + Math.max(0, r - 1) * rowGapRatio));
+        const cw = clamp(Math.floor(Math.min(cwW, cwH)), minW, maxW);
+        const chC = Math.round(cw * 0.885);
+        const cdC = Math.round(cw * tr);
+        const gapC = Math.floor(cw * gapRatio);
+        const footC = Math.round(cw * cosY + cdC * sinY + 4);
+        const rowGapC = Math.floor(chC * rowGapRatio);
+        const rowWC = cols * footC + Math.max(0, cols - 1) * gapC;
+        const totalHC = r * chC + Math.max(0, r - 1) * rowGapC;
+        const widthFits = rowWC <= avail + 1;
+        const heightFits = totalHC <= availH + 1;
+        const overflow = Math.max(rowWC / avail, totalHC / availH);
+        const cand = { rows: r, cols, cw, ch: chC, cd: cdC, gap: gapC, foot: footC, rowGap: rowGapC, rowW: rowWC, totalH: totalHC, widthFits, heightFits, overflow };
+        if (!best) { best = cand; continue; }
+        if (cand.widthFits !== best.widthFits) {
+          if (cand.widthFits) best = cand;
+          continue;
+        }
+        if (!cand.widthFits) {
+          if (cand.overflow < best.overflow - 0.005 ||
+              (Math.abs(cand.overflow - best.overflow) <= 0.005 && cand.cw > best.cw + 0.5)) best = cand;
+          continue;
+        }
+        if (cand.heightFits !== best.heightFits) {
+          if (cand.heightFits) best = cand;
+          continue;
+        }
+        if (cand.heightFits) {
+          if (cand.cw > best.cw + 0.5 || (Math.abs(cand.cw - best.cw) <= 0.5 && cand.rows < best.rows)) best = cand;
+        } else if (cand.totalH < best.totalH - 0.5 ||
+                   (Math.abs(cand.totalH - best.totalH) <= 0.5 && cand.cw > best.cw + 0.5)) {
+          /* vertical overflow is unavoidable: prefer the shortest (fewest-row)
+             arrangement so the initial view shows the most rows */
+          best = cand;
+        }
       }
+      const rows = best.rows;
+      const cw = best.cw;
+      const ch = best.ch;
+      const cd = best.cd;
+      const gap = best.gap;
+      const foot = best.foot;
+      const rowGap = best.rowGap;
+      const baseCount = Math.floor(n / rows);
+      const extra = n % rows;
+      const rowCounts = [];
+      for (let r = 0; r < rows; r++) rowCounts.push(baseCount + (r < extra ? 1 : 0));
+      const widest = Math.max.apply(null, rowCounts);
+      const rowW = widest * foot + Math.max(0, widest - 1) * gap;
       const scrollable = rowW > avail + 1;
-      const x0 = scrollable ? pad : (vw - rowW) / 2;
-      const cy = vh * 0.53;
-      for (let i = 0; i < n; i++) {
-        const left = x0 + i * (foot + gap);
-        slots.push({
-          x: left + foot / 2, y: cy, left, top: Math.round(cy - ch / 2), w: foot, h: ch,
-          cw, ch, cd, rz: 0, ry: -yaw, rx: 0,
-          /* side-on, every case shows its back / spine at an angle and overlaps
-             its neighbour. v9 #3: stacking is centre-symmetric across the N slots —
-             the middle case sits on top, the cases step down toward both ends
-             (N=9 → 36, 52, 68, 84, 100, 84, 68, 52, 36; even N ties the two middle
-             slots); the hovered slot still jumps to z-index 400 in styles.css */
-          z: 100 - Math.round(Math.abs(i - (n - 1) / 2) * 16)
-        });
+      const totalH = rows * ch + Math.max(0, rows - 1) * rowGap;
+      const overflowY = totalH > availH + 1;
+      const centerY = vh * 0.53;
+      /* In shelf space, a screen-top margin of `pad` after the resting camera
+         zoom sits at vh/2 + (pad - vh/2) / viewZoom. */
+      const topStart = overflowY ? vh / 2 + (pad - vh / 2) / viewZoom : centerY - totalH / 2;
+      let idx = 0;
+      for (let r = 0; r < rows; r++) {
+        const k = rowCounts[r];
+        const rw = k * foot + Math.max(0, k - 1) * gap;
+        const x0 = scrollable ? vw / 2 + (pad - vw / 2) / viewZoom : (vw - rw) / 2;
+        const y = topStart + r * (ch + rowGap) + ch / 2;
+        for (let c = 0; c < k; c++, idx++) {
+          const left = x0 + c * (foot + gap);
+          slots.push({
+            x: left + foot / 2, y, left, top: Math.round(y - ch / 2), w: foot, h: ch,
+            cw, ch, cd, rz: 0, ry: -yaw, rx: 0,
+            /* side-on, every case shows its back / spine at an angle and overlaps
+               its neighbour. v9 #3: stacking is centre-symmetric across each row —
+               the middle case sits on top, the cases step down toward both ends;
+               the hovered slot still jumps to z-index 400 in styles.css */
+            z: 100 - Math.round(Math.abs(c - (k - 1) / 2) * 16)
+          });
+        }
       }
-      return Object.assign(base, { cw, ch, cd, gap, rowW, scrollable, slots, cy });
-    }
-
-    const maxW = 176;
-    const minW = vw < 720 ? 76 : 86;
-    const gapRatio = 0.20;
-    const avail = Math.max(120, vw - pad * 2);
-    const cw = clamp(Math.floor(avail / (n + Math.max(0, n - 1) * gapRatio)), minW, maxW);
-    const gap = Math.round(cw * gapRatio);
-    const ch = Math.round(cw * 0.885);
-    const cd = Math.max(9, Math.round(cw * 0.09));
-    const rowW = n * cw + Math.max(0, n - 1) * gap;
-    const scrollable = rowW > avail + 1;
-    const x0 = scrollable ? pad : (vw - rowW) / 2;
-    const cy = vh * 0.53;
-    for (let i = 0; i < n; i++) {
-      const left = Math.round(x0 + i * (cw + gap));
-      const u = n > 1 ? (i - (n - 1) / 2) / ((n - 1) / 2) : 0;
-      slots.push({
-        x: left + cw / 2, y: cy, left, top: Math.round(cy - ch / 2), w: cw, h: ch,
-        cw, ch, cd, rz: 0, ry: -u * 3.6, rx: 0, z: 0
+      return Object.assign(base, {
+        cw, ch, cd, gap, rowW, scrollable, slots, cy: centerY,
+        rows, rowGap, overflowY, footprint: foot
       });
     }
-    return Object.assign(base, { cw, ch, cd, gap, rowW, scrollable, slots, cy });
+
+    const maxW = vw < 720 ? 132 : 184;
+    const minW = vw < 720 ? 38 : 60;
+    const gapRatio = 0.18;
+    /* front view rests at 112% — lay out inside the zoomed-away viewport so the
+       enlarged grid stays fully visible (same idea as side view). */
+    const viewZoom = 1.12;
+    const avail = Math.max(120, (vw - pad * 2) / viewZoom);
+    const availH = Math.max(160, (vh - 2 * clamp(vh * 0.10, 56, 96)) / viewZoom);
+    const rowGapRatio = 0.20;
+    /* Grow downwards when the collection is too large for a readable single
+       screen: the row cap is the number of rows needed at the minimum cover
+       width to keep every row inside the available width. Normal collections
+       still fit in <=10 rows; huge ones receive extra rows (and can be panned
+       /zoomed with the shelf camera) instead of shrinking covers to dust. */
+    const minGap = Math.floor(minW * gapRatio);
+    const colsAtMin = Math.max(1, Math.floor((avail + minGap) / (minW + minGap)));
+    const rowsNeeded = Math.ceil(n / colsAtMin);
+    const maxRows = Math.min(n, Math.max(10, rowsNeeded));
+    let best = null;
+    for (let r = 1; r <= maxRows; r++) {
+      const cols = Math.ceil(n / r);
+      const cwW = avail / (cols + Math.max(0, cols - 1) * gapRatio);
+      const cwH = availH / (0.885 * (r + Math.max(0, r - 1) * rowGapRatio));
+      const cw = clamp(Math.floor(Math.min(cwW, cwH)), minW, maxW);
+      const gapC = Math.floor(cw * gapRatio);
+      const chC = Math.round(cw * 0.885);
+      const rowGapC = Math.floor(chC * rowGapRatio);
+      const rowWC = cols * cw + Math.max(0, cols - 1) * gapC;
+      const totalHC = r * chC + Math.max(0, r - 1) * rowGapC;
+      const widthFits = rowWC <= avail + 1;
+      const heightFits = totalHC <= availH + 1;
+      const overflow = Math.max(rowWC / avail, totalHC / availH);
+      const cand = { rows: r, cols, cw, ch: chC, gap: gapC, rowGap: rowGapC, rowW: rowWC, totalH: totalHC, widthFits, heightFits, overflow };
+      if (!best) { best = cand; continue; }
+      if (cand.widthFits !== best.widthFits) {
+        if (cand.widthFits) best = cand;
+        continue;
+      }
+      if (!cand.widthFits) {
+        if (cand.overflow < best.overflow - 0.005 ||
+            (Math.abs(cand.overflow - best.overflow) <= 0.005 && cand.cw > best.cw + 0.5)) best = cand;
+        continue;
+      }
+      if (cand.heightFits !== best.heightFits) {
+        if (cand.heightFits) best = cand;
+        continue;
+      }
+      if (cand.heightFits) {
+        if (cand.cw > best.cw + 0.5 || (Math.abs(cand.cw - best.cw) <= 0.5 && cand.rows < best.rows)) best = cand;
+      } else if (cand.totalH < best.totalH - 0.5 ||
+                 (Math.abs(cand.totalH - best.totalH) <= 0.5 && cand.cw > best.cw + 0.5)) {
+        /* vertical overflow is unavoidable: prefer the shortest (fewest-row)
+           arrangement so the initial view shows the most rows */
+        best = cand;
+      }
+    }
+    const rows = best.rows;
+    const cw = best.cw;
+    const gap = best.gap;
+    const ch = best.ch;
+    const cd = Math.max(9, Math.round(cw * 0.09));
+    const rowGap = best.rowGap;
+    const baseCount = Math.floor(n / rows);
+    const extra = n % rows;
+    const rowCounts = [];
+    for (let r = 0; r < rows; r++) rowCounts.push(baseCount + (r < extra ? 1 : 0));
+    const widest = Math.max.apply(null, rowCounts);
+    const rowW = widest * cw + Math.max(0, widest - 1) * gap;
+    const scrollable = rowW > avail + 1;
+    const totalH = rows * ch + Math.max(0, rows - 1) * rowGap;
+    const overflowY = totalH > availH + 1;
+    const centerY = vh * 0.53;
+    /* Map a screen-top `pad` through the resting camera zoom. */
+    const topStart = overflowY ? vh / 2 + (pad - vh / 2) / viewZoom : centerY - totalH / 2;
+    let idx = 0;
+    for (let r = 0; r < rows; r++) {
+      const k = rowCounts[r];
+      const rw = k * cw + Math.max(0, k - 1) * gap;
+      const x0 = scrollable ? vw / 2 + (pad - vw / 2) / viewZoom : (vw - rw) / 2;
+      const y = topStart + r * (ch + rowGap) + ch / 2;
+      for (let c = 0; c < k; c++, idx++) {
+        const left = Math.round(x0 + c * (cw + gap));
+        const u = k > 1 ? (c - (k - 1) / 2) / ((k - 1) / 2) : 0;
+        slots.push({
+          x: left + cw / 2, y, left, top: Math.round(y - ch / 2), w: cw, h: ch,
+          cw, ch, cd, rz: 0, ry: -u * 3.6, rx: 0, z: 0
+        });
+      }
+    }
+    return Object.assign(base, {
+      cw, ch, cd, gap, rowW, scrollable, slots, cy: centerY,
+      rows, rowGap, overflowY
+    });
   }
 
   function shelfBaseCenter(rec, i) {
     const m = shelfMetrics;
     const s = m && m.slots[i];
     return s ? { x: s.x, y: s.y } : { x: m.vw / 2, y: m.vh / 2 };
+  }
+
+  function ensureHaloGuides(m, n) {
+    let wrap = dom.shelf.querySelector('.shelf-halo-guides');
+    const show = m.layout === 'ring' && n >= 3 && Array.isArray(m.ringGuides) && m.ringGuides.length;
+    if (!show) {
+      if (wrap) wrap.remove();
+      return;
+    }
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.className = 'shelf-halo-guides';
+      wrap.setAttribute('aria-hidden', 'true');
+      dom.shelf.insertBefore(wrap, dom.shelf.firstChild);
+    }
+    wrap.textContent = '';
+    m.ringGuides.forEach((g, i) => {
+      const el = document.createElement('span');
+      el.className = 'shelf-halo-guide';
+      el.style.width = Math.round(g.ax * 2) + 'px';
+      el.style.height = Math.round(g.ay * 2) + 'px';
+      el.style.opacity = i === 0 ? '0.65' : '0.5';
+      wrap.appendChild(el);
+    });
   }
 
   function layoutShelf() {
@@ -713,6 +977,15 @@
     dom.shelf.style.setProperty('--cd', m.cd + 'px');
     dom.shelf.classList.toggle('is-scrollable', m.scrollable);
     dom.shelf.style.overflowX = m.scrollable ? 'auto' : '';
+    dom.shelf.style.overflowY = m.overflowY ? 'auto' : '';
+    if (m.layout === 'ring') {
+      dom.shelf.style.setProperty('--halo-ax', (m.ringAx || 0) + 'px');
+      dom.shelf.style.setProperty('--halo-ay', (m.ringAy || 0) + 'px');
+    } else {
+      dom.shelf.style.removeProperty('--halo-ax');
+      dom.shelf.style.removeProperty('--halo-ay');
+    }
+    ensureHaloGuides(m, n);
     shelfSlots.forEach((rec, i) => {
       const s = m.slots[i];
       if (!s) return;
@@ -728,13 +1001,15 @@
       rec.el.style.setProperty('--base-rx', s.rx + 'deg');
       /* the slot's jewel case is the 340×300 inspect model, scaled to the slot.
          --slot-lift / --slot-lift-press are world px inside the shelf lens:
-         .slot-stage scales x/y only (scale() = scale3d(s, s, 1)), so the
-         child .inspect-case translateZ is not multiplied by --slot-scale.
-         Centre lift is kept modest; it falls off toward the row ends so the
-         hovered case barely moves and raised neighbours never collide. */
+         .slot-stage uses scale3d so the whole model (including depth) follows
+         --slot-scale; divide by it so the child translateZ lift stays constant
+         on screen for small and large covers alike. Centre lift is kept modest;
+         it falls off toward the row ends so the hovered case barely moves and
+         raised neighbours never collide. */
       const edge = Math.abs(slotEdgeU(s, i, n, m));
-      const liftCss = 28 * (1 - 0.6 * edge);
-      const pressCss = 14 * (1 - 0.6 * edge);
+      const slotScale = Math.max(0.05, s.cw / 340);
+      const liftCss = 28 * (1 - 0.6 * edge) / slotScale;
+      const pressCss = 14 * (1 - 0.6 * edge) / slotScale;
       rec.el.style.setProperty('--slot-scale', (s.cw / 340).toFixed(5));
       rec.el.style.setProperty('--slot-lift', liftCss.toFixed(1) + 'px');
       rec.el.style.setProperty('--slot-lift-press', pressCss.toFixed(1) + 'px');
@@ -752,6 +1027,13 @@
      (hover card, inspect FLIP source, return target) already includes it.
      ========================================================================== */
   const SHELF_CAMERA = { zoom: 1, x: 0, y: 0 };
+  /* Initial (resting) zoom per shelf layout: front/side rows start slightly
+     enlarged so the albums read bigger in the viewport; halo keeps 100%. */
+  const SHELF_LAYOUT_ZOOM = { front: 1.12, side: 1.18, ring: 1 };
+  function shelfBaseZoom() {
+    const z = SHELF_LAYOUT_ZOOM[state.layout];
+    return typeof z === 'number' ? z : 1;
+  }
   const SHELF_ZOOM_MIN = 0.42;
   const SHELF_ZOOM_MAX = 3;
   let shelfPointerDrag = null;
@@ -782,8 +1064,8 @@
     });
     if (m.layout === 'ring') {
       // include the decorative halo so the whole ring can be brought into view
-      const ax = Math.min(m.vw * 0.30, 352) + 14;
-      const ay = Math.min(m.vh * 0.245, 196) + 14;
+      const ax = (m.ringAx || Math.min(m.vw * 0.30, 352)) + 14;
+      const ay = (m.ringAy || Math.min(m.vh * 0.245, 196)) + 14;
       minX = Math.min(minX, m.cx - ax); maxX = Math.max(maxX, m.cx + ax);
       minY = Math.min(minY, m.cy - ay); maxY = Math.max(maxY, m.cy + ay);
     }
@@ -819,7 +1101,7 @@
   }
 
   function shelfCameraIsIdle() {
-    return Math.abs(SHELF_CAMERA.zoom - 1) < 0.001 && Math.abs(SHELF_CAMERA.x) < 0.5 && Math.abs(SHELF_CAMERA.y) < 0.5;
+    return Math.abs(SHELF_CAMERA.zoom - shelfBaseZoom()) < 0.001 && Math.abs(SHELF_CAMERA.x) < 0.5 && Math.abs(SHELF_CAMERA.y) < 0.5;
   }
 
   function ensureShelfZoomHud() {
@@ -854,7 +1136,7 @@
     if (!shelfZoomHud) return;
     if (idle == null) idle = shelfCameraIsIdle();
     const readout = shelfZoomHud.querySelector('.shelf-zoom-readout');
-    if (readout) readout.textContent = Math.round(SHELF_CAMERA.zoom * 100) + '%';
+    if (readout) readout.textContent = Math.round((SHELF_CAMERA.zoom / shelfBaseZoom()) * 100) + '%';
     shelfZoomHud.classList.toggle('is-panned', Math.abs(SHELF_CAMERA.x) > 0.5 || Math.abs(SHELF_CAMERA.y) > 0.5);
     shelfZoomHud.setAttribute('aria-hidden', String(idle));
   }
@@ -862,8 +1144,9 @@
   function applyShelfCamera(opts) {
     opts = opts || {};
     if (!dom.shelf) return;
+    const base = shelfBaseZoom();
     const idle = shelfCameraIsIdle();
-    if (idle) { SHELF_CAMERA.zoom = 1; SHELF_CAMERA.x = 0; SHELF_CAMERA.y = 0; }
+    if (idle) { SHELF_CAMERA.zoom = base; SHELF_CAMERA.x = 0; SHELF_CAMERA.y = 0; }
     if (opts.direct) {
       dom.shelf.classList.add('is-camera-direct');
       window.clearTimeout(applyShelfCamera._timer);
@@ -871,7 +1154,7 @@
         if (dom.shelf) dom.shelf.classList.remove('is-camera-direct');
       }, 90);
     }
-    if (idle) {
+    if (idle && Math.abs(base - 1) < 0.001) {
       dom.shelf.style.transform = '';
       dom.shelf.style.removeProperty('--shelf-zoom');
     } else {
@@ -884,7 +1167,7 @@
   }
 
   function resetShelfCamera(opts) {
-    SHELF_CAMERA.zoom = 1; SHELF_CAMERA.x = 0; SHELF_CAMERA.y = 0;
+    SHELF_CAMERA.zoom = shelfBaseZoom(); SHELF_CAMERA.x = 0; SHELF_CAMERA.y = 0;
     applyShelfCamera(opts || { direct: true });
   }
 
@@ -1008,9 +1291,11 @@
       }
       return;
     }
-    // mouse / pen: only the blank stage pans, so a press on a sleeve still clicks it
-    if (onSlot) return;
-    shelfPointerDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, panX: SHELF_CAMERA.x, panY: SHELF_CAMERA.y, moved: false, touch: false, onSlot: false };
+    // mouse / pen: pan from anywhere on the rack (including a sleeve). A
+    // stationary press is still a click; once the pointer travels 5px the
+    // click is suppressed and the whole grid pans — this is how a tall
+    // multi-row shelf is brought into view.
+    shelfPointerDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, panX: SHELF_CAMERA.x, panY: SHELF_CAMERA.y, moved: false, touch: false, onSlot };
   }
 
   function onShelfCameraPointerMove(e) {
@@ -1170,10 +1455,17 @@
     shelfSettle = null;
   }
 
+  /* Pointer parallax (the shared lens) rewrites every slot's transform on each
+     frame — fine for a normal rack, wasteful for a 100+ album library. Above
+     this count the shelf keeps each slot's resting pose and lets CSS handle
+     hover lift; hover cards, clicks and the camera still work normally. */
+  const SHELF_PARALLAX_LIMIT = 72;
+
   function startShelfSettle() {
     cancelShelfSettle();
     if (reduceMotion.matches || !entranceDone || scene !== 'shelf') return;
     if (!shelfSlots.length || shelfFlightActive) return;
+    if (shelfSlots.length > SHELF_PARALLAX_LIMIT) return;
     if (dom.shelf.classList.contains('is-shelving') || dom.shelf.classList.contains('is-layout-animating')) return;
     if (parallaxRaf) { window.cancelAnimationFrame(parallaxRaf); parallaxRaf = 0; }
     pointer.nx = pointer.tx;
@@ -1226,6 +1518,10 @@
     if (!entranceDone || reduceMotion.matches || dom.shelf.classList.contains('is-shelving') || dom.shelf.classList.contains('is-layout-animating')) return;
     if (scene !== 'shelf') return;
     const n = shelfSlots.length;
+    if (n > SHELF_PARALLAX_LIMIT) {
+      if (activeSlot && dom.hoverCard.classList.contains('is-visible')) positionHoverCard(activeSlot.el);
+      return;
+    }
     shelfSlots.forEach((rec, i) => {
       rec.el.style.transform = computeSlotTransform(rec, i, n);
     });
@@ -1261,6 +1557,7 @@
     if (!entranceDone || reduceMotion.matches) return;
     /* the landing settle drives the slots itself and follows pointer.tx/ty */
     if (shelfSettle) return;
+    if (shelfSlots.length > SHELF_PARALLAX_LIMIT) return;
     if (!parallaxRaf) startParallaxLoop();
   }
 
@@ -2259,12 +2556,16 @@
   const CASE_FLAT_Z = -CASE_LID_Z; /* lid-front local z that lands on the wall plane (z 0) */
 
   function shelfCameraCss() {
-    if (shelfCameraIsIdle()) return 'translate3d(0px, 0px, 0px) scale(1)';
+    if (shelfCameraIsIdle()) {
+      const base = shelfBaseZoom();
+      return 'translate3d(0px, 0px, 0px) scale(' + (Math.abs(base - 1) < 0.001 ? '1' : base.toFixed(4)) + ')';
+    }
     return 'translate3d(' + SHELF_CAMERA.x.toFixed(2) + 'px, ' + SHELF_CAMERA.y.toFixed(2) + 'px, 0px) scale(' + SHELF_CAMERA.zoom.toFixed(4) + ')';
   }
 
   function baseStageTransform(s) {
-    return 'translate(-50%, -50%) rotateZ(' + s.rz + 'deg) rotateY(' + s.ry + 'deg) rotateX(' + s.rx + 'deg) scale(' + (s.cw / 340).toFixed(5) + ')';
+    const sc = (s.cw / 340).toFixed(5);
+    return 'translate(-50%, -50%) rotateZ(' + s.rz + 'deg) rotateY(' + s.ry + 'deg) rotateX(' + s.rx + 'deg) scale3d(' + sc + ', ' + sc + ', ' + sc + ')';
   }
 
   function buildShelfStage(album, opts) {
@@ -2290,6 +2591,18 @@
     root.appendChild(cam);
     setVars(root, paletteVars(album.palette, album.focal));
     return { root: root, cam: cam, slot: slot, stage: stage, model: stage.firstElementChild, shadow: shadow };
+  }
+
+  /* A flying shelf clone must start in the same projection as the live shelf:
+     the side layout uses a shorter shared lens than front/ring, so copy the
+     shelf's computed perspective onto the clone's own camera. */
+  function syncShelfFlightLens(cam) {
+    if (!cam || !dom.shelf) return;
+    const cs = window.getComputedStyle(dom.shelf);
+    if (cs && cs.perspective && cs.perspective !== 'none') {
+      cam.style.perspective = cs.perspective;
+      cam.style.perspectiveOrigin = cs.perspectiveOrigin || '';
+    }
   }
 
   function buildWallStage(album, ar, opts) {
@@ -2412,7 +2725,7 @@
     return true;
   }
 
-  function flyWallReturn(album, origin, targetRect, land) {
+  function flyWallReturn(album, origin, targetRect, land, targetTile) {
     const ar = clamp(targetRect.width / Math.max(1, targetRect.height), 0.4, 2.6);
     /* v112 batch6 m09894-1: the returning wall clone must be built with its
        leaves already folded on the right stack. At hand-off the lid is already
@@ -2433,10 +2746,10 @@
        dissolves into the flat sleeve (the tray lives inside the base) */
     applyFlightTray(root, origin.tray);
     const H1 = CASE_W / ar;
-    const tileCx = targetRect.left + targetRect.width / 2;
-    const tileCy = targetRect.top + targetRect.height / 2;
+    let tileCx = targetRect.left + targetRect.width / 2;
+    let tileCy = targetRect.top + targetRect.height / 2;
     const s0 = origin.scale;
-    const s1 = targetRect.width / CASE_W;
+    let s1 = Math.max(0.02, targetRect.width / CASE_W);
     const DUR = 800;
     holder.style.transform = wallHolderTransform(origin.cx, origin.cy, s0);
     cover.style.height = CASE_H + 'px';
@@ -2452,9 +2765,25 @@
     let settled = false;
     const anims = [];
     let flatTimer = 0;
+    let rafId = 0;
+    const bezier = function (t, x1, y1, x2, y2) {
+      if (t <= 0) return 0;
+      if (t >= 1) return 1;
+      let lo = 0;
+      let hi = 1;
+      let u = t;
+      for (let i = 0; i < 10; i++) {
+        u = (lo + hi) / 2;
+        const x = 3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u;
+        if (x < t) lo = u; else hi = u;
+      }
+      const uu = (lo + hi) / 2;
+      return 3 * (1 - uu) * (1 - uu) * uu * y1 + 3 * (1 - uu) * uu * uu * y2 + uu * uu * uu;
+    };
     const done = function () {
       if (settled) return;
       settled = true;
+      if (rafId) { window.cancelAnimationFrame(rafId); rafId = 0; }
       window.clearTimeout(flatTimer);
       anims.forEach(function (a) { try { a.cancel(); } catch (err) { /* ignore */ } });
       try { root.remove(); } catch (err) { /* ignore */ }
@@ -2462,10 +2791,31 @@
     };
     window.setTimeout(done, 1500);
     try {
-      anims.push(holder.animate([
-        { transform: wallHolderTransform(origin.cx, origin.cy, s0) },
-        { transform: wallHolderTransform(tileCx, tileCy, s1) }
-      ], { duration: DUR, easing: 'cubic-bezier(.3,.72,.16,1)', fill: 'both' }));
+      /* The wall can scroll while the case is flying home, so the holder is
+         driven by rAF instead of a fixed destination keyframe: every frame
+         re-reads the tile and retargets the eased position/scale. */
+      const start = (window.performance && performance.now) ? performance.now() : Date.now();
+      const tick = function (now) {
+        if (settled) return;
+        if (targetTile && targetTile.isConnected) {
+          const tr = targetTile.getBoundingClientRect();
+          if (tr.width >= 2 && tr.height >= 2) {
+            tileCx = tr.left + tr.width / 2;
+            tileCy = tr.top + tr.height / 2;
+            s1 = Math.max(0.02, tr.width / CASE_W);
+          }
+        }
+        const tt = clamp((now - start) / DUR, 0, 1);
+        const e = bezier(tt, 0.3, 0.72, 0.16, 1);
+        holder.style.transform = wallHolderTransform(
+          origin.cx + (tileCx - origin.cx) * e,
+          origin.cy + (tileCy - origin.cy) * e,
+          origin.scale + (s1 - origin.scale) * e
+        );
+        if (tt >= 1) { done(); return; }
+        rafId = window.requestAnimationFrame(tick);
+      };
+      rafId = window.requestAnimationFrame(tick);
       /* the front face shrinks back to the tile's ratio and drops to the wall plane */
       anims.push(cover.animate([
         { height: CASE_H + 'px', marginTop: (-CASE_H / 2) + 'px', transform: 'translateZ(' + CASE_FACE_Z + 'px)' },
@@ -2578,6 +2928,7 @@
     let shadowOp = 0;
     if (liveShadow && getComputedStyle(liveShadow).display !== 'none') shadowOp = parseFloat(getComputedStyle(liveShadow).opacity) || 0;
     const parts = buildShelfStage(album, { shadow: !ring && !!liveShadow });
+    syncShelfFlightLens(parts.cam);
     shelfFlightActive = true;
     dom.flyLayer.appendChild(parts.root);
 
@@ -2589,7 +2940,11 @@
     parts.slot.style.height = s.h + 'px';
     const slotFrom = rec.el.style.transform || 'none';
     parts.slot.style.transform = slotFrom;
-    const stageFrom = baseStageTransform(s);
+    /* take the short way round: ring slots carry rz 0..360, so 300° must
+       turn +60° into the reading pose instead of spinning -300° the long way */
+    const stageFrom = ring
+      ? baseStageTransform(Object.assign({}, s, { rz: wrapInspectAngle(s.rz) }))
+      : baseStageTransform(s);
     parts.stage.style.transform = stageFrom;
     if (caseFrom !== 'none') parts.model.style.transform = caseFrom;
     if (parts.shadow) parts.shadow.style.opacity = String(shadowOp);
@@ -2660,6 +3015,7 @@
        the spread the user was reading, so the page art stays in the box while
        the lid swings shut instead of vanishing the moment the flight starts. */
     const parts = buildShelfStage(album, { shadow: !ring, tray: true, page: page || 0 });
+    syncShelfFlightLens(parts.cam);
     shelfFlightActive = true;
     dom.flyLayer.appendChild(parts.root);
     /* the CD stays in the tray for the whole flight and only disappears in the
@@ -2672,7 +3028,15 @@
     const stageFrom = 'translate(-50%, -50%) rotateZ(' + (origin.rz || 0).toFixed(2) + 'deg) rotateY(' + (origin.ry || 0).toFixed(2) + 'deg) rotateX(' + (origin.rx || 0).toFixed(2) + 'deg) scale(' + origin.scale.toFixed(4) + ')';
     const camTo = shelfCameraCss();
     const slotTo = rec.el.style.transform || 'none';
-    const stageTo = baseStageTransform(s);
+    /* the ring slot's rz lives in 0..360; choose the target equivalent closest
+       to the current inspect rz so the album turns back the short way too */
+    let stageTo = baseStageTransform(s);
+    if (ring) {
+      const fromRz = Number(origin.rz) || 0;
+      const toRz = fromRz + wrapInspectAngle((Number(s.rz) || 0) - fromRz);
+      const rsc = (s.cw / 340).toFixed(5);
+      stageTo = 'translate(-50%, -50%) rotateZ(' + toRz.toFixed(2) + 'deg) rotateY(' + s.ry + 'deg) rotateX(' + s.rx + 'deg) scale3d(' + rsc + ', ' + rsc + ', ' + rsc + ')';
+    }
     parts.cam.style.transform = 'translate3d(0px, 0px, 0px) scale(1)';
     parts.slot.style.left = s.left + 'px';
     parts.slot.style.top = s.top + 'px';
@@ -2914,16 +3278,19 @@
     applyInspectRotation();
   }
 
-  /* v112 batch4 #5: is the open sleeve turned so its inner pages / trays face
-     away from the viewer? The case rotates by ry (hand drag adds dx*0.42 with
-     no clamp), so |wrap(ry)| > 90 means the viewer is looking at the outer back
-     cover (ib-back) and a disc flying home would clip through the board. A
-     closed lid or a non-inspect scene has no visible tray, so it is never
+  /* Is the open sleeve turned so its front / inner pages no longer face the
+     viewer? The case rotates by ry (hand drag adds dx*0.42 with no clamp), so
+     |wrap(ry)| > threshold means the front is turned away and a disc entering
+     or leaving should straighten the case first. v1.1.3 lowered the threshold
+     from ±120° to ±60°: the auto-return now triggers across a much wider range
+     (60°–180° on each side of the reading pose) so it is easier to trigger.
+     A closed lid or a non-inspect scene has no visible tray, so it is never
      reported as "away" (the audio swap flow only runs with the sleeve open). */
+  const CASE_FACING_AWAY_ANGLE = 60;
   function caseInnerFacingAway() {
     if (!inspect.albumId || !inspect.open) return false;
     if (scene === 'shelf' || scene === 'wall') return false;
-    return Math.abs(wrapInspectAngle(inspect.ry)) > 90;
+    return Math.abs(wrapInspectAngle(inspect.ry)) > CASE_FACING_AWAY_ANGLE;
   }
   /* v112 batch4 #5: turn the case smoothly back to the reading pose (ry -14,
      rx -4, rz 0 — the same CSS 0.85s transition the hand drag uses) and, when
@@ -2952,6 +3319,10 @@
     /* only a case off the reading pose needs the rotation to run */
     const needRotate = Math.abs(inspect.rx + 4) > 0.01 || Math.abs(inspect.rz) > 0.01 || Math.abs(wrapInspectAngle(inspect.ry) + 14) > 0.01;
     if (needRotate) {
+      /* v1.1.3: normalize the stored angle to its short equivalent before the
+         return pose is written. A case dragged several turns (e.g. ry 730°)
+         would otherwise transition to -14° by spinning the long way round. */
+      normalizeInspectAngleSilently(els);
       inspect.rx = -4; inspect.ry = -14; inspect.rz = 0;
       /* a live drag class would suppress the CSS transition */
       dom.inspectRig.classList.remove('is-dragging');
@@ -3602,8 +3973,12 @@
   function applyCarriedDiscPose(d, target, e, snap) {
     if (e) { d.lastX = e.clientX; d.lastY = e.clientY; }
     /* over the case / deck the ghost is aimed by aimCarriedGhost() when the target
-       changes, so it settles parallel even if the pointer stops dead still */
-    const aimed = ghostTargetPose(target, { spin: d.sourceMode === 'deck' });
+       changes, so it settles parallel even if the pointer stops dead still.
+       v1.1.3: if this drag would make the case flip / turn to the viewer on
+       drop, hover over the case keeps the carried angle instead (no slot aim). */
+    const aimed = (target === 'case' && d.keepCasePose)
+      ? null
+      : ghostTargetPose(target, { spin: d.sourceMode === 'deck' });
     if (aimed) {
       d.mode = aimed.mode;
       if (typeof aimed.rx === 'number') d.rx = aimed.rx;
@@ -3749,6 +4124,7 @@
       id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY,
       moved: false, ghost: null, inner: null, albumId: album.id, size: 0, anchorX: 0, anchorY: 0,
       sourceMode: 'case', mode: 'case', rx: 0, ry: 0, rz: 0, target: null, pickAnim: null,
+      keepCasePose: caseDropNeedsAutoAdjust(album, want, 'case'),
       disc: want, wrap: wrap, discEl: discEl
     };
     window.addEventListener('pointermove', onCaseDiscDragMove);
@@ -3810,7 +4186,7 @@
     if (target !== d.target) {
       d.target = target;
       setDiscCatchForSource('case', target);
-      const tp = ghostTargetPose(target);
+      const tp = (target === 'case' && d.keepCasePose) ? null : ghostTargetPose(target);
       if (tp) aimCarriedGhost(d, tp, tp.mode, 280);
     }
     applyCarriedDiscPose(d, target, e, false);
@@ -4070,7 +4446,9 @@
         const t = item.track || {};
         const i = item.index;
         const noRaw = Number(t.no);
-        const no = Number.isFinite(noRaw) && noRaw > 0 ? Math.trunc(noRaw) : pos + 1;
+        /* Multi-disc albums always number each disc from 01, even for legacy
+           snapshots whose upstream `no` was cumulative across discs. */
+        const no = multiDisc ? pos + 1 : (Number.isFinite(noRaw) && noRaw > 0 ? Math.trunc(noRaw) : pos + 1);
         trackRows.push('<li class="track-item" data-item-index="' + i + '" data-disc="' + group.disc + '">' +
           '<button class="panel-track" type="button" data-track-index="' + i + '">' +
             '<span class="track-no">' + pad2(no) + '</span>' +
@@ -4212,7 +4590,124 @@
     if (player.isPlaying && onDeck && !tickRaf) startTicker();
     renderDock();
     syncRecLibraryButton();
+    syncSnowParticles();
   }
+
+  /* ---------- v1.1.3 snow easter egg ---------------------------------------- */
+  function snowTrackWanted(info) {
+    if (!info || !info.track) return false;
+    return SNOW_TRACK_RE.test(String(info.track.name == null ? '' : info.track.name));
+  }
+  function snowShouldSpawn() {
+    if (reduceMotion.matches) return false;
+    if (scene !== 'playing' || !player.deckActive || !player.discOnDeck) return false;
+    if (player.state !== 'playing') return false;
+    return snowTrackWanted(currentTrackInfo());
+  }
+  function stopSnowParticles(clear) {
+    snowState.spawning = false;
+    snowState.acc = 0;
+    if (!clear) return;
+    snowState.particles = [];
+    if (snowState.raf) {
+      window.cancelAnimationFrame(snowState.raf);
+      snowState.raf = 0;
+    }
+    snowState.last = 0;
+    if (dom.snowParticles) {
+      try {
+        const ctx = dom.snowParticles.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, dom.snowParticles.width, dom.snowParticles.height);
+      } catch (err) { /* ignore */ }
+      dom.snowParticles.hidden = true;
+    }
+  }
+  function syncSnowParticles() {
+    const should = snowShouldSpawn();
+    snowState.spawning = should;
+    if (should) {
+      if (!dom.snowParticles) return;
+      if (!snowState.raf) {
+        snowState.last = 0;
+        dom.snowParticles.hidden = false;
+        snowState.raf = window.requestAnimationFrame(snowTick);
+      }
+      return;
+    }
+    snowState.acc = 0;
+    /* Not spawning any more. If we left the playing stage entirely the effect
+       no longer belongs on screen: clear it at once. When the song merely
+       ended / paused / changed, existing flakes keep falling and are removed
+       only after crossing the bottom edge. */
+    if (scene !== 'playing' || !player.deckActive || !player.discOnDeck) stopSnowParticles(true);
+  }
+  function snowTick(t) {
+    snowState.raf = 0;
+    const canvas = dom.snowParticles;
+    if (!canvas) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = Math.max(1, window.innerWidth);
+    const H = Math.max(1, window.innerHeight);
+    const pw = Math.max(1, Math.floor(W * dpr));
+    const ph = Math.max(1, Math.floor(H * dpr));
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+      snowState.w = W;
+      snowState.h = H;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const dt = Math.min(0.05, Math.max(0.001, ((t - snowState.last) / 1000) || 0.016));
+    snowState.last = t;
+    ctx.clearRect(0, 0, W, H);
+    const list = snowState.particles;
+    if (snowState.spawning) {
+      snowState.acc += dt * SNOW_RATE;
+      if (list.length >= SNOW_MAX) snowState.acc = 0;
+      while (snowState.acc >= 1 && list.length < SNOW_MAX) {
+        snowState.acc -= 1;
+        const r = 1.15 + Math.random() * 2.35;
+        list.push({
+          x: Math.random() * (W + 80) - 40,
+          y: -r - Math.random() * 36,
+          vx: (Math.random() - 0.5) * 18,
+          vy: 48 + Math.random() * 42,
+          r: r,
+          alpha: 0.32 + Math.random() * 0.56
+        });
+      }
+    } else {
+      snowState.acc = 0;
+    }
+    let alive = 0;
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      /* once fully below the bottom edge the flake is dropped for good */
+      if (p.y - p.r > H) continue;
+      list[alive++] = p;
+      ctx.globalAlpha = p.alpha;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    list.length = alive;
+    if (snowState.spawning || alive > 0) {
+      snowState.raf = window.requestAnimationFrame(snowTick);
+    } else {
+      ctx.clearRect(0, 0, W, H);
+      canvas.hidden = true;
+      snowState.last = 0;
+    }
+  }
+  window.EchosSnowDebug = function () {
+    return { spawning: snowState.spawning, count: snowState.particles.length, raf: !!snowState.raf };
+  };
 
   /* ==========================================================================
      BOTTOM DOCK — contextual, quiet, only where it helps
@@ -5166,6 +5661,21 @@
       return typeof window.caseInnerFacingAway === 'function' ? !!window.caseInnerFacingAway() : false;
     } catch (err) { return false; }
   }
+  /* v1.1.3: decided once at drag start. If dropping the carried disc on the
+     case would make the case turn to its page (opening the cover / folding
+     an inner leaf) or rotate a back-facing case to the viewer, the slot pose
+     visible now is stale. Aiming the ghost parallel to it first would be a
+     pointless spin: keep the carried disc's own angle over the case instead. */
+  function caseDropNeedsAutoAdjust(album, disc, sourceMode) {
+    if (!album) return false;
+    if (sourceMode === 'deck' && caseFacingAway()) return true;
+    /* a closed case opens its cover on drop, so nothing can be aligned to the
+       hidden tray inside the closed box */
+    if (!inspect.open) return sourceMode === 'deck';
+    const hasDisc = !!disc && caseDiscs(album).indexOf(disc) >= 0;
+    if (!hasDisc || !caseIsMulti(album)) return false;
+    return caseFlipsForDisc(album, disc) !== clamp(inspect.page, 0, caseMaxPage(album));
+  }
   function faceCaseForDisc(album, disc) {
     if (!caseFacingAway()) return Promise.resolve(false);
     const fn = typeof window.caseFaceViewer === 'function' ? window.caseFaceViewer : null;
@@ -5821,6 +6331,7 @@
     d.mode = 'deck';
     d.rx = 0; d.ry = 0; d.rz = 0;
     d.target = null;
+    d.keepCasePose = caseDropNeedsAutoAdjust(album, Math.max(1, Math.round(Number(player.disc) || 1)), 'deck');
     /* freeze the platter FIRST (pause the spin) and only then sample its real
        world rotation, so the lifted disc starts at the exact frozen angle */
     if (player.state === 'playing') pausePlayback();
@@ -5856,7 +6367,7 @@
     if (target !== d.target) {
       d.target = target;
       setDiscCatchForSource('deck', target);
-      const tp = ghostTargetPose(target, { spin: true });
+      const tp = (target === 'case' && d.keepCasePose) ? null : ghostTargetPose(target, { spin: true });
       if (tp) aimCarriedGhost(d, tp, tp.mode, 280);
     }
     applyCarriedDiscPose(d, target, e, false);
@@ -6323,6 +6834,7 @@
     const albumId = inspect.albumId;
     const origin = inspect.origin === 'wall' ? 'wall' : 'shelf';
     targetView = targetView === 'wall' ? 'wall' : (targetView === 'shelf' ? 'shelf' : origin);
+    if (!shelfModeAllowed()) targetView = 'wall';
     busy = true;
     packing.busy = true;
     inspect.locked = true;
@@ -6464,7 +6976,14 @@
         } : null;
         dom.inspectLayer.classList.add('is-returning');
         dom.inspectLayer.style.visibility = 'hidden';
-        flyWallReturn(album, origin, targetRect, landTile);
+        /* the wall may have scrolled during the 430ms lid turn: re-measure the
+           destination tile right before take-off, then flyWallReturn keeps
+           tracking it every frame until landing */
+        if (tile && tile.isConnected) {
+          const fresh = tile.getBoundingClientRect();
+          if (fresh.width >= 2 && fresh.height >= 2) targetRect = fresh;
+        }
+        flyWallReturn(album, origin, targetRect, landTile, tile);
       }, 430);
       return;
     }
@@ -6574,7 +7093,7 @@
       inspect.albumId = null; inspect.open = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
       inspect.page = 0; inspect.selectedDisc = 1;
       busy = false;
-      const view = originView === 'wall' ? 'wall' : 'shelf';
+      const view = originView === 'wall' || !shelfModeAllowed() ? 'wall' : 'shelf';
       state.view = view;
       dom.app.dataset.view = view;
       dom.shelfScene.hidden = view !== 'shelf';
@@ -6805,7 +7324,7 @@
     try {
       await fetchPublicRecommendations();
       if (scene !== 'shelf' && scene !== 'wall') return;
-      recState.returnScene = scene === 'wall' ? 'wall' : 'shelf';
+      recState.returnScene = scene === 'wall' || !shelfModeAllowed() ? 'wall' : 'shelf';
       if (!recState.items.length) openRecommendationEmpty();
       else openRecommendationById(recState.items[0].rec.id);
     } catch (err) {
@@ -7106,7 +7625,7 @@
          variable at the remembered library view for the one synchronous call;
          openInspect immediately sets the DOM back to 'inspect' and the rail
          remains pinned open while the new case is prepared. */
-      scene = recState.returnScene === 'wall' ? 'wall' : 'shelf';
+      scene = recState.returnScene === 'wall' || !shelfModeAllowed() ? 'wall' : 'shelf';
       openInspect(item.album.id, { origin: 'recommend' });
       let tries = 0;
       while (busy && tries < 120) { await wait(30); tries++; }
@@ -7124,7 +7643,7 @@
   async function closeRecommendationView() {
     if (busy || packing.active || recState.switching) return;
     if (!recState.currentId && !recState.emptyOpen) return;
-    const view = recState.returnScene === 'wall' ? 'wall' : 'shelf';
+    const view = shelfModeAllowed() ? (recState.returnScene === 'wall' ? 'wall' : 'shelf') : 'wall';
     if (player.deckActive) {
       dom.deck.classList.add('is-leaving');
       stopPlaybackCore();
@@ -7870,6 +8389,7 @@
   /* ---- search history (batch 6): persisted in core.js SEARCH_HISTORY_KEY ---- */
   const SEARCH_HISTORY_MAX = 10;
   const SEARCH_HISTORY_MAX_LEN = 80;
+  const SEARCH_HISTORY_DISPLAY_MAX = 50;
   let searchHistory = loadSearchHistory();
   let searchPresetsHidden = false;
   let searchSuggestAnimSeq = 0;
@@ -7923,21 +8443,32 @@
     return searchHistory.length > 0 || !searchPresetsHidden;
   }
 
+  /* v1.1.3: a history pill shows at most 50 characters (code points, so an
+     emoji is never split) followed by three ASCII dots; the full query stays
+     in data-q and still runs when the pill is clicked. */
+  function searchHistoryLabel(q) {
+    const chars = Array.from(String(q == null ? '' : q));
+    return chars.length > SEARCH_HISTORY_DISPLAY_MAX
+      ? chars.slice(0, SEARCH_HISTORY_DISPLAY_MAX).join('') + '...'
+      : chars.join('');
+  }
+
   function renderSearchSuggest() {
     const el = dom.searchSuggest;
     if (!el) return;
-    /* batch7 #3: only mark the row as two-row when there is history to show;
-       with no history (initial or after clearing) clear+presets stay on one row. */
-    el.classList.toggle('has-history', searchHistory.length > 0);
     const old = el.querySelectorAll('.search-history-item');
     for (let i = 0; i < old.length; i++) old[i].remove();
-    const anchor = el.querySelector('.search-suggest-gap') || el.querySelector('.search-suggest-preset');
+    /* v1.1.3: history sits inline directly before the first preset; there is no
+       separate history row / row-breaking gap any more. */
+    const anchor = el.querySelector('.search-suggest-preset');
     searchHistory.forEach(function (q) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'search-history-item';
       btn.dataset.q = q;
-      btn.textContent = q;
+      const label = searchHistoryLabel(q);
+      btn.textContent = label;
+      if (label !== q) btn.setAttribute('aria-label', q);
       el.insertBefore(btn, anchor);
     });
     const presets = el.querySelectorAll('.search-suggest-preset');
@@ -7960,6 +8491,27 @@
     setSearchSuggestOpen(true, { fromHeight: before });
   }
 
+  /* v1.1.3: measure the fully-open suggestion row without touching the live
+     element. Reading `height: auto` right after removing `is-collapsed` returns
+     the pre-transition box (30px) because the row's 6px paddings are still
+     animating from 0, so the old code transitioned to 30px and then jumped to
+     42px when `height` settled back to `auto`. A hidden clone in the same
+     parent gives the true final height (and wraps at the real width). */
+  function measureSearchSuggestOpenHeight(el) {
+    if (!el || !el.parentNode) return 0;
+    const rect = el.getBoundingClientRect();
+    const clone = el.cloneNode(true);
+    clone.removeAttribute('id');
+    clone.classList.remove('is-collapsed');
+    clone.removeAttribute('aria-hidden');
+    clone.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;pointer-events:none;' +
+      'width:' + rect.width + 'px;height:auto;margin:0;transition:none;';
+    el.parentNode.appendChild(clone);
+    const h = clone.getBoundingClientRect().height;
+    clone.remove();
+    return h;
+  }
+
   function setSearchSuggestOpen(open, opts) {
     const el = dom.searchSuggest;
     if (!el) return;
@@ -7979,6 +8531,10 @@
       el.classList.toggle('is-collapsed', !show);
       if (show) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true');
       el.style.height = '';
+      el.style.marginTop = '';
+      el.style.marginBottom = '';
+      el.style.paddingTop = '';
+      el.style.paddingBottom = '';
       return;
     }
     /* batch7 #3: when the row is already open and only its content changed, start
@@ -7991,17 +8547,36 @@
       const before = opts.fromHeight != null && isFinite(opts.fromHeight)
         ? Math.max(0, Number(opts.fromHeight))
         : el.getBoundingClientRect().height;
-      el.classList.remove('is-collapsed');
-      el.removeAttribute('aria-hidden');
-      el.style.height = 'auto';
-      const target = el.scrollHeight;
+      const target = measureSearchSuggestOpenHeight(el);
       if (!wasCollapsed && Math.abs(target - before) <= 0.5) {
         el.style.height = '';
+        el.style.marginTop = '';
+        el.style.marginBottom = '';
+        el.style.paddingTop = '';
+        el.style.paddingBottom = '';
         return;
       }
+      el.classList.remove('is-collapsed');
+      el.removeAttribute('aria-hidden');
+      /* Start height, paddings and the -6px bottom margin from the compact
+         state whenever the row was collapsed; then let each transition to its
+         CSS value together. Without explicit start values the class change
+         would already jump the margins while only `height` was pinned. */
       el.style.height = (wasCollapsed ? 0 : before) + 'px';
+      if (wasCollapsed) {
+        el.style.marginTop = '0px';
+        el.style.marginBottom = '0px';
+        el.style.paddingTop = '0px';
+        el.style.paddingBottom = '0px';
+      }
       void el.offsetWidth;
       el.style.height = target + 'px';
+      if (wasCollapsed) {
+        el.style.marginTop = '';
+        el.style.marginBottom = '';
+        el.style.paddingTop = '';
+        el.style.paddingBottom = '';
+      }
     } else {
       const current = el.getBoundingClientRect().height;
       el.style.height = current + 'px';
@@ -8014,6 +8589,12 @@
       clearAnim();
       if (seq !== searchSuggestAnimSeq) return;
       el.style.height = '';
+      if (show) {
+        el.style.marginTop = '';
+        el.style.marginBottom = '';
+        el.style.paddingTop = '';
+        el.style.paddingBottom = '';
+      }
     };
     const onEnd = function (e) {
       if (e.target !== el || e.propertyName !== 'height') return;
@@ -8035,10 +8616,10 @@
     searchHistory = [];
     saveSearchHistory();
     /* batch7 #3/#4: collapse FIRST while the DOM still holds the old row, so
-       setSearchSuggestOpen(false) measures the real current height (118/80/42)
-       and the results below glide up over the 0.42s height transition; only
-       then drop the history nodes / hide the presets / toggle has-history while
-       the inline height is already pinned at 0px. */
+       setSearchSuggestOpen(false) measures the real current height and the
+       results below glide up over the 0.42s height transition; only then drop
+       the history nodes / hide the presets while the inline height is already
+       pinned at 0px. */
     setSearchSuggestOpen(false);
     renderSearchSuggest();
     if (searchOpen && dom.searchInput) {
@@ -8228,6 +8809,21 @@
     buildCatalog();
     saveState();
     syncTopbarControls();
+    if (!shelfModeAllowed()) {
+      const wasShelf = state.view === 'shelf' || scene === 'shelf';
+      state.view = 'wall';
+      dom.app.dataset.view = 'wall';
+      dom.shelfScene.hidden = true;
+      dom.wallScene.hidden = false;
+      if (wasShelf && (scene === 'shelf' || scene === 'wall')) {
+        hideHoverCard();
+        closeMenus();
+        entranceDone = true;
+        setAppScene('wall');
+      }
+      saveState();
+      syncTopbarControls();
+    }
     if (window.EchosLibraries && typeof window.EchosLibraries.refresh === 'function') window.EchosLibraries.refresh();
     if (scene !== 'shelf' && scene !== 'wall') return;
     if (!entranceDone) finishEntranceInstant();
@@ -8252,6 +8848,18 @@
       if (!result || !result.repaired || !result.repaired.length) return;
       refreshLibraryAfterChange();
     } catch (err) { /* offline / source failure: keep the saved data as-is */ }
+  }
+
+  /* Older playlist / user-collection imports were saved with a title-hashed
+     fallback palette. Re-derive those colours from each sleeve in the
+     background; the repair writes the album records + info cache itself. */
+  async function repairFallbackPalettesOnBoot() {
+    if (!window.Echos || typeof window.Echos.repairFallbackPalettes !== 'function') return;
+    try {
+      const result = await window.Echos.repairFallbackPalettes();
+      if (!result || !result.repaired) return;
+      refreshLibraryAfterChange();
+    } catch (err) { /* offline / source failure: keep the saved colours */ }
   }
 
   function viewAlbumFromToast(albumId) {
@@ -8811,11 +9419,11 @@
     }
     if (scene === 'playing') {
       if (packing.active) return;
-      if (returnReadyNow()) { returnCaseToLibraryView(inspect.origin === 'wall' ? 'wall' : 'shelf'); return; }
+      if (returnReadyNow()) { returnCaseToLibraryView(shelfModeAllowed() && inspect.origin !== 'wall' ? 'shelf' : 'wall'); return; }
       putAwayAll();
       return;
     }
-    switchLibraryView('shelf', { user: true });
+    switchLibraryView(shelfModeAllowed() ? 'shelf' : 'wall', { user: true });
   }
 
   function onDocPointerDown(e) {
@@ -9193,11 +9801,12 @@
       if (dom.loginLayer) { dom.loginLayer.hidden = true; dom.loginLayer.inert = true; }
       setAccountUI();
       dom.app.classList.remove('is-packing', 'is-peek-top', 'is-peek-dock', 'is-top-visible');
-      state.view = 'shelf';
-      dom.app.dataset.view = 'shelf';
-      dom.shelfScene.hidden = false;
-      dom.wallScene.hidden = true;
-      setAppScene('shelf');
+      const initialView = shelfModeAllowed() ? 'shelf' : 'wall';
+      state.view = initialView;
+      dom.app.dataset.view = initialView;
+      dom.shelfScene.hidden = initialView !== 'shelf';
+      dom.wallScene.hidden = initialView !== 'wall';
+      setAppScene(initialView);
 
       rebuildShelf(false);
       renderWall();
@@ -9208,6 +9817,7 @@
       refreshLoginStatus();
       ensurePublicRecommendations();
       repairStaleDiscsOnBoot();
+      repairFallbackPalettesOnBoot();
     } catch (err) {
       showBootError(err);
     }

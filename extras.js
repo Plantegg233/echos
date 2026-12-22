@@ -747,7 +747,8 @@
           list.classList.add('is-multi');
           list.innerHTML = groups.map(function (disc) {
             var inner = byDisc[disc].map(function (t, i) {
-              return linerTrackHtml(t, linerTrackNo(t, i + 1));
+              /* Each disc restarts at 01, even for legacy cumulative `no`. */
+              return linerTrackHtml(t, i + 1);
             }).join('');
             return '<li class="liner-disc-group"><p class="liner-disc-title">Disc ' + escHtml(disc) + '</p><ol class="liner-disc-tracks">' + inner + '</ol></li>';
           }).join('');

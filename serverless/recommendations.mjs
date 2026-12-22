@@ -240,6 +240,13 @@ export function sanitizeAlbum(raw) {
     .map((t, i) => ({ t, i }))
     .sort((a, b) => (a.t.disc - b.t.disc) || (a.t.no - b.t.no) || (a.i - b.i))
     .map((x) => x.t);
+  // NetEase's `no` is cumulative across discs; renumber each disc from 1.
+  const discSeq = new Map();
+  for (const track of tracks) {
+    const next = (discSeq.get(track.disc) || 0) + 1;
+    discSeq.set(track.disc, next);
+    track.no = next;
+  }
   if (!tracks.length) return null;
   return {
     id,

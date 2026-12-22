@@ -393,7 +393,7 @@ console.log('\n== main env: refresh -> info cache -> catalog merge ==');
   eq('Echos.keys.INFO_KEY', env.win.Echos.keys.INFO_KEY, 'echos.v2.info');
   eq('Echos.keys.SEARCH_HISTORY_KEY', env.win.Echos.keys.SEARCH_HISTORY_KEY, 'echos.v2.searchHistory');
   eq('Echos.keys.SEARCH_PRESETS_HIDDEN_KEY', env.win.Echos.keys.SEARCH_PRESETS_HIDDEN_KEY, 'echos.v2.searchPresetsHidden');
-  eq('Echos.version stays 1.1.2', env.win.Echos.version, '1.1.2');
+  eq('Echos.version stays 1.1.3', env.win.Echos.version, '1.1.3');
 
   await env.boot();
   eq('eligible albums = active seeds + custom (removed seed s3 excluded)', env.win.Echos.allAlbums().map((a) => a.id).sort(), ['ne555', 's1', 's2']);

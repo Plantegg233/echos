@@ -1165,6 +1165,12 @@ html[data-theme="night"] .ambient-cover img.is-preblurred {
 .rec-particles { position: fixed; inset: 0; z-index: 19; width: 100%; height: 100%; pointer-events: none; }
 .rec-particles[hidden] { display: none !important; }
 
+/* 1.1.3 snow easter egg: inside .stage so it sits above the blurred ambient
+   background but below the inspect layer (case/cover), player deck and the
+   right-hand info panel. */
+.snow-particles { position: absolute; inset: 0; z-index: 15; width: 100%; height: 100%; pointer-events: none; }
+.snow-particles[hidden] { display: none !important; }
+
 .rec-rail { position: fixed; inset: 0 auto 0 0; z-index: 80; width: 228px; pointer-events: none; }
 .rec-rail[hidden] { display: none !important; }
 .rec-rail-tab {

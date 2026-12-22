@@ -623,7 +623,31 @@
       focusSafely(els.resetBtn);
       return;
     }
-    scheduleReload(350);
+    /* Resetting the page must also end the NetEase login. Local mode keeps the
+       session server-side (.cache/netease/session.json), so deleting echos.*
+       keys alone is not enough: ask the backend to log out before reloading.
+       Keep the reset usable synchronously for callers/tests that only stub
+       resetSite, and never let a slow logout block the reload forever. */
+    var logout = null;
+    if (typeof info.logout === 'function') {
+      try {
+        logout = Promise.resolve(info.logout());
+      } catch (err) {
+        logout = Promise.resolve();
+      }
+    }
+    if (!logout) {
+      scheduleReload(350);
+      return;
+    }
+    var reloaded = false;
+    var finishReset = function () {
+      if (reloaded) return;
+      reloaded = true;
+      scheduleReload(350);
+    };
+    logout.then(finishReset, finishReset);
+    window.setTimeout(finishReset, 1600);
   }
 
   /* ------------------------------------------------------------- admin state */
@@ -635,16 +659,19 @@
     var wasAdmin = state.isAdmin === true;
     state.isAdmin = false;
     state.adminChecked = false;
+    syncDevModeButton();
     if (wasAdmin && els.logList) renderChangelog();
     return api(API_ROOT + '/admin', { auth: true, timeout: 9000 }).then(function (data) {
       if (seq !== adminSeq) return;
       state.isAdmin = !!(data && data.admin === true);
       state.adminChecked = true;
+      syncDevModeButton();
       renderChangelog();
     }).catch(function () {
       if (seq !== adminSeq) return;
       state.isAdmin = false;
       state.adminChecked = true;
+      syncDevModeButton();
       renderChangelog();
     });
   }
@@ -740,6 +767,31 @@
 
   /* ------------------------------------------------------------------- shell */
 
+  /* Dev-only data-source switch: rendered inside the community modal, to the
+     right of the 01/02/03 tabs, and shown ONLY after the server verified the
+     logged-in NetEase account as the admin (/community/admin). On the
+     published standalone page there is no local service to switch back to,
+     so the button stays hidden there too. */
+  function devModeAvailable() {
+    return !!(window.Echos && window.Echos.devModeAvailable === true);
+  }
+
+  function syncDevModeButton() {
+    var btn = els.devModeBtn;
+    if (!btn) return;
+    var show = state.isAdmin === true && devModeAvailable();
+    btn.hidden = !show;
+    if (!show) return;
+    var online = !!(window.Echos && window.Echos.devOnline === true);
+    btn.textContent = online ? '线上数据' : '本地数据';
+    btn.dataset.mode = online ? 'online' : 'local';
+    btn.classList.toggle('is-online', online);
+    btn.setAttribute('aria-pressed', online ? 'true' : 'false');
+    btn.setAttribute('aria-label', online
+      ? '数据源：线上数据（点击切回本地服务）'
+      : '数据源：本地服务（点击查看线上数据，写操作也会提交到线上）');
+  }
+
   function buildTabs() {
     var defs = [
       { key: 'stats', label: '数据统计', idx: '01', id: 'communityTabStats', pane: 'communityPaneStats', ref: 'tabStats' },
@@ -756,7 +808,23 @@
       els[d.ref] = btn;
       tablist.appendChild(btn);
     });
-    return tablist;
+    var devBtn = h('button', {
+      type: 'button', class: 'community-devmode-btn', id: 'communityDevModeBtn',
+      hidden: true, 'aria-label': '切换数据源'
+    });
+    devBtn.addEventListener('click', function () {
+      if (!devModeAvailable()) return;
+      var next = new URL(window.location.href);
+      if (window.Echos.devOnline) {
+        next.searchParams.delete('mode');
+        next.searchParams.delete('online');
+      } else {
+        next.searchParams.set('mode', 'online');
+      }
+      window.location.href = next.toString();
+    });
+    els.devModeBtn = devBtn;
+    return h('div', { class: 'community-tabbar' }, [tablist, devBtn]);
   }
 
   function buildStatsPane() {
@@ -807,8 +875,7 @@
       h('div', { class: 'community-data-copy' }, [
         h('h3', { class: 'community-data-title', text: '清除信息缓存' }),
         h('p', { class: 'community-data-desc', text: '刷新专辑的配色描述与内页随机美术设计。' }),
-        h('p', { class: 'community-data-note', text: '只重置本地的信息缓存，不会影响登录状态与唱片库。' }),
-        h('p', { class: 'community-data-note community-data-note--history', text: '同时清除搜索历史记录。' })
+        h('p', { class: 'community-data-note community-data-note--history', text: '同时清除信息缓存与搜索历史记录。' })
       ]),
       h('div', { class: 'community-data-action' }, [els.refreshBtn]),
       els.refreshStatus
@@ -1626,13 +1693,14 @@
     if (!buildIfNeeded()) return;
     bindGlobal();
     ensureVisitorId();
+    syncDevModeButton();
     reportVisit();
   }
 
   /* ------------------------------------------------------------- public API */
 
   window.EchosCommunity = {
-    version: '1.1.2',
+    version: '1.1.3',
     open: function (tab) { open(tab); },
     close: function () { close(); },
     isOpen: function () { return state.open === true; },

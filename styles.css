@@ -956,17 +956,9 @@ html[data-theme="night"] .deck-shadow { background: radial-gradient(ellipse at 5
 .search-submit.is-loading { opacity: .55; pointer-events: none; }
 .search-suggest { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 12px; margin-left: -6px; margin-right: -6px; margin-bottom: -6px; padding: 6px; flex: none; overflow: hidden; transition: height .42s var(--ease), margin-top .42s var(--ease), margin-bottom .42s var(--ease), padding-top .42s var(--ease), padding-bottom .42s var(--ease), opacity .28s var(--ease); }
 .search-suggest.is-collapsed { height: 0; margin-top: 0; margin-bottom: 0; padding-top: 0; padding-bottom: 0; opacity: 0; pointer-events: none; }
-/* batch7 #3: history gets its own row above the presets, but only while history
-   exists (.has-history). The zero-height gap span is a flex-basis:100% line of
-   its own between the two rows; row-gap is folded into the first row's bottom
-   margin so history→preset spacing stays 8px and the two-row box measures 80px
-   (30 + 8 + 30 + 6+6 padding). With no history the span is hidden and
-   clear+presets stay on one 42px row. */
-.search-suggest-gap { display: none; }
-.search-suggest.has-history { row-gap: 0; }
-.search-suggest.has-history .search-suggest-gap { display: block; flex: 0 0 100%; height: 0; }
-.search-suggest.has-history > .search-suggest-clear,
-.search-suggest.has-history > .search-history-item { margin-bottom: 8px; }
+/* v1.1.3: history and presets share one wrapping row. History entries are
+   inserted directly before the first preset, so the presets never sit on a
+   separate row of their own. */
 .search-suggest button { height: 30px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink-soft); font-size: 11px; letter-spacing: .01em; cursor: pointer; transition: color .25s, border-color .25s, transform .3s, background .25s; -webkit-appearance: none; appearance: none; }
 .search-suggest button:hover { color: var(--ink); border-color: var(--ink-soft); transform: translateY(-1px); }
 .search-suggest button.search-suggest-clear { width: 30px; padding: 0; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-faint); }
@@ -1116,9 +1108,6 @@ html[data-theme="night"] .search-status.is-error { color: #ff9d7a; }
   .dock-actions { flex-wrap: wrap; justify-content: center; }
   .search-panel { margin-top: 5vh; width: 90vw; }
   .search-suggest { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
-  .search-suggest.has-history .search-suggest-gap { display: none; }
-  .search-suggest.has-history > .search-suggest-clear,
-  .search-suggest.has-history > .search-history-item { margin-bottom: 0; }
   .search-suggest::-webkit-scrollbar { display: none; }
   .result-meta { display: none; }
   .result-title { font-size: 19px; }
@@ -1359,32 +1348,29 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .68; }
 .slot-stage .case-cover { pointer-events: none; }
 .slot { -webkit-user-select: none; user-select: none; }
 
-/* each slot carries its own small lens, so a turned case looks the same
-   wherever it sits along the row (the shared .shelf lens is disabled) */
+/* Shared shelf lens (set below as clamp(2400px, 225vw, 3600px)); all slots
+   share one perspective space so rows stay aligned. */
 .shelf { perspective: none; }
 .shelf[data-layout="ring"] .slot-shadow { display: none; }
+/* halo (ring) guides are created per-ring by app.js (ensureHaloGuides) so the
+   dashed ellipses follow the dynamic radius and ring count. */
 .shelf[data-layout="ring"]::before,
-.shelf[data-layout="ring"]::after {
-  content: '';
+.shelf[data-layout="ring"]::after { content: none; }
+.shelf-halo-guides {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.shelf-halo-guide {
   position: absolute;
   left: 50%;
   top: 52%;
-  border-radius: 50%;
-  pointer-events: none;
   transform: translate(-50%, -50%);
-}
-.shelf[data-layout="ring"]::before {
-  width: min(60vw, 704px);
-  height: min(49vh, 392px);
+  border-radius: 50%;
   border: 1px dashed color-mix(in srgb, var(--ink) 16%, transparent);
-  opacity: .65;
-}
-.shelf[data-layout="ring"]::after {
-  width: min(60vw, 704px);
-  height: min(49vh, 392px);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 5%, transparent) inset;
-  transform: translate(-50%, -50%) scale(.62);
-  opacity: .5;
+  pointer-events: none;
 }
 .shelf[data-layout="side"] .slot-shadow { left: 16%; right: 16%; }
 
@@ -3852,19 +3838,25 @@ html[data-theme="night"] .deck .deck-console {
    v7 · ONE CASE MODEL — shelf slots, flights and the rig share one jewel case
    A slot now renders the same 340×300 closed .inspect-case the inspect rig
    uses (base + lid). The slot keeps its layout footprint and only scales the
-   model (--slot-scale); the shared shelf lens (2100px / 50% 46%) matches the
+   model (--slot-scale, scale3d so depth scales too); the shared shelf lens
+   clamp(2400px, 225vw, 3600px) / 50% 46% matches the
    inspect layer, so flying from a slot or a wall tile to the rig moves a real
    object instead of cross-fading a stand-in. Closed depth = 30px
    (base ±8, lid hinge +17, lid faces ±5 → +12…+22).
    ========================================================================== */
-.shelf { perspective: 1100px; perspective-origin: 50% 46%; }
+.shelf { perspective: clamp(2400px, 225vw, 3600px); perspective-origin: 50% 46%; }
+/* Side-on cases are turned ~86° so each case is a short plane pointing at the
+   middle of the shelf. A shorter shared lens makes the edge nearest the middle
+   grow and the outer edge recede, which is the near-large / far-small read the
+   side layout needs; front and ring keep the flat catalogue lens above. */
+.shelf[data-layout="side"] { perspective: clamp(760px, 72vw, 1080px); }
 .slot .slot-stage {
   width: 340px; height: 300px;
   transform: translate(-50%, -50%)
              rotateZ(var(--base-rz, 0deg))
              rotateY(var(--base-ry, 0deg))
              rotateX(var(--base-rx, 0deg))
-             scale(var(--slot-scale, 1));
+             scale3d(var(--slot-scale, 1), var(--slot-scale, 1), var(--slot-scale, 1));
   transition: transform .8s var(--ease);
 }
 .slot .inspect-case,
@@ -3892,7 +3884,7 @@ html[data-theme="night"] .deck .deck-console {
 .fly-shelf-cam {
   position: absolute; inset: 0;
   transform-origin: 50% 50%;
-  perspective: 1100px; perspective-origin: 50% 46%;
+  perspective: clamp(2400px, 225vw, 3600px); perspective-origin: 50% 46%;
 }
 .fly-shelf-slot {
   position: absolute; left: 0; top: 0;
@@ -4162,4 +4154,95 @@ html[data-theme="night"] .deck .deck-console {
 }
 @media (prefers-reduced-motion: reduce) {
   .inspect-case.is-multi .cd-page { transition-duration: .01s; }
+}
+
+/* ---------------------------------------------------------------------------
+   Library manager · 「根据网易云歌单或收藏生成唱片库」 (1.1.3)
+   Appended block only — the existing manager rules live in libraries.css.
+   --------------------------------------------------------------------------- */
+
+.lib-ne-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 560px;
+  margin: 0 0 14px;
+}
+
+.lib-ne-source {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-family: var(--font-sans, inherit);
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: color .16s var(--ease), border-color .16s var(--ease), background .16s var(--ease);
+}
+
+.lib-ne-source:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.lib-ne-source.is-active {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.lib-ne-source:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.lib-ne-source:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.lib-ne-hint {
+  max-width: 560px;
+  margin: -2px 0 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ink-faint);
+  overflow-wrap: anywhere;
+}
+
+.lib-ne-progress {
+  max-width: 560px;
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.lib-ne-progress[hidden] {
+  display: none;
+}
+
+.lib-ne-progress-bar {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width .25s var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lib-ne-source,
+  .lib-ne-progress-bar {
+    transition: none;
+  }
 }

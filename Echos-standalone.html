@@ -989,17 +989,9 @@ html[data-theme="night"] .deck-shadow { background: radial-gradient(ellipse at 5
 .search-submit.is-loading { opacity: .55; pointer-events: none; }
 .search-suggest { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 12px; margin-left: -6px; margin-right: -6px; margin-bottom: -6px; padding: 6px; flex: none; overflow: hidden; transition: height .42s var(--ease), margin-top .42s var(--ease), margin-bottom .42s var(--ease), padding-top .42s var(--ease), padding-bottom .42s var(--ease), opacity .28s var(--ease); }
 .search-suggest.is-collapsed { height: 0; margin-top: 0; margin-bottom: 0; padding-top: 0; padding-bottom: 0; opacity: 0; pointer-events: none; }
-/* batch7 #3: history gets its own row above the presets, but only while history
-   exists (.has-history). The zero-height gap span is a flex-basis:100% line of
-   its own between the two rows; row-gap is folded into the first row's bottom
-   margin so history→preset spacing stays 8px and the two-row box measures 80px
-   (30 + 8 + 30 + 6+6 padding). With no history the span is hidden and
-   clear+presets stay on one 42px row. */
-.search-suggest-gap { display: none; }
-.search-suggest.has-history { row-gap: 0; }
-.search-suggest.has-history .search-suggest-gap { display: block; flex: 0 0 100%; height: 0; }
-.search-suggest.has-history > .search-suggest-clear,
-.search-suggest.has-history > .search-history-item { margin-bottom: 8px; }
+/* v1.1.3: history and presets share one wrapping row. History entries are
+   inserted directly before the first preset, so the presets never sit on a
+   separate row of their own. */
 .search-suggest button { height: 30px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink-soft); font-size: 11px; letter-spacing: .01em; cursor: pointer; transition: color .25s, border-color .25s, transform .3s, background .25s; -webkit-appearance: none; appearance: none; }
 .search-suggest button:hover { color: var(--ink); border-color: var(--ink-soft); transform: translateY(-1px); }
 .search-suggest button.search-suggest-clear { width: 30px; padding: 0; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-faint); }
@@ -1149,9 +1141,6 @@ html[data-theme="night"] .search-status.is-error { color: #ff9d7a; }
   .dock-actions { flex-wrap: wrap; justify-content: center; }
   .search-panel { margin-top: 5vh; width: 90vw; }
   .search-suggest { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
-  .search-suggest.has-history .search-suggest-gap { display: none; }
-  .search-suggest.has-history > .search-suggest-clear,
-  .search-suggest.has-history > .search-history-item { margin-bottom: 0; }
   .search-suggest::-webkit-scrollbar { display: none; }
   .result-meta { display: none; }
   .result-title { font-size: 19px; }
@@ -1392,32 +1381,29 @@ html[data-theme="night"] .app.has-cover-ambient .ambient-cover { opacity: .68; }
 .slot-stage .case-cover { pointer-events: none; }
 .slot { -webkit-user-select: none; user-select: none; }
 
-/* each slot carries its own small lens, so a turned case looks the same
-   wherever it sits along the row (the shared .shelf lens is disabled) */
+/* Shared shelf lens (set below as clamp(2400px, 225vw, 3600px)); all slots
+   share one perspective space so rows stay aligned. */
 .shelf { perspective: none; }
 .shelf[data-layout="ring"] .slot-shadow { display: none; }
+/* halo (ring) guides are created per-ring by app.js (ensureHaloGuides) so the
+   dashed ellipses follow the dynamic radius and ring count. */
 .shelf[data-layout="ring"]::before,
-.shelf[data-layout="ring"]::after {
-  content: '';
+.shelf[data-layout="ring"]::after { content: none; }
+.shelf-halo-guides {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.shelf-halo-guide {
   position: absolute;
   left: 50%;
   top: 52%;
-  border-radius: 50%;
-  pointer-events: none;
   transform: translate(-50%, -50%);
-}
-.shelf[data-layout="ring"]::before {
-  width: min(60vw, 704px);
-  height: min(49vh, 392px);
+  border-radius: 50%;
   border: 1px dashed color-mix(in srgb, var(--ink) 16%, transparent);
-  opacity: .65;
-}
-.shelf[data-layout="ring"]::after {
-  width: min(60vw, 704px);
-  height: min(49vh, 392px);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 5%, transparent) inset;
-  transform: translate(-50%, -50%) scale(.62);
-  opacity: .5;
+  pointer-events: none;
 }
 .shelf[data-layout="side"] .slot-shadow { left: 16%; right: 16%; }
 
@@ -3885,19 +3871,25 @@ html[data-theme="night"] .deck .deck-console {
    v7 · ONE CASE MODEL — shelf slots, flights and the rig share one jewel case
    A slot now renders the same 340×300 closed .inspect-case the inspect rig
    uses (base + lid). The slot keeps its layout footprint and only scales the
-   model (--slot-scale); the shared shelf lens (2100px / 50% 46%) matches the
+   model (--slot-scale, scale3d so depth scales too); the shared shelf lens
+   clamp(2400px, 225vw, 3600px) / 50% 46% matches the
    inspect layer, so flying from a slot or a wall tile to the rig moves a real
    object instead of cross-fading a stand-in. Closed depth = 30px
    (base ±8, lid hinge +17, lid faces ±5 → +12…+22).
    ========================================================================== */
-.shelf { perspective: 1100px; perspective-origin: 50% 46%; }
+.shelf { perspective: clamp(2400px, 225vw, 3600px); perspective-origin: 50% 46%; }
+/* Side-on cases are turned ~86° so each case is a short plane pointing at the
+   middle of the shelf. A shorter shared lens makes the edge nearest the middle
+   grow and the outer edge recede, which is the near-large / far-small read the
+   side layout needs; front and ring keep the flat catalogue lens above. */
+.shelf[data-layout="side"] { perspective: clamp(760px, 72vw, 1080px); }
 .slot .slot-stage {
   width: 340px; height: 300px;
   transform: translate(-50%, -50%)
              rotateZ(var(--base-rz, 0deg))
              rotateY(var(--base-ry, 0deg))
              rotateX(var(--base-rx, 0deg))
-             scale(var(--slot-scale, 1));
+             scale3d(var(--slot-scale, 1), var(--slot-scale, 1), var(--slot-scale, 1));
   transition: transform .8s var(--ease);
 }
 .slot .inspect-case,
@@ -3925,7 +3917,7 @@ html[data-theme="night"] .deck .deck-console {
 .fly-shelf-cam {
   position: absolute; inset: 0;
   transform-origin: 50% 50%;
-  perspective: 1100px; perspective-origin: 50% 46%;
+  perspective: clamp(2400px, 225vw, 3600px); perspective-origin: 50% 46%;
 }
 .fly-shelf-slot {
   position: absolute; left: 0; top: 0;
@@ -4195,6 +4187,97 @@ html[data-theme="night"] .deck .deck-console {
 }
 @media (prefers-reduced-motion: reduce) {
   .inspect-case.is-multi .cd-page { transition-duration: .01s; }
+}
+
+/* ---------------------------------------------------------------------------
+   Library manager · 「根据网易云歌单或收藏生成唱片库」 (1.1.3)
+   Appended block only — the existing manager rules live in libraries.css.
+   --------------------------------------------------------------------------- */
+
+.lib-ne-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 560px;
+  margin: 0 0 14px;
+}
+
+.lib-ne-source {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-family: var(--font-sans, inherit);
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: color .16s var(--ease), border-color .16s var(--ease), background .16s var(--ease);
+}
+
+.lib-ne-source:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.lib-ne-source.is-active {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.lib-ne-source:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.lib-ne-source:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.lib-ne-hint {
+  max-width: 560px;
+  margin: -2px 0 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ink-faint);
+  overflow-wrap: anywhere;
+}
+
+.lib-ne-progress {
+  max-width: 560px;
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.lib-ne-progress[hidden] {
+  display: none;
+}
+
+.lib-ne-progress-bar {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width .25s var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lib-ne-source,
+  .lib-ne-progress-bar {
+    transition: none;
+  }
 }
 
 </style>
@@ -5366,6 +5449,12 @@ html[data-theme="night"] .ambient-cover img.is-preblurred {
 
 .rec-particles { position: fixed; inset: 0; z-index: 19; width: 100%; height: 100%; pointer-events: none; }
 .rec-particles[hidden] { display: none !important; }
+
+/* 1.1.3 snow easter egg: inside .stage so it sits above the blurred ambient
+   background but below the inspect layer (case/cover), player deck and the
+   right-hand info panel. */
+.snow-particles { position: absolute; inset: 0; z-index: 15; width: 100%; height: 100%; pointer-events: none; }
+.snow-particles[hidden] { display: none !important; }
 
 .rec-rail { position: fixed; inset: 0 auto 0 0; z-index: 80; width: 228px; pointer-events: none; }
 .rec-rail[hidden] { display: none !important; }
@@ -8395,6 +8484,54 @@ html.community-modal-open body { overflow: hidden; }
 .community-tab.is-active::before { color: var(--accent); opacity: 1; }
 .community-tab.is-active::after { transform: scaleX(1); }
 
+/* Admin-only dev data-source switch: sits to the right of the 01/02/03 tabs.
+   Hidden until /community/admin confirms the logged-in NetEase account. */
+.community-tabbar {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--line);
+}
+.community-tabbar .community-tabs {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border-bottom: 0;
+}
+.community-devmode-btn {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--glass, rgba(0, 0, 0, .03));
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  letter-spacing: .04em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color .25s, border-color .25s, background .25s;
+}
+.community-devmode-btn[hidden] { display: none !important; }
+.community-devmode-btn::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-faint);
+  flex: none;
+}
+.community-devmode-btn.is-online { color: var(--accent); border-color: var(--accent); }
+.community-devmode-btn.is-online::before { background: var(--accent); }
+.community-devmode-btn:hover { color: var(--ink); border-color: var(--line-strong); }
+
 /* ------------------------------------------------------ height-eased panes */
 
 .community-viewport {
@@ -9052,7 +9189,8 @@ html.community-modal-open body { overflow: hidden; }
 @media (max-width: 640px) {
   .community-head { padding: 22px 20px 14px; }
   .community-title { font-size: 30px; }
-  .community-tabs { padding: 0 20px; gap: 18px; }
+  .community-tabbar { padding: 0 20px; gap: 10px; }
+  .community-tabbar .community-tabs { gap: 18px; }
   .community-pane--stats { padding-left: 20px; padding-right: 20px; }
   .community-pane--log { padding-left: 20px; padding-right: 20px; }
   .community-pane--data { padding: 20px 20px 22px; }
@@ -9676,6 +9814,9 @@ html.community-modal-open body { overflow: hidden; }
       </div>
     </section>
 
+    <!-- snow particles: above the blurred wall / stage, below case + text -->
+    <canvas class="snow-particles" id="snowParticles" aria-hidden="true" hidden></canvas>
+
     <!-- CD player -->
     <section class="player-layer" id="playerLayer" hidden aria-label="CD player">
       <div class="deck" id="deck" data-state="eject">
@@ -9896,13 +10037,10 @@ html.community-modal-open body { overflow: hidden; }
         <button class="search-suggest-clear" type="button" data-clear-search-history aria-label="删除搜索历史与推荐关键词">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.8h5V7M6.8 7l.9 12.2h8.6L17.2 7M10 10.8v5.2M14 10.8v5.2"></path></svg>
         </button>
-        <span class="search-suggest-gap" aria-hidden="true"></span>
-        <button class="search-suggest-preset" type="button" data-q="王菲">王菲</button>
-        <button class="search-suggest-preset" type="button" data-q="陈绮贞">陈绮贞</button>
-        <button class="search-suggest-preset" type="button" data-q="坂本龍一">坂本龍一</button>
-        <button class="search-suggest-preset" type="button" data-q="万能青年旅店">万能青年旅店</button>
-        <button class="search-suggest-preset" type="button" data-q="Radiohead">Radiohead</button>
-        <button class="search-suggest-preset" type="button" data-q="陶喆">陶喆</button>
+        <button class="search-suggest-preset" type="button" data-q="橙月">橙月</button>
+        <button class="search-suggest-preset" type="button" data-q="方大同">方大同</button>
+        <button class="search-suggest-preset" type="button" data-q="8116">8116</button>
+        <button class="search-suggest-preset" type="button" data-q="https://music.163.com/album?id=8116">https://music.163.com/album?id=8116</button>
       </div>
       <div class="search-status" id="searchStatus" aria-live="polite">
         <span class="status-glyph" aria-hidden="true"></span>
@@ -9922,7 +10060,7 @@ html.community-modal-open body { overflow: hidden; }
       <div class="login-copy">
         <p class="login-kicker">NETEASE CLOUD MUSIC · 网易云音乐</p>
         <h2 class="login-title" id="loginTitle">Sign in to hear<br><em>the whole record.</em></h2>
-        <p class="login-desc">扫码登录后，可播放更高音质与会员完整曲目。登录状态仅保存在你的浏览器或本机服务端中。</p>
+        <p class="login-desc">扫码登录后，可播放更高音质，还可以导入你收藏的专辑！</p>
         <div class="login-user" id="loginUser" hidden>
           <span class="login-avatar" id="loginAvatar" aria-hidden="true"></span>
           <div class="login-user-copy">
@@ -10749,7 +10887,23 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
      sandboxed viewer or a static host. Otherwise a recipient who opens the
      shared HTML over HTTP would be stuck with the local-service error. */
   const IS_STANDALONE = !!(document.querySelector && document.querySelector('meta[name="echos-standalone"]'));
+  /* A standalone build served over HTTP(S) is a published page: it must always
+     use the online services and never probe or fall back to the developer's
+     local Echos service. A standalone file opened straight from disk (file://)
+     keeps the local-first behaviour so it can still use the local service for
+     login and full audio when one is running. */
+  const PUBLISHED_STANDALONE = IS_STANDALONE && !IS_FILE;
   const REMOTE_CAPABLE = IS_FILE || IS_STANDALONE;
+  /* Development page (multi-file, served by the local Echos server) defaults
+     to the local service. Append ?mode=online to the dev URL (or use the
+     header's data-source switch) to view the online data instead; the
+     published standalone page ignores the parameter. */
+  const DEV_ONLINE = !REMOTE_CAPABLE && (function () {
+    try {
+      const params = new URLSearchParams(location.search);
+      return params.get('mode') === 'online' || params.get('online') === '1';
+    } catch (err) { return false; }
+  })();
   const LOCAL_API_BASE = 'http://127.0.0.1:4173';
   const API_BASE = REMOTE_CAPABLE ? LOCAL_API_BASE : '';
   /* Optional serverless login backend (Netlify Functions / equivalent). When it is
@@ -10905,6 +11059,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     searchSuggest: byId('searchSuggest'), searchStatus: byId('searchStatus'), searchStatusText: byId('searchStatusText'),
     searchResults: byId('searchResults'),
 
+    snowParticles: byId('snowParticles'),
     recStarBtn: byId('recStarBtn'), recNotice: byId('recNotice'), recParticles: byId('recParticles'),
     recEmptyLayer: byId('recEmptyLayer'), recEmptyHome: byId('recEmptyHome'), recEmptyAdmin: byId('recEmptyAdmin'),
     recRail: byId('recRail'), recRailTab: byId('recRailTab'), recRailPanel: byId('recRailPanel'),
@@ -11220,6 +11375,116 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     return { ok: true, count: done, failed: failedCount };
   }
 
+  /* Older bulk imports (playlists / a user's collected albums) were saved
+     without a sleeve palette, so their records carry a title-hashed fallback
+     (source === 'fallback') that has nothing to do with the cover art. Repair
+     those in the background: extract the real colours from the sleeve once,
+     persist them on the album record, and patch any fallback that a cached
+     info override may still be imposing. New imports extract directly, so
+     this only ever does work for libraries saved by earlier versions. */
+  let paletteRepairInFlight = null;
+  async function repairFallbackPalettes(options) {
+    options = options || {};
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+    if (!libraryLoaded) return { repaired: 0, failed: 0, total: 0, skipped: true };
+    if (paletteRepairInFlight) return paletteRepairInFlight;
+    const paletteApi = window.EchosPalette || PAL;
+    if (!paletteApi || typeof paletteApi.extractFromUrl !== 'function') {
+      return { repaired: 0, failed: 0, total: 0 };
+    }
+    paletteRepairInFlight = (async function () {
+      const currentInfo = readInfoCache();
+      infoCache = currentInfo;
+      const infoAlbums = Object.assign({}, currentInfo.albums || {});
+      const targets = [];
+      customAlbums.forEach(function (album) {
+        if (!album || album.id == null) return;
+        const info = infoAlbums[String(album.id)];
+        const infoPalette = info && info.palette && typeof info.palette === 'object' ? info.palette : null;
+        const basePalette = album.palette && typeof album.palette === 'object' ? album.palette : null;
+        const baseFallback = !basePalette || basePalette.source === 'fallback';
+        const infoFallback = !!(infoPalette && infoPalette.source === 'fallback');
+        if (!baseFallback && !infoFallback) return;
+        targets.push({ album: album, baseFallback: baseFallback, info: info || null, infoFallback: infoFallback });
+      });
+      const total = targets.length;
+      if (!total) return { repaired: 0, failed: 0, total: 0 };
+      let repaired = 0;
+      let failed = 0;
+      let done = 0;
+      let cursor = 0;
+      let infoDirty = false;
+      const notify = function (album) {
+        done += 1;
+        if (!onProgress) return;
+        try { onProgress({ done: done, total: total, current: album && album.name ? album.name : '' }); } catch (err) { /* ignore */ }
+      };
+      const runTarget = async function (target) {
+        const album = target.album;
+        let resolved = null;
+        if (target.baseFallback) {
+          try {
+            const url = infoCoverUrl(album);
+            if (url) {
+              const found = await paletteApi.extractFromUrl(url, 4200);
+              if (found && typeof found === 'object') {
+                const normalized = typeof paletteApi.normalizePalette === 'function'
+                  ? paletteApi.normalizePalette(found, album.name)
+                  : found;
+                if (normalized && normalized.source === 'cover') resolved = normalized;
+              }
+            }
+          } catch (err) { resolved = null; }
+          if (resolved) {
+            album.palette = resolved;
+            if (typeof album.focal !== 'string' || !album.focal) album.focal = resolved.focal || '50% 50%';
+            repaired += 1;
+          } else {
+            failed += 1;
+          }
+        } else {
+          /* The record itself already has a real sleeve palette; only the
+             info-cache override was a stale title fallback. */
+          resolved = makePalette(album.palette, album.name);
+          repaired += 1;
+        }
+        const info = target.info;
+        if (info && target.infoFallback) {
+          const id = String(album.id);
+          if (resolved) {
+            infoAlbums[id] = Object.assign({}, info, { palette: resolved });
+          } else {
+            delete infoAlbums[id];
+          }
+          infoDirty = true;
+        }
+        notify(album);
+      };
+      const worker = async function () {
+        while (cursor < targets.length) {
+          const target = targets[cursor];
+          cursor += 1;
+          await runTarget(target);
+        }
+      };
+      const workers = [];
+      for (let w = 0; w < Math.min(3, total); w++) workers.push(worker());
+      await Promise.all(workers);
+      if (infoDirty) {
+        try {
+          infoCache = { version: 1, albums: infoAlbums };
+          localStorage.setItem(INFO_KEY, JSON.stringify(infoCache));
+        } catch (err) { /* storage unavailable: the session still repairs visually */ }
+      }
+      if (repaired > 0) saveState();
+      if (repaired > 0 || infoDirty) {
+        try { buildCatalog(); } catch (err) { /* ignore */ }
+      }
+      return { repaired: repaired, failed: failed, total: total };
+    })();
+    try { return await paletteRepairInFlight; } finally { paletteRepairInFlight = null; }
+  }
+
   /* 「清除信息缓存」: drop the info cache (palettes fall back to the base
      records), the local search history AND the "presets hidden" marker. Other
      echos.* data (library state, NetEase auth/session, recommendations, …) is
@@ -11289,6 +11554,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const releaseYear = Number(raw.releaseYear != null ? raw.releaseYear : raw.year) || null;
     const palette = makePalette(raw.palette, name);
     const rawTracks = Array.isArray(raw.tracks) ? raw.tracks : [];
+    /* Only renumber when the snapshot actually carries disc numbers. A legacy
+       no-disc snapshot must keep its flattened duplicate track numbers so
+       albumNeedsDiscRepair() still recognises it and refetches the real discs. */
+    const hasExplicitDisc = rawTracks.some(function (t) {
+      return t && (t.disc != null || t.cd != null);
+    });
     const tracks = rawTracks.map(function (t, i) {
       t = t || {};
       const discRaw = t.disc != null ? t.disc : t.cd;
@@ -11309,6 +11580,29 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         durationMs: Math.max(0, Number(t.durationMs != null ? t.durationMs : (t.duration != null ? t.duration : 0)) || 0)
       };
     }).sort(function (a, b) { return (a.disc - b.disc) || (a.no - b.no); });
+    /* Upstream `no` is cumulative across discs (Disc 2 may start at 6);
+       renumber each disc from 1 so saved snapshots and new fetches agree.
+       Exception: a legacy flattened multi-disc snapshot saved back by an older
+       build carries disc=1 on every track with duplicate `no`s — keeping those
+       duplicates is what lets albumNeedsDiscRepair() refetch the real discs. */
+    if (hasExplicitDisc) {
+      const seenPos = {};
+      let duplicatePos = false;
+      let multiDisc = false;
+      tracks.forEach(function (t) {
+        if (t.disc > 1) multiDisc = true;
+        const key = t.disc + ':' + t.no;
+        if (seenPos[key]) duplicatePos = true;
+        seenPos[key] = true;
+      });
+      if (multiDisc || !duplicatePos) {
+        const discSeq = {};
+        tracks.forEach(function (t) {
+          discSeq[t.disc] = (discSeq[t.disc] || 0) + 1;
+          t.no = discSeq[t.disc];
+        });
+      }
+    }
     const addedAt = Number(meta.addedAt != null ? meta.addedAt : raw.addedAt);
     return {
       id: id,
@@ -11528,10 +11822,17 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         durationMs: isFinite(durRaw) && durRaw > 0 ? Math.trunc(durRaw) : 0
       });
     });
-    return list
+    const sorted = list
       .map(function (t, i) { return { t: t, i: i }; })
       .sort(function (a, b) { return (a.t.disc - b.t.disc) || (a.t.no - b.t.no) || (a.i - b.i); })
       .map(function (x) { return x.t; });
+    /* Renumber per disc from 1 (upstream `no` is cumulative across discs). */
+    const discSeq = {};
+    sorted.forEach(function (t) {
+      discSeq[t.disc] = (discSeq[t.disc] || 0) + 1;
+      t.no = discSeq[t.disc];
+    });
+    return sorted;
   }
 
   let discRepairPromise = null;
@@ -11776,7 +12077,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const sized = withParam(url, size + 'y' + size);
     // A single-file / remote-capable page can load the music.126.net CDN directly
     // (images are not subject to CORS), so covers do not depend on a local proxy.
-    if (REMOTE_CAPABLE) return sized;
+    if (REMOTE_CAPABLE || DEV_ONLINE) return sized;
     return API_BASE + '/api/netease/cover?url=' + encodeURIComponent(sized);
   }
 
@@ -11832,20 +12133,23 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   }
 
   /* --------------------------------------------------------------------------
-     single-file online mode
-     When the page is opened from file:// and the local Echos service does not
-     answer its health probe, the API surface below is fulfilled remotely:
-       - search / album metadata  -> NetEase API through public CORS relays
-       - playback                 -> GDStudio resolver, then Meting redirects
-       - covers                   -> music.126.net CDN directly (see proxiedCover)
-     The local service always stays the first choice for login and full audio.
+     online mode
+     - Published standalone (HTTP/HTTPS): always online; never probes local.
+     - Standalone opened from file://: probes the local Echos service first.
+       When it does not answer, the API surface below is fulfilled remotely:
+         - search / album metadata  -> NetEase API through public CORS relays
+         - playback                 -> GDStudio resolver, then Meting redirects
+         - covers                   -> music.126.net CDN directly (see proxiedCover)
+       The local service stays the first choice for login and full audio.
+     - Development page with ?mode=online: forces online without probing local.
      -------------------------------------------------------------------------- */
-  const NET = { mode: REMOTE_CAPABLE ? 'probing' : 'local', promise: null };
+  const NET = { mode: (PUBLISHED_STANDALONE || DEV_ONLINE) ? 'remote' : (REMOTE_CAPABLE ? 'probing' : 'local'), promise: null };
   const NET_ENTITY_MAP = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ensp: ' ', emsp: ' ', middot: '·', hellip: '…', mdash: '—', ndash: '–', copy: '©' };
 
   function probeLocalService() {
     return new Promise(function (resolve) {
       if (!REMOTE_CAPABLE) { resolve(true); return; }
+      if (PUBLISHED_STANDALONE || DEV_ONLINE) { resolve(false); return; }
       const ctrl = new AbortController();
       let done = false;
       let timer = 0;
@@ -11869,7 +12173,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   }
 
   function resolveNetworkMode() {
-    if (!REMOTE_CAPABLE) return Promise.resolve('local');
+    if (!REMOTE_CAPABLE && !DEV_ONLINE) return Promise.resolve('local');
     if (NET.mode !== 'probing') return Promise.resolve(NET.mode);
     if (!NET.promise) {
       NET.promise = probeLocalService().then(function (ok) {
@@ -12054,6 +12358,13 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const ordered = ascending ? tracks : tracks.map(function (t, i) { return { t: t, i: i }; })
       .sort(function (x, y) { return x.t.disc - y.t.disc || x.t.no - y.t.no || x.i - y.i; })
       .map(function (x) { return x.t; });
+    /* Upstream `no` is cumulative across discs (Disc 2 may start at 6);
+       renumber each disc from 1 so every multi-disc album exposes per-disc ordinals. */
+    const discSeq = {};
+    ordered.forEach(function (t) {
+      discSeq[t.disc] = (discSeq[t.disc] || 0) + 1;
+      t.no = discSeq[t.disc];
+    });
     const declared = Number(al.size);
     return {
       id: albumId,
@@ -12665,7 +12976,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
 
   function recommendApi(path, opts) {
     opts = opts || {};
-    if (!REMOTE_CAPABLE) return requestJson(API_BASE + '/api' + path, opts);
+    if (!REMOTE_CAPABLE && !DEV_ONLINE) return requestJson(API_BASE + '/api' + path, opts);
     return resolveNetworkMode().then(function (mode) {
       if (mode === 'remote') return onlineApiJson(path, opts);
       return requestJson(LOCAL_API_BASE + '/api' + path, opts);
@@ -12675,7 +12986,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   function apiGet(path, opts) {
     opts = opts || {};
     if (/^https?:/i.test(path)) return requestJson(path, opts);
-    if (!REMOTE_CAPABLE) return requestJson(API_BASE + path, opts);
+    if (!REMOTE_CAPABLE && !DEV_ONLINE) return requestJson(API_BASE + path, opts);
     return resolveNetworkMode().then(function (mode) {
       if (opts.signal && opts.signal.aborted) {
         const e = new Error('Request cancelled');
@@ -12753,7 +13064,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (err.cancelled) return '';
     if (err.remote) return err.message || '在线模式暂时不可用，请稍后再试。';
     if (err.timeout) return '请求超时了。网易云音乐或本地服务反应有点慢，请稍后再试。';
-    if (err.network) return REMOTE_CAPABLE
+    if (err.network) return (REMOTE_CAPABLE || DEV_ONLINE)
       ? '在线模式：网络或公共代理暂时不可用，请稍后重试。'
       : '无法连接本地服务。请确认已运行 node server.mjs，然后再试一次。';
     if (err.status === 429) return '请求太频繁了，请稍等片刻再试。';
@@ -12870,9 +13181,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   /* expose the shared surface (app.js is loaded in the same global scope and
      simply references these identifiers; window.Echos is a small debug hook) */
   window.Echos = {
-    version: '1.1.2',
+    version: '1.1.3',
     keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, INFO_KEY: INFO_KEY, SEARCH_HISTORY_KEY: SEARCH_HISTORY_KEY, SEARCH_PRESETS_HIDDEN_KEY: SEARCH_PRESETS_HIDDEN_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
     get networkMode() { return NET.mode; },
+    get devOnline() { return DEV_ONLINE; },
+    get devModeAvailable() { return !REMOTE_CAPABLE; },
+    get publishedStandalone() { return PUBLISHED_STANDALONE; },
     resolveNetworkMode: resolveNetworkMode,
     state: state, get catalog() { return catalog; }, get player() { return player; },
     get inspect() { return inspect; }, get packing() { return packing; },
@@ -12890,6 +13204,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     albumNeedsDiscRepair: albumNeedsDiscRepair,
     albumNeedsDescriptionRefresh: albumNeedsDescriptionRefresh,
     repairStaleDiscs: repairStaleDiscs,
+    repairFallbackPalettes: repairFallbackPalettes,
     saveState: saveState,
     fmtTime: fmtTime, shortError: shortError
   };
@@ -12900,11 +13215,19 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     refresh: refreshInfo,
     clear: clearInfo,
     resetSite: resetSite,
+    logout: function () { return apiGet('/api/netease/logout', { timeout: 8000 }); },
     key: INFO_KEY
   };
   /* extras.js's liner reader resolves albums through window.getAlbum; keep
      recommendation snapshots and library records reachable from there. */
   window.getAlbum = getAlbum;
+
+  /* The dev-only data-source switch lives in the Echo Community modal and is
+     rendered ONLY after the server has verified the logged-in NetEase account
+     as the admin (community.js checks /community/admin). The URL parameter
+     stays the source of truth; the button just toggles ?mode=online and
+     reloads. `devModeAvailable` is false on the published standalone page,
+     where there is no local service to switch back to. */
 
   /* core.js is a classic script: its top-level declarations share the global
      lexical scope with app.js, which is loaded after it. */
@@ -13150,7 +13473,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   var CODE_PREFIX = 'ECHOSLIB1.';
   var MAX_LIBRARIES = 24;
   var MAX_ALBUMS = 500;
-  var MAX_IMPORT_ALBUMS = 300;
+  /* A shared library can hold as many albums as a local one; the v2 binary
+     codec keeps a full 500-album list short enough to paste. */
+  var MAX_IMPORT_ALBUMS = MAX_ALBUMS;
   var DEFAULT_LIBRARY_NAME = '我的唱片架';
   var DEFAULT_LIBRARY_ID = 'lib_default';
   var XOR_KEY = 'echos-libraries-v1:local-first';
@@ -13180,6 +13505,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     open: false, mode: 'edit', libId: '', form: { name: '', author: '', intro: '', tags: '' },
     creatingName: '', albumQuery: '', dirty: false, error: '', notice: '',
     confirmDelete: false, importText: '', importBusy: false, importStatus: '',
+    neteaseSource: 'playlist', neteaseInput: '', neteaseBusy: false, neteaseStatus: '', neteasePct: -1,
     share: { open: false, code: '', busy: false, copied: false, error: '' },
     searchSeq: 0, searchAc: null, searchTimer: 0, searchResults: [], searchState: 'idle', searchError: '',
     lastFocus: null, viewSig: '', drag: null, renderQueued: false
@@ -13215,7 +13541,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
 
   function cleanAuthor(value) {
     var s = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
-    return s.slice(0, 30);
+    /* 60 (was 30) so a shared NetEase playlist can list every contributor
+       (creator + sharedUsers, e.g. "A / B / C"). Purely additive: older
+       libraries and share codes keep their shorter authors. */
+    return s.slice(0, 60);
   }
 
   function cleanText(value, max) {
@@ -13951,36 +14280,175 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     return new Uint8Array(buf);
   }
 
-  function sharePayload(lib, albums) {
-    var payload = {
-      v: 1,
+  /* Library metadata shared by the legacy JSON (P/D) and compact binary (B/Z)
+     payloads. */
+  function shareMeta(lib) {
+    return {
       n: cleanName(lib && lib.name),
       a: cleanAuthor(lib && lib.author),
       i: cleanIntro(lib && lib.intro),
-      t: parseTags(lib && lib.tags),
-      b: []
+      t: parseTags(lib && lib.tags)
     };
+  }
+
+  /* Canonical album list for sharing: numeric NetEase ids only (a numeric local
+     id is used when neteaseId is absent), in library order. Names and artists
+     are kept for the legacy JSON payload only: the binary payload drops them
+     because import hydrates them from the album detail API and falls back to
+     the NetEase id for any entry that cannot be fetched. */
+  function shareAlbums(albums) {
+    var out = [];
     (Array.isArray(albums) ? albums : []).forEach(function (a) {
-      if (!a || payload.b.length >= MAX_ALBUMS) return;
+      if (!a || out.length >= MAX_ALBUMS) return;
       var raw = a.neteaseId != null && a.neteaseId !== '' ? a.neteaseId : a.id;
       var nid = cleanId(raw);
       if (!nid || !/^\d+$/.test(nid)) return;
-      var entry = { i: nid, n: cleanText(a.name, 80), r: cleanText(a.artist, 60) };
       var aid = cleanId(a.id);
-      if (aid && aid !== nid) entry.d = aid;
+      if (aid === nid) aid = ''; // v1 omitted d when it matched the NetEase id
       var y = Number(a.releaseYear || a.year || 0);
-      if (y > 0) entry.y = Math.round(y);
+      out.push({
+        neteaseId: nid, id: aid,
+        name: cleanText(a.name, 80), artist: cleanText(a.artist, 60),
+        year: y > 0 ? Math.round(y) : 0
+      });
+    });
+    return out;
+  }
+
+  /* Legacy v1 JSON payload shape (still decoded by P/D and exposed for tests). */
+  function sharePayload(lib, albums) {
+    var meta = shareMeta(lib);
+    var payload = { v: 1, n: meta.n, a: meta.a, i: meta.i, t: meta.t, b: [] };
+    shareAlbums(albums).forEach(function (a) {
+      var entry = { i: a.neteaseId, n: a.name, r: a.artist };
+      if (a.id && a.id !== a.neteaseId) entry.d = a.id;
+      if (a.year > 0) entry.y = a.year;
       payload.b.push(entry);
     });
     return payload;
   }
 
+  /* ---- Compact binary payload (mode B plain, Z deflated) --------------------
+     Layout, all integers unsigned LEB128 varints and all strings UTF-8 with a
+     varint byte length:
+       byte   version = 2
+       str    library name, author, intro
+       varint tag count, then one str per tag
+       varint album count, then per album:
+         byte flags: bits 0-1 local-id mode (0 none, 1 = 'ne' + NetEase id,
+                     2 = explicit str follows), bit 2 = NetEase id stored as a
+                     str (leading zero / too large for a JS number), bit 3 = year
+         varint NetEase id, or str when bit 2 is set
+         str    local id when mode 2
+         year   (bit 3) one byte = year - 1900 for 1900..2154, else 0xFF + varint
+     Per-album names/artists are intentionally absent (see shareAlbums); the
+     local id is only stored when it is not already implied by the NetEase id. */
+  var SHARE_BIN_VERSION = 2;
+
+  function binPushVarint(out, value) {
+    var n = Math.floor(Number(value) || 0);
+    while (n >= 0x80) { out.push((n % 128) | 0x80); n = Math.floor(n / 128); }
+    out.push(n);
+  }
+
+  function binPushString(out, value) {
+    var bytes = utf8Encode(value == null ? '' : String(value));
+    binPushVarint(out, bytes.length);
+    for (var i = 0; i < bytes.length; i++) out.push(bytes[i]);
+  }
+
+  function binPushYear(out, year) {
+    if (year >= 1900 && year <= 2154) out.push(year - 1900);
+    else { out.push(0xff); binPushVarint(out, year); }
+  }
+
+  function binPushAlbum(out, a) {
+    var nid = a.neteaseId;
+    var big = nid.charAt(0) === '0' || Number(nid) > 9007199254740991;
+    var idMode = 0;
+    if (a.id) idMode = a.id === 'ne' + nid ? 1 : (a.id !== nid ? 2 : 0);
+    out.push(idMode | (big ? 4 : 0) | (a.year > 0 ? 8 : 0));
+    if (big) binPushString(out, nid); else binPushVarint(out, Number(nid));
+    if (idMode === 2) binPushString(out, a.id);
+    if (a.year > 0) binPushYear(out, a.year);
+  }
+
+  function encodeShareBinary(lib, albums) {
+    var meta = shareMeta(lib);
+    var list = shareAlbums(albums);
+    var out = [SHARE_BIN_VERSION];
+    binPushString(out, meta.n);
+    binPushString(out, meta.a);
+    binPushString(out, meta.i);
+    binPushVarint(out, meta.t.length);
+    meta.t.forEach(function (tag) { binPushString(out, tag); });
+    binPushVarint(out, list.length);
+    list.forEach(function (a) { binPushAlbum(out, a); });
+    return new Uint8Array(out);
+  }
+
+  function binReadByte(r) {
+    if (r.offset >= r.bytes.length) throw new Error('truncated');
+    return r.bytes[r.offset++];
+  }
+
+  function binReadVarint(r) {
+    var value = 0, mul = 1, count = 0, b;
+    do {
+      b = binReadByte(r);
+      value += (b & 0x7f) * mul;
+      mul *= 128;
+      if (++count > 8) throw new Error('malformed');
+    } while (b & 0x80);
+    return value;
+  }
+
+  function binReadString(r) {
+    var len = binReadVarint(r);
+    if (len > r.bytes.length - r.offset) throw new Error('truncated');
+    var str = utf8Decode(r.bytes.subarray(r.offset, r.offset + len));
+    r.offset += len;
+    return str;
+  }
+
+  function binReadYear(r) {
+    var b = binReadByte(r);
+    return b === 0xff ? binReadVarint(r) : b + 1900;
+  }
+
+  /* Rebuild the v1 JSON payload shape so decodeShare can run it through the
+     same decodeShareObject validation/cleaning as legacy codes. */
+  function decodeShareBinary(bytes) {
+    var r = { bytes: bytes, offset: 0 };
+    if (binReadByte(r) !== SHARE_BIN_VERSION) throw new Error('分享码版本不受支持，请确认分享码来自新版 Echos。');
+    var obj = {
+      v: 1, n: binReadString(r), a: binReadString(r), i: binReadString(r), t: [], b: []
+    };
+    var tagCount = binReadVarint(r);
+    if (tagCount > 64) throw new Error('malformed');
+    for (var t = 0; t < tagCount; t++) obj.t.push(binReadString(r));
+    var count = binReadVarint(r);
+    if (count > MAX_ALBUMS) count = MAX_ALBUMS; // never decode more than a library can hold
+    for (var k = 0; k < count; k++) {
+      var flags = binReadByte(r);
+      if (flags & ~0x0f) throw new Error('malformed');
+      var idMode = flags & 3;
+      if (idMode === 3) throw new Error('malformed');
+      var nid = (flags & 4) ? binReadString(r) : String(binReadVarint(r));
+      var entry = { i: nid };
+      if (idMode === 1) entry.d = 'ne' + nid;
+      else if (idMode === 2) entry.d = binReadString(r);
+      if (flags & 8) entry.y = binReadYear(r);
+      obj.b.push(entry);
+    }
+    return obj;
+  }
+
   async function encodeShare(lib, albums) {
-    var payload = sharePayload(lib, albums);
-    var raw = utf8Encode(JSON.stringify(payload));
+    var raw = encodeShareBinary(lib, albums);
     var packed = await deflateBytes(raw);
-    var mode = 'P', data = raw;
-    if (packed && packed.length + 8 < raw.length) { mode = 'D'; data = packed; }
+    var mode = 'B', data = raw;
+    if (packed && packed.length + 8 < raw.length) { mode = 'Z'; data = packed; }
     var ob = xorBytes(data);
     return CODE_PREFIX + mode + b64FromBytes(ob) + '.' + checksum(ob);
   }
@@ -14018,21 +14486,30 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (dot <= 1) throw new Error('分享码不完整，请重新复制整段分享码。');
     var body = rest.slice(0, dot), sum = rest.slice(dot + 1).toLowerCase();
     var mode = body.charAt(0);
-    if (mode !== 'P' && mode !== 'D') throw new Error('分享码版本不受支持，请确认分享码来自新版 Echos。');
+    /* P/D = legacy JSON payload (plain / deflated), B/Z = compact binary
+       payload (plain / deflated). Unknown modes are rejected up front. */
+    if (mode !== 'P' && mode !== 'D' && mode !== 'B' && mode !== 'Z') throw new Error('分享码版本不受支持，请确认分享码来自新版 Echos。');
     var ob;
     try { ob = bytesFromB64(body.slice(1)); } catch (err) { throw new Error('分享码格式有误，无法解码，请确认复制完整。'); }
     if (!ob.length) throw new Error('分享码内容为空。');
     if (checksum(ob) !== sum) throw new Error('分享码校验失败，可能没有复制完整。');
     var data = xorBytes(ob);
     var rawBytes = data;
-    if (mode === 'D') {
+    if (mode === 'D' || mode === 'Z') {
       try { rawBytes = await inflateBytes(data); } catch (err) {
         if (err && /不支持解压/.test(err.message)) throw err;
         throw new Error('分享码解压失败，请重新复制完整分享码。');
       }
     }
     var obj;
-    try { obj = JSON.parse(utf8Decode(rawBytes)); } catch (err) { throw new Error('分享码内容无法识别，可能来自不兼容的版本。'); }
+    if (mode === 'B' || mode === 'Z') {
+      try { obj = decodeShareBinary(rawBytes); } catch (err) {
+        if (err && /版本不受支持/.test(err.message)) throw err;
+        throw new Error('分享码内容无法识别，可能来自不兼容的版本。');
+      }
+    } else {
+      try { obj = JSON.parse(utf8Decode(rawBytes)); } catch (err) { throw new Error('分享码内容无法识别，可能来自不兼容的版本。'); }
+    }
     return decodeShareObject(obj);
   }
 
@@ -14173,6 +14650,107 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     };
   }
 
+  /* --------------------------------------------------------------------------
+     NetEase playlist / collection → library (pure helpers)
+     -------------------------------------------------------------------------- */
+
+  /* Accept a full music.163.com link or a bare numeric ID. kind is 'playlist'
+     or 'user'. Returns the digits as a string, or '' when nothing plausible
+     was found. Links may carry the id in the hash route (#/playlist?id=…) or
+     in the query string (/playlist?id=…, y.music.163.com/m/playlist?id=…). */
+  function parseNeteaseId(raw, kind) {
+    var text = String(raw == null ? '' : raw).trim();
+    if (!text) return '';
+    if (/^\d{1,15}$/.test(text)) return text;
+    var url = text;
+    if (!/^https?:\/\//i.test(url)) {
+      if (!/^(?:[a-z0-9-]+\.)*music\.163\.com(?:[/?#]|$)/i.test(url)) return '';
+      url = 'https://' + url;
+    }
+    var hostMatch = /^https?:\/\/([^/?#]+)/i.exec(url);
+    var host = hostMatch ? hostMatch[1].toLowerCase() : '';
+    if (!/(^|\.)music\.163\.com$/.test(host)) return '';
+    var hashAt = url.indexOf('#');
+    var scopes = hashAt >= 0 ? [url.slice(hashAt + 1), url.slice(0, hashAt)] : [url];
+    var pathOk = kind === 'user' ? /\/user(?:\/home)?(?:[/?#]|$)/i : /\/playlist(?:[/?#]|$)/i;
+    var idRe = /[?&]id=(\d{1,15})(?:&|#|$)/;
+    for (var i = 0; i < scopes.length; i++) {
+      var scope = scopes[i];
+      if (!pathOk.test(scope)) continue;
+      var m = idRe.exec(scope);
+      if (m) return m[1];
+    }
+    return '';
+  }
+
+  function neteaseDelay(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  function neteaseErrorMessage(err, source) {
+    if (!err) return '生成失败，请稍后再试。';
+    var msg = String(err.message || '');
+    if (err.status === 400) return msg || '链接或 ID 格式不正确，请检查后再试。';
+    if (err.status === 401) return msg || '读取网易云收藏需要登录，请先在 Echos 中扫码登录网易云音乐后再试。';
+    if (err.status === 403) return msg || '只能读取当前登录账号自己的网易云收藏。';
+    if (err.status === 404) return msg || (source === 'user' ? '没有找到当前网易云账号的收藏，请确认登录状态后再试。' : '没有找到这个网易云歌单，请检查链接或 ID。');
+    if (err.status === 429) return msg || '网易云音乐请求太频繁了，请稍等片刻再试。';
+    if (err.cancelled) return '已取消。';
+    if (err.timeout || /abort|timeout|timed out|超时/i.test(msg)) return '请求超时，请检查网络后重试。';
+    if (err.network) return '网络错误：无法连接到本地 Echos 服务，请确认服务正在运行后重试。';
+    return '生成失败：' + (msg ? msg + '。' : '网易云音乐暂时不可用，请稍后重试。');
+  }
+
+  /* One batch call: /api/netease/albums?ids=a,b,c → { albums: {id: normalizedDetail}, failed: [] } */
+  async function fetchNeteaseAlbumBatch(ids) {
+    var api = win.apiGet;
+    if (typeof api !== 'function') throw new Error('无法获取专辑详情。');
+    var data = await api('/api/netease/albums?ids=' + encodeURIComponent(ids.join(',')), { timeout: 45000 });
+    return data && data.albums ? data.albums : {};
+  }
+
+  /* Hydrate missing albums in batches of 12 (server caps at 12 ids per call).
+     A failed batch is retried once; 4xx answers are not retried. onProgress is
+     called after every batch with { done, total }. */
+  async function fetchNeteaseAlbumDetails(ids, onProgress) {
+    var list = Array.isArray(ids) ? ids.slice() : [];
+    var albums = {}, failed = [], done = 0;
+    var BATCH = 12;
+    for (var i = 0; i < list.length; i += BATCH) {
+      var chunk = list.slice(i, i + BATCH);
+      var got = null, lastErr = null;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          got = await fetchNeteaseAlbumBatch(chunk);
+          lastErr = null;
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (err && (err.status === 400 || err.status === 401 || err.status === 403)) break;
+          if (attempt === 0) await neteaseDelay(600);
+        }
+      }
+      if (!got) {
+        /* 4xx answers are actionable (bad ids, logged out, forbidden) — surface them
+           instead of silently skipping every album in the batch. */
+        if (lastErr && (lastErr.status === 400 || lastErr.status === 401 || lastErr.status === 403)) throw lastErr;
+        for (var c = 0; c < chunk.length; c++) failed.push({ id: chunk[c], error: 'batch_failed' });
+      } else {
+        for (var k = 0; k < chunk.length; k++) {
+          var id = String(chunk[k]);
+          var detail = got[id];
+          if (detail && Array.isArray(detail.tracks) && detail.tracks.length) albums[id] = detail;
+          else failed.push({ id: id, error: 'not_found' });
+        }
+      }
+      done += chunk.length;
+      if (typeof onProgress === 'function') {
+        try { onProgress({ done: done, total: list.length }); } catch (err2) { /* ignore */ }
+      }
+    }
+    return { albums: albums, failed: failed };
+  }
+
   async function shareCodeForLibrary(libId) {
     ensureLoaded();
     var lib = findLib(libId == null ? store.activeId : libId);
@@ -14200,6 +14778,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     importIco: svg('<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>'),
     folder: svg('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>'),
     share: svg('<path d="M12 15V3M8 7l4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>'),
+    netease: svg('<path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/>'),
     check: svg('<path d="m4.5 12.5 5 5 10-11"/>')
   };
 
@@ -14441,7 +15020,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
     var addTile = managerEl ? managerEl.querySelector('[data-lib-add-tile]') : null;
     if (addTile) {
-      var adding = mgr.mode === 'chooser' || mgr.mode === 'create' || mgr.mode === 'import';
+      var adding = mgr.mode === 'chooser' || mgr.mode === 'create' || mgr.mode === 'import' || mgr.mode === 'netease';
       addTile.classList.toggle('is-active', adding);
       addTile.setAttribute('aria-pressed', adding ? 'true' : 'false');
     }
@@ -14473,7 +15052,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
             '<button type="button" class="lib-mini-btn" data-lib-mgr-action="album-down" data-key="' + escHtml(row.key) + '" aria-label="下移《' + escHtml(name) + '》" title="下移一位（分享码顺序）"' + (i === rows.length - 1 ? ' disabled' : '') + '>' + ICON.down + '</button>' +
             /* Long-press drag handle: right beside the remove (X) button, as asked
                for; the up/down arrows stay as the keyboard / accessibility fallback. */
-            '<button type="button" class="lib-mini-btn lib-album-grip" data-lib-drag-handle aria-label="按住拖动《' + escHtml(name) + '》调整顺序" title="按住拖动排序">' + ICON.grip + '</button>' +
+            '<button type="button" class="lib-mini-btn lib-album-grip" data-lib-drag-handle aria-label="拖动《' + escHtml(name) + '》调整顺序" title="拖动排序">' + ICON.grip + '</button>' +
             '<button type="button" class="lib-mini-btn lib-mini-btn--remove" data-lib-mgr-action="album-remove" data-key="' + escHtml(row.key) + '" aria-label="把《' + escHtml(name) + '》移出这张唱片库" title="移出唱片库">' + ICON.close + '</button>' +
           '</span>' +
         '</li>';
@@ -14508,7 +15087,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
           '<div class="lib-field-row">' +
             '<label class="lib-field">' +
               '<span class="lib-field-label">作者 <em>可选</em></span>' +
-              '<input type="text" class="lib-input" data-lib-author-input maxlength="30" autocomplete="off" placeholder="谁整理的这张唱片库" value="' + escHtml(mgr.form.author) + '">' +
+              '<input type="text" class="lib-input" data-lib-author-input maxlength="60" autocomplete="off" placeholder="谁整理的这张唱片库" value="' + escHtml(mgr.form.author) + '">' +
             '</label>' +
             '<label class="lib-field">' +
               '<span class="lib-field-label">标签 <em>可选 · 用逗号分隔</em></span>' +
@@ -14524,7 +15103,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         '<section class="lib-albums" aria-label="收录唱片">' +
           '<header class="lib-albums-head">' +
             '<h4 class="lib-albums-title">收录唱片 <span class="lib-albums-count" data-lib-albums-count>' + rows.length + '</span></h4>' +
-            '<p class="lib-albums-hint">按住每行右侧、叉号左边的三横杠把手可拖动排序（顺序也会写进分享码）；箭头可以上下微调，叉号把唱片移出这张库，也可以从下面搜索添加。</p>' +
+            '<p class="lib-albums-hint">拖动每行右侧、叉号左边的三横杠把手可排序（鼠标直接拖动，触屏或触控笔长按约 0.3 秒再拖；顺序也会写进分享码）；箭头可以上下微调，叉号把唱片移出这张库，也可以从下面搜索添加。</p>' +
           '</header>' +
           '<div class="lib-album-search">' +
             '<input type="search" class="lib-input lib-album-query" data-lib-album-query placeholder="搜索唱片名或音乐人，添加到这张库…" value="' + escHtml(mgr.albumQuery) + '" autocomplete="off" aria-label="搜索要添加到这张唱片库的唱片">' +
@@ -14549,7 +15128,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
           '<div class="lib-edit-heading">' +
             '<p class="lib-kicker">ADD A LIBRARY</p>' +
             '<h3 class="lib-edit-title">添加唱片库</h3>' +
-            '<p class="lib-section-desc">新建一张自己的唱片库，或者用朋友分享的分享码导入一张。创建或导入后会立刻切换到新库，并出现在唱片架底部的切换条里。</p>' +
+            '<p class="lib-section-desc">新建一张自己的唱片库，用朋友分享的分享码导入一张，或者根据网易云歌单、网易云收藏直接生成一张。</p>' +
           '</div>' +
         '</header>' +
         '<div class="lib-chooser">' +
@@ -14560,7 +15139,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
           '</button>' +
           '<button type="button" class="lib-choice" data-lib-mgr-action="choose-import">' +
             '<span class="lib-choice-ico" aria-hidden="true">' + ICON.importIco + '</span>' +
-            '<span class="lib-choice-text"><span class="lib-choice-title">导入分享码</span><span class="lib-choice-desc">粘贴以 ECHOSLIB1. 开头的分享码，本机没有的唱片会自动尝试重新获取。</span></span>' +
+            '<span class="lib-choice-text"><span class="lib-choice-title">导入分享码</span><span class="lib-choice-desc">粘贴以 ECHOSLIB1. 开头的分享码。</span></span>' +
+            '<span class="lib-choice-arrow" aria-hidden="true">' + ICON.arrow + '</span>' +
+          '</button>' +
+          '<button type="button" class="lib-choice" data-lib-mgr-action="choose-netease">' +
+            '<span class="lib-choice-ico" aria-hidden="true">' + ICON.netease + '</span>' +
+            '<span class="lib-choice-text"><span class="lib-choice-title">根据网易云歌单或收藏生成唱片库</span><span class="lib-choice-desc">粘贴网易云歌单链接，按歌单顺序收集专辑；或一键读取当前登录的网易云账号收藏的专辑，自动生成唱片库。</span></span>' +
             '<span class="lib-choice-arrow" aria-hidden="true">' + ICON.arrow + '</span>' +
           '</button>' +
         '</div>' +
@@ -14584,7 +15168,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         '<form class="lib-form" data-lib-form novalidate>' +
           '<label class="lib-field">' +
             '<span class="lib-field-label">名称 <em>必填</em></span>' +
-            '<input type="text" class="lib-input" data-lib-create-name maxlength="40" autocomplete="off" placeholder="例如：深夜的车窗" value="' + escHtml(mgr.creatingName) + '">' +
+            '<input type="text" class="lib-input" data-lib-create-name maxlength="40" autocomplete="off" placeholder="例如：有品有品" value="' + escHtml(mgr.creatingName) + '">' +
           '</label>' +
           formErrorHtml() +
         '</form>' +
@@ -14606,7 +15190,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
           '<div class="lib-edit-heading">' +
             '<p class="lib-kicker">IMPORT SHARE CODE</p>' +
             '<h3 class="lib-edit-title">导入分享码</h3>' +
-            '<p class="lib-section-desc">把朋友发来的分享码整段粘贴到下面。本机已有的唱片会直接对应上，本机没有的会自动尝试重新获取；实在取不到的那些会在完成后列出来并跳过。</p>' +
+            '<p class="lib-section-desc">把朋友发来的分享码整段粘贴到下面，本机已有的唱片会直接对应上。</p>' +
           '</div>' +
         '</header>' +
         '<form class="lib-form" data-lib-form novalidate>' +
@@ -14623,6 +15207,57 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         '<div class="lib-foot-right">' +
           '<button type="button" class="lib-btn lib-btn--ghost" data-lib-mgr-action="cancel-mode"' + (busy ? ' disabled' : '') + '>取消</button>' +
           '<button type="button" class="lib-btn lib-btn--primary" data-lib-mgr-action="import-confirm"' + (busy ? ' disabled' : '') + '>' + (busy ? '导入中…' : '导入唱片库') + '</button>' +
+        '</div>' +
+      '</footer>';
+  }
+
+  function neteaseMainHtml() {
+    var busy = mgr.neteaseBusy;
+    var source = mgr.neteaseSource === 'user' ? 'user' : 'playlist';
+    var isUser = source === 'user';
+    var title = isUser ? '从网易云收藏生成唱片库' : '从网易云歌单生成唱片库';
+    var kicker = isUser ? 'FROM NETEASE COLLECTION' : 'FROM NETEASE PLAYLIST';
+    var desc = isUser
+      ? '一键读取当前登录的网易云账号收藏的专辑，生成一张唱片库。开始前请先在 Echos 中扫码登录网易云音乐。'
+      : '粘贴网易云歌单链接或数字 ID，Echos 会按歌曲顺序收集歌单里出现的专辑（重复的只留第一次出现的那张）。';
+    var label = '网易云歌单';
+    var placeholder = 'https://music.163.com/#/playlist?id=… 或歌单 ID';
+    var hint = isUser
+      ? '网易云没有公开接口可以读取其他用户收藏的专辑，因此这里只能读取当前 Echos 已登录的网易云账号自己的收藏；登录后点击下方“生成唱片库”即可，无需填写链接。'
+      : '支持 music.163.com/#/playlist?id=…、music.163.com/playlist?id=…、y.music.163.com/m/playlist?id=… 和纯数字 ID。';
+    var status = busy ? (mgr.neteaseStatus || (isUser ? '正在读取网易云收藏…' : '正在解析歌单…')) : mgr.neteaseStatus;
+    var pct = Math.max(0, Math.min(100, Number(mgr.neteasePct) || 0));
+    var fieldHtml = isUser ? '' :
+      '<label class="lib-field">' +
+        '<span class="lib-field-label">' + label + ' <em>链接或数字 ID</em></span>' +
+        '<input type="text" class="lib-input" data-lib-netease-input maxlength="300" autocomplete="off" spellcheck="false" placeholder="' + placeholder + '" value="' + escHtml(mgr.neteaseInput) + '"' + (busy ? ' disabled' : '') + '>' +
+      '</label>';
+    return '' +
+      '<div class="lib-main-scroll">' +
+        '<header class="lib-edit-head">' +
+          '<div class="lib-edit-heading">' +
+            '<p class="lib-kicker">' + kicker + '</p>' +
+            '<h3 class="lib-edit-title">' + title + '</h3>' +
+            '<p class="lib-section-desc">' + desc + '</p>' +
+          '</div>' +
+        '</header>' +
+        '<div class="lib-ne-sources" role="tablist" aria-label="网易云来源">' +
+          '<button type="button" class="lib-ne-source' + (isUser ? '' : ' is-active') + '" role="tab" aria-selected="' + (isUser ? 'false' : 'true') + '" data-lib-mgr-action="netease-source" data-source="playlist"' + (busy ? ' disabled' : '') + '>网易云歌单</button>' +
+          '<button type="button" class="lib-ne-source' + (isUser ? ' is-active' : '') + '" role="tab" aria-selected="' + (isUser ? 'true' : 'false') + '" data-lib-mgr-action="netease-source" data-source="user"' + (busy ? ' disabled' : '') + '>网易云收藏</button>' +
+        '</div>' +
+        '<form class="lib-form" data-lib-form novalidate>' +
+          fieldHtml +
+          '<p class="lib-ne-hint">' + hint + '</p>' +
+          '<p class="lib-import-status" data-lib-netease-status role="status">' + escHtml(status) + '</p>' +
+          '<div class="lib-ne-progress" data-lib-netease-progress' + (busy ? '' : ' hidden') + '><span class="lib-ne-progress-bar" data-lib-netease-bar style="width:' + pct + '%"></span></div>' +
+          formErrorHtml() +
+        '</form>' +
+      '</div>' +
+      '<footer class="lib-main-foot">' +
+        '<div class="lib-foot-left"></div>' +
+        '<div class="lib-foot-right">' +
+          '<button type="button" class="lib-btn lib-btn--ghost" data-lib-mgr-action="cancel-mode"' + (busy ? ' disabled' : '') + '>取消</button>' +
+          '<button type="button" class="lib-btn lib-btn--primary" data-lib-mgr-action="netease-confirm"' + (busy ? ' disabled' : '') + '>' + (busy ? '正在生成…' : '生成唱片库') + '</button>' +
         '</div>' +
       '</footer>';
   }
@@ -14650,12 +15285,13 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (mgr.drag || grabPending) { mgr.renderQueued = true; return; }
     var lib = mgr.mode === 'edit' ? findLib(mgr.libId) : null;
     if (mgr.mode === 'edit' && !lib) mgr.mode = 'chooser';
-    var sig = mgr.mode + '|' + (mgr.mode === 'edit' ? (mgr.libId || '') : '');
+    var sig = mgr.mode + '|' + (mgr.mode === 'edit' ? (mgr.libId || '') : '') + (mgr.mode === 'netease' ? '|' + mgr.neteaseSource : '');
     var keepScroll = !!mgr.viewSig && mgr.viewSig === sig;
     var scroll = keepScroll ? captureManagerScroll() : null;
     var html;
     if (mgr.mode === 'create') html = createMainHtml();
     else if (mgr.mode === 'import') html = importMainHtml();
+    else if (mgr.mode === 'netease') html = neteaseMainHtml();
     else if (mgr.mode === 'chooser') html = chooserMainHtml();
     else html = editMainHtml(lib);
     mainEl.innerHTML = html;
@@ -14818,7 +15454,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     mgr.error = '';
     mgr.notice = '';
     mgr.confirmDelete = false;
-    if (mode === 'chooser') { mgr.creatingName = ''; mgr.importText = ''; mgr.importBusy = false; mgr.importStatus = ''; }
+    if (mode === 'chooser') {
+      mgr.creatingName = ''; mgr.importText = ''; mgr.importBusy = false; mgr.importStatus = '';
+      mgr.neteaseSource = 'playlist'; mgr.neteaseInput = ''; mgr.neteaseBusy = false; mgr.neteaseStatus = ''; mgr.neteasePct = -1;
+    }
     renderManager();
     return true;
   }
@@ -14836,6 +15475,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   function beginImport() {
     if (!switchManagerMode('import')) return;
     var input = mainEl && mainEl.querySelector('[data-lib-import-input]');
+    if (input) { try { input.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+  }
+
+  function beginNetease() {
+    if (!switchManagerMode('netease')) return;
+    var input = mainEl && mainEl.querySelector('[data-lib-netease-input]');
     if (input) { try { input.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
   }
 
@@ -14921,6 +15566,279 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       renderManager();
     }
     try { if (typeof win.showToast === 'function') win.showToast('已导入《' + lib.name + '》· ' + result.imported + ' 张', { icon: 'check' }); } catch (err) { /* ignore */ }
+  }
+
+  function setNeteaseStatus(text) {
+    mgr.neteaseStatus = String(text || '');
+    if (managerEl) {
+      var el = managerEl.querySelector('[data-lib-netease-status]');
+      if (el) el.textContent = mgr.neteaseStatus;
+    }
+  }
+
+  function setNeteasePct(pct) {
+    mgr.neteasePct = Math.max(0, Math.min(100, Number(pct) || 0));
+    if (managerEl) {
+      var bar = managerEl.querySelector('[data-lib-netease-bar]');
+      if (bar) bar.style.width = mgr.neteasePct + '%';
+    }
+  }
+
+  /* 「根据网易云歌单或收藏生成唱片库」 — one flow, two sources:
+       playlist: /api/netease/playlist?id=…   (server collects albums in song order)
+       user    : /api/netease/user-albums?uid=… (only the logged-in account's own collection)
+     Albums already on the shelf (seed / custom) reuse their local record; the
+     rest are hydrated in batches of 12 through /api/netease/albums so a 100+
+     album library does not go through the 1.5 s rate-limited single-album route. */
+  async function generateFromNetease() {
+    if (mgr.mode !== 'netease' || mgr.neteaseBusy) return;
+    var source = mgr.neteaseSource === 'user' ? 'user' : 'playlist';
+    var isUser = source === 'user';
+    var raw = String(mgr.neteaseInput || '').trim();
+    var inputSelector = isUser ? '' : '[data-lib-netease-input]';
+    /* 收藏 (user) reads the currently logged-in NetEase account — NetEase has
+       no public API for another user's favorite albums, so there is no input
+       to validate. The playlist source still accepts a link or numeric ID. */
+    var neteaseId = '';
+    if (!isUser) {
+      if (!raw) {
+        showManagerError('请先粘贴网易云歌单链接，或直接填歌单 ID。', inputSelector);
+        return;
+      }
+      neteaseId = parseNeteaseId(raw, source);
+      if (!neteaseId) {
+        showManagerError('没有识别出歌单 ID：请粘贴网易云歌单链接（如 https://music.163.com/#/playlist?id=…）或纯数字 ID。', inputSelector);
+        return;
+      }
+    }
+    if (store.libraries.length >= MAX_LIBRARIES) {
+      showManagerError('最多只能保存 ' + MAX_LIBRARIES + ' 张唱片库，请先删除一张再生成。', inputSelector);
+      return;
+    }
+    clearManagerError();
+    mgr.neteaseBusy = true;
+    mgr.neteaseStatus = isUser ? '正在读取网易云收藏…' : '正在解析歌单…';
+    mgr.neteasePct = -1;
+    renderManager();
+    var failure = null;
+    var autoName = '', autoAuthor = '', autoTags = [], autoIntro = '';
+    var keys = [], pending = [], truncated = false, collectedTotal = 0, extraTruncated = false;
+    var hydrated = {};
+    try {
+      var albums;
+      if (isUser) {
+        /* Older local servers require ?uid=<self>; newer ones read the session
+           directly. Read the logged-in profile first so both work: pass our own
+           uid when we have it, and fall back to the session-only call. */
+        var selfId = '';
+        try {
+          var loginStatus = await win.apiGet('/api/netease/login/status', { timeout: 8000 });
+          if (loginStatus && loginStatus.loggedIn && loginStatus.profile && loginStatus.profile.userId != null) {
+            selfId = String(loginStatus.profile.userId).trim();
+          }
+        } catch (statusErr) { /* fall through to the session-only request */ }
+        var userData;
+        try {
+          userData = await win.apiGet('/api/netease/user-albums' + (selfId ? '?uid=' + encodeURIComponent(selfId) : ''), { timeout: 30000 });
+        } catch (userErr) {
+          if (!selfId) throw userErr;
+          userData = await win.apiGet('/api/netease/user-albums', { timeout: 30000 });
+        }
+        var user = (userData && userData.user) || {};
+        var uname = cleanName(user.nickname) || '当前网易云账号';
+        albums = Array.isArray(userData && userData.albums) ? userData.albums.slice() : [];
+        if (!albums.length) throw new Error('这个网易云账号还没有收藏任何专辑。');
+        collectedTotal = albums.length;
+        extraTruncated = !!(userData && userData.truncated === true);
+        truncated = extraTruncated || collectedTotal > MAX_ALBUMS;
+        if (albums.length > MAX_ALBUMS) albums = albums.slice(0, MAX_ALBUMS);
+        autoName = cleanName(uname + ' 收藏的专辑');
+        autoAuthor = '';
+        autoTags = [];
+        autoIntro = cleanIntro('根据 ' + uname + ' 收藏的专辑自动生成的唱片库');
+      } else {
+        var playlistData = await win.apiGet('/api/netease/playlist?id=' + encodeURIComponent(neteaseId), { timeout: 45000 });
+        var pl = (playlistData && playlistData.playlist) || {};
+        albums = Array.isArray(playlistData && playlistData.albums) ? playlistData.albums.slice() : [];
+        if (!albums.length) throw new Error('这个歌单里没有可以生成唱片库的专辑。');
+        collectedTotal = albums.length;
+        truncated = collectedTotal > MAX_ALBUMS;
+        if (albums.length > MAX_ALBUMS) albums = albums.slice(0, MAX_ALBUMS);
+        var creator = pl.creator || {};
+        autoName = cleanName(pl.name) || '网易云歌单';
+        autoAuthor = cleanAuthor((playlistData && playlistData.author) || creator.nickname || '');
+        autoTags = parseTags(Array.isArray(pl.tags) ? pl.tags : []);
+        autoIntro = cleanIntro(pl.description || '');
+      }
+      /* Map every collected album to the key its library entry should use:
+         a seed / custom album that is already on the shelf keeps its own id,
+         everything else gets a stable "ne<neteaseId>" id and is hydrated below. */
+      var seenKeys = {};
+      var i;
+      for (i = 0; i < albums.length; i++) {
+        var entry = {
+          neteaseId: String((albums[i] && albums[i].id) || ''),
+          name: (albums[i] && albums[i].name) || '',
+          artist: (albums[i] && albums[i].artist) || '',
+          cover: (albums[i] && albums[i].cover) || ''
+        };
+        if (!entry.neteaseId) continue;
+        var found = findCatalogForEntry(entry);
+        var seed = null;
+        if (!found) {
+          seed = seedByNeteaseId(entry.neteaseId);
+          if (seed && seed.id) {
+            /* The user explicitly wants this album back: lift a former seed removal. */
+            try { if (typeof removedSeeds !== 'undefined' && removedSeeds && typeof removedSeeds.delete === 'function') removedSeeds.delete(seed.id); } catch (err) { /* ignore */ }
+          }
+        }
+        var key = found && found.id ? found.id : (seed && seed.id ? seed.id : ('ne' + entry.neteaseId));
+        if (seenKeys[key]) continue;
+        seenKeys[key] = 1;
+        keys.push(key);
+        if (!found && !seed) pending.push({ entry: entry, key: key });
+      }
+      if (!keys.length) throw new Error('没有找到可以生成唱片库的专辑。');
+      var pendingIds = pending.map(function (p) { return p.entry.neteaseId; });
+      if (pendingIds.length) {
+        setNeteaseStatus('已收集 ' + keys.length + ' 张专辑，正在载入专辑 0 / ' + pendingIds.length);
+        var detailResult = await fetchNeteaseAlbumDetails(pendingIds, function (info) {
+          if (!mgr.neteaseBusy) return;
+          mgr.neteasePct = Math.round(info.done / info.total * 100);
+          setNeteaseStatus('已收集 ' + keys.length + ' 张专辑，正在载入专辑 ' + info.done + ' / ' + info.total);
+          setNeteasePct(mgr.neteasePct);
+        });
+        hydrated = detailResult.albums || {};
+      }
+      /* Palette truth lives in the sleeve, not in the album title: extract it
+         here for every newly imported case so bulk imports never land with the
+         title-hashed fallback palette. */
+      var palettes = {};
+      var paletteApi = win.EchosPalette;
+      if (paletteApi && typeof paletteApi.extractFromUrl === 'function' && typeof win.proxiedCover === 'function') {
+        var paletteTargets = pending.filter(function (p) {
+          var d = hydrated[String(p.entry.neteaseId)];
+          return !!(d && (d.cover || p.entry.cover));
+        });
+        if (paletteTargets.length) {
+          var paletteDone = 0;
+          setNeteaseStatus('已收集 ' + keys.length + ' 张专辑，正在提取封面配色 0 / ' + paletteTargets.length);
+          await runPool(paletteTargets, 3, async function (item) {
+            var d = hydrated[String(item.entry.neteaseId)] || {};
+            var cover = d.cover || item.entry.cover || '';
+            try {
+              var extracted = await paletteApi.extractFromUrl(win.proxiedCover(cover, 600), 3000);
+              if (extracted) {
+                var normalizedPalette = typeof paletteApi.normalizePalette === 'function'
+                  ? paletteApi.normalizePalette(extracted, item.entry.name || d.name)
+                  : extracted;
+                if (normalizedPalette && normalizedPalette.source === 'cover') {
+                  palettes[String(item.entry.neteaseId)] = normalizedPalette;
+                }
+              }
+            } catch (err) { /* the fallback-palette repair retries this on next boot */ }
+            paletteDone++;
+            if (mgr.neteaseBusy) {
+              mgr.neteasePct = Math.round(paletteDone / paletteTargets.length * 100);
+              setNeteaseStatus('已收集 ' + keys.length + ' 张专辑，正在提取封面配色 ' + paletteDone + ' / ' + paletteTargets.length);
+              setNeteasePct(mgr.neteasePct);
+            }
+          });
+        }
+      }
+      var normalize = win.normalizeAlbum;
+      if (typeof normalize !== 'function') throw new Error('唱片数据不可用，请刷新页面后再试。');
+      var nextCode = win.nextCatalogCode;
+      var failedKeys = {}, failures = [];
+      for (i = 0; i < pending.length; i++) {
+        var item = pending[i];
+        var detail = hydrated[item.entry.neteaseId];
+        if (!detail || !Array.isArray(detail.tracks) || !detail.tracks.length) {
+          failedKeys[item.key] = 1;
+          failures.push({ name: item.entry.name || item.entry.neteaseId, neteaseId: item.entry.neteaseId });
+          continue;
+        }
+        /* Album-list entries carry the freshest name/artist; the bulk detail fills
+           tracks, release date, company, description, etc. */
+        var merged = Object.assign({}, { name: item.entry.name || '', artist: item.entry.artist || '' }, detail);
+        if (!merged.cover) merged.cover = item.entry.cover || '';
+        if (palettes[String(item.entry.neteaseId)]) merged.palette = palettes[String(item.entry.neteaseId)];
+        if (!merged.name) merged.name = item.entry.name || 'Untitled';
+        var album = null;
+        try {
+          album = normalize(merged, {
+            isSeed: false,
+            id: item.key,
+            neteaseId: String(item.entry.neteaseId),
+            catalog: typeof nextCode === 'function' ? (nextCode() || '') : '',
+            addedAt: now()
+          });
+        } catch (err) { album = null; }
+        if (!album || !Array.isArray(album.tracks) || !album.tracks.length) {
+          failedKeys[item.key] = 1;
+          failures.push({ name: item.entry.name || item.entry.neteaseId, neteaseId: item.entry.neteaseId });
+          continue;
+        }
+        try {
+          if (typeof customAlbums !== 'undefined' && Array.isArray(customAlbums) && !customAlbums.some(function (a) { return a && a.id === album.id; })) {
+            customAlbums.push(album);
+          }
+        } catch (err) { /* ignore */ }
+      }
+      var albumIds = keys.filter(function (k) { return !failedKeys[k]; });
+      if (!albumIds.length) {
+        var missingNames = failures.slice(0, 3).map(function (f) { return f.name || f.neteaseId; }).join('、');
+        throw new Error('没有生成任何唱片' + (missingNames ? '：《' + missingNames + '》' + (failures.length > 3 ? ' 等 ' + failures.length + ' 张' : '') + '暂时无法获取，请稍后再试。' : '。'));
+      }
+      if (store.libraries.length >= MAX_LIBRARIES) throw new Error('最多只能保存 ' + MAX_LIBRARIES + ' 张唱片库，请先删除一张再生成。');
+      var stamp = nextCreatedAt();
+      var lib = sanitizeLibrary({
+        name: uniqueName(autoName || '网易云歌单'),
+        author: autoAuthor,
+        intro: autoIntro,
+        tags: autoTags,
+        albumIds: albumIds,
+        createdAt: stamp,
+        updatedAt: stamp
+      }, stamp);
+      while (findLib(lib.id)) lib.id = uid();
+      lib.createdAt = stamp;
+      lib.updatedAt = stamp;
+      store.libraries.unshift(lib);
+      store.activeId = lib.id;
+      writeStore();
+      render();
+      notify();
+      var failCount = failures.length;
+      var failNames = failures.slice(0, 3).map(function (f) { return f.name || f.neteaseId; }).join('、');
+      var note = '已根据' + (isUser ? '网易云收藏' : '网易云歌单') + '生成《' + lib.name + '》：' + albumIds.length + ' 张专辑' +
+        (truncated ? '（共收集到 ' + collectedTotal + (extraTruncated ? '+' : '') + ' 张专辑，受上限 ' + MAX_ALBUMS + ' 张限制只取前 ' + MAX_ALBUMS + ' 张）' : '') +
+        (failCount ? '；' + failCount + ' 张暂时无法获取并已跳过（' + failNames + (failCount > 3 ? ' 等' : '') + '）' : '') + '。';
+      mgr.neteaseBusy = false;
+      mgr.neteasePct = -1;
+      mgr.neteaseStatus = '';
+      if (mgr.open) {
+        mgr.mode = 'edit';
+        mgr.libId = lib.id;
+        mgr.neteaseInput = '';
+        syncFormFromLib();
+        mgr.notice = note;
+        renderManager();
+      }
+      try { if (typeof win.showToast === 'function') win.showToast('已生成《' + lib.name + '》· ' + albumIds.length + ' 张', { icon: 'check' }); } catch (err) { /* ignore */ }
+      return;
+    } catch (err) {
+      failure = neteaseErrorMessage(err, source);
+    }
+    mgr.neteaseBusy = false;
+    mgr.neteasePct = -1;
+    mgr.neteaseStatus = '';
+    if (mgr.open && mgr.mode === 'netease') {
+      renderManager();
+      showManagerError(failure, inputSelector);
+    } else {
+      try { if (typeof win.showToast === 'function') win.showToast(failure, { icon: 'info' }); } catch (err) { /* ignore */ }
+    }
   }
 
   function requestDelete() {
@@ -15213,11 +16131,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   /* --------------------------------------------- manager: drag-to-reorder */
   /*
    * Every row has a grip handle right beside the remove (X) button (m09894-4:
-   * "在「删除此唱片」按钮的左侧"). Holding it for ~300 ms lifts
-   * the row into drag mode; pointer movement then swaps it with its neighbours
-   * in real time (pointer events cover mouse, touch and pen). The new order is
-   * saved on release; Esc / pointercancel restores the managed order. The
-   * up/down arrow buttons stay as the keyboard-accessible fallback.
+   * "在「删除此唱片」按钮的左侧"). A mouse drag starts on pointerdown; touch and
+   * pen hold for ~300 ms to lift the row into drag mode, so a swipe over the
+   * list does not grab a row by accident. Pointer movement then swaps the row
+   * with its neighbours in real time. The new order is saved on release;
+   * Esc / pointercancel restores the managed order. The up/down arrow buttons
+   * stay as the keyboard-accessible fallback.
    */
   var DRAG_HOLD_MS = 300;
   var DRAG_EDGE_ZONE = 56;
@@ -15432,7 +16351,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       startX: e.clientX, startY: e.clientY, lastY: e.clientY, timer: 0
     };
     try { capture.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    grabPending.timer = win.setTimeout(beginAlbumDrag, DRAG_HOLD_MS);
+    /* Mouse drags start right away; touch/pen keep the hold so scrolling the
+       list does not lift a row. A mouse press that never moves still ends as a
+       harmless no-op drag on release. */
+    if (grabPending.pointerType === 'mouse') beginAlbumDrag();
+    else grabPending.timer = win.setTimeout(beginAlbumDrag, DRAG_HOLD_MS);
     if (e.cancelable) e.preventDefault(); // no text selection / compatibility mouse events
   }
 
@@ -15564,6 +16487,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     mgr.notice = '';
     mgr.importBusy = false;
     mgr.importStatus = '';
+    mgr.neteaseBusy = false;
+    mgr.neteaseStatus = '';
+    mgr.neteasePct = -1;
     mgr.share = { open: false, code: '', busy: false, copied: false, error: '' };
     mgr.albumQuery = '';
     resetAlbumSearch();
@@ -15784,6 +16710,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         var target = e.target;
         if (target && target.matches) {
           if (target.matches('[data-lib-create-name]')) { e.preventDefault(); createFromForm(); return; }
+          if (target.matches('[data-lib-netease-input]')) { e.preventDefault(); generateFromNetease(); return; }
           if (target.matches('[data-lib-import-input]')) {
             if (e.ctrlKey || e.metaKey) { e.preventDefault(); importFromForm(); }
             return;
@@ -15891,10 +16818,24 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       case 'share': requestShare(); break;
       case 'choose-create': beginCreate(); break;
       case 'choose-import': beginImport(); break;
+      case 'choose-netease': beginNetease(); break;
+      case 'netease-source': {
+        if (mgr.neteaseBusy) return;
+        var nextSource = target.getAttribute('data-source') === 'user' ? 'user' : 'playlist';
+        if (nextSource !== mgr.neteaseSource) {
+          mgr.neteaseSource = nextSource;
+          clearManagerError();
+          renderManager();
+          var srcInput = mainEl && mainEl.querySelector('[data-lib-netease-input]');
+          if (srcInput) { try { srcInput.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+        }
+        break;
+      }
+      case 'netease-confirm': generateFromNetease(); break;
       case 'create-confirm': createFromForm(); break;
       case 'import-confirm': importFromForm(); break;
       case 'cancel-mode':
-        if (mgr.importBusy) return;
+        if (mgr.importBusy || mgr.neteaseBusy) return;
         if (mgr.mode === 'edit' || mgr.mode === 'chooser') { switchManagerMode('edit'); }
         else { switchManagerMode('chooser'); }
         break;
@@ -15939,6 +16880,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       clearManagerError();
     } else if (target.matches('[data-lib-import-input]')) {
       mgr.importText = target.value;
+      clearManagerError();
+    } else if (target.matches('[data-lib-netease-input]')) {
+      mgr.neteaseInput = target.value;
       clearManagerError();
     } else if (target.matches('[data-lib-album-query]')) {
       mgr.albumQuery = target.value;
@@ -16181,8 +17125,15 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       sanitizeLibrary: sanitizeLibrary,
       parseTags: parseTags,
       cleanName: cleanName,
+      cleanAuthor: cleanAuthor,
+      parseNeteaseId: parseNeteaseId,
+      neteaseErrorMessage: neteaseErrorMessage,
+      fetchNeteaseAlbumDetails: fetchNeteaseAlbumDetails,
+      fetchNeteaseAlbumBatch: fetchNeteaseAlbumBatch,
       checksum: checksum,
       sharePayload: sharePayload,
+      encodeShareBinary: encodeShareBinary,
+      decodeShareBinary: decodeShareBinary,
       decodeShareObject: decodeShareObject,
       resolveAlbums: resolveAlbums,
       latestAlbum: latestAlbum,
@@ -16831,7 +17782,31 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       focusSafely(els.resetBtn);
       return;
     }
-    scheduleReload(350);
+    /* Resetting the page must also end the NetEase login. Local mode keeps the
+       session server-side (.cache/netease/session.json), so deleting echos.*
+       keys alone is not enough: ask the backend to log out before reloading.
+       Keep the reset usable synchronously for callers/tests that only stub
+       resetSite, and never let a slow logout block the reload forever. */
+    var logout = null;
+    if (typeof info.logout === 'function') {
+      try {
+        logout = Promise.resolve(info.logout());
+      } catch (err) {
+        logout = Promise.resolve();
+      }
+    }
+    if (!logout) {
+      scheduleReload(350);
+      return;
+    }
+    var reloaded = false;
+    var finishReset = function () {
+      if (reloaded) return;
+      reloaded = true;
+      scheduleReload(350);
+    };
+    logout.then(finishReset, finishReset);
+    window.setTimeout(finishReset, 1600);
   }
 
   /* ------------------------------------------------------------- admin state */
@@ -16843,16 +17818,19 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     var wasAdmin = state.isAdmin === true;
     state.isAdmin = false;
     state.adminChecked = false;
+    syncDevModeButton();
     if (wasAdmin && els.logList) renderChangelog();
     return api(API_ROOT + '/admin', { auth: true, timeout: 9000 }).then(function (data) {
       if (seq !== adminSeq) return;
       state.isAdmin = !!(data && data.admin === true);
       state.adminChecked = true;
+      syncDevModeButton();
       renderChangelog();
     }).catch(function () {
       if (seq !== adminSeq) return;
       state.isAdmin = false;
       state.adminChecked = true;
+      syncDevModeButton();
       renderChangelog();
     });
   }
@@ -16948,6 +17926,31 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
 
   /* ------------------------------------------------------------------- shell */
 
+  /* Dev-only data-source switch: rendered inside the community modal, to the
+     right of the 01/02/03 tabs, and shown ONLY after the server verified the
+     logged-in NetEase account as the admin (/community/admin). On the
+     published standalone page there is no local service to switch back to,
+     so the button stays hidden there too. */
+  function devModeAvailable() {
+    return !!(window.Echos && window.Echos.devModeAvailable === true);
+  }
+
+  function syncDevModeButton() {
+    var btn = els.devModeBtn;
+    if (!btn) return;
+    var show = state.isAdmin === true && devModeAvailable();
+    btn.hidden = !show;
+    if (!show) return;
+    var online = !!(window.Echos && window.Echos.devOnline === true);
+    btn.textContent = online ? '线上数据' : '本地数据';
+    btn.dataset.mode = online ? 'online' : 'local';
+    btn.classList.toggle('is-online', online);
+    btn.setAttribute('aria-pressed', online ? 'true' : 'false');
+    btn.setAttribute('aria-label', online
+      ? '数据源：线上数据（点击切回本地服务）'
+      : '数据源：本地服务（点击查看线上数据，写操作也会提交到线上）');
+  }
+
   function buildTabs() {
     var defs = [
       { key: 'stats', label: '数据统计', idx: '01', id: 'communityTabStats', pane: 'communityPaneStats', ref: 'tabStats' },
@@ -16964,7 +17967,23 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       els[d.ref] = btn;
       tablist.appendChild(btn);
     });
-    return tablist;
+    var devBtn = h('button', {
+      type: 'button', class: 'community-devmode-btn', id: 'communityDevModeBtn',
+      hidden: true, 'aria-label': '切换数据源'
+    });
+    devBtn.addEventListener('click', function () {
+      if (!devModeAvailable()) return;
+      var next = new URL(window.location.href);
+      if (window.Echos.devOnline) {
+        next.searchParams.delete('mode');
+        next.searchParams.delete('online');
+      } else {
+        next.searchParams.set('mode', 'online');
+      }
+      window.location.href = next.toString();
+    });
+    els.devModeBtn = devBtn;
+    return h('div', { class: 'community-tabbar' }, [tablist, devBtn]);
   }
 
   function buildStatsPane() {
@@ -17015,8 +18034,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       h('div', { class: 'community-data-copy' }, [
         h('h3', { class: 'community-data-title', text: '清除信息缓存' }),
         h('p', { class: 'community-data-desc', text: '刷新专辑的配色描述与内页随机美术设计。' }),
-        h('p', { class: 'community-data-note', text: '只重置本地的信息缓存，不会影响登录状态与唱片库。' }),
-        h('p', { class: 'community-data-note community-data-note--history', text: '同时清除搜索历史记录。' })
+        h('p', { class: 'community-data-note community-data-note--history', text: '同时清除信息缓存与搜索历史记录。' })
       ]),
       h('div', { class: 'community-data-action' }, [els.refreshBtn]),
       els.refreshStatus
@@ -17834,13 +18852,14 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (!buildIfNeeded()) return;
     bindGlobal();
     ensureVisitorId();
+    syncDevModeButton();
     reportVisit();
   }
 
   /* ------------------------------------------------------------- public API */
 
   window.EchosCommunity = {
-    version: '1.1.2',
+    version: '1.1.3',
     open: function (tab) { open(tab); },
     close: function () { close(); },
     isOpen: function () { return state.open === true; },
@@ -18767,13 +19786,22 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     backInsideMarkup: backInsideMarkup,
     motifOf: motifOf,
     motifs: MOTIFS.slice(),
-    version: '1.1.2'
+    version: '1.1.3'
   };
 })(typeof window !== 'undefined' ? window : this);
 
 </script>
 <script>
 /* Echos app.js — inlined for the standalone build. */
+
+  /* v1.1.3 snow easter egg: a track whose name contains "Christmas" or "Xmas"
+     (case-insensitive) lets white snow dots drift down over the playing stage.
+     The canvas lives between the ambient wall and the inspect/player layers;
+     stop spawning at track end, but let existing flakes finish falling out. */
+  const SNOW_TRACK_RE = /(?:christmas|xmas)/i;
+  const SNOW_RATE = 13;
+  const SNOW_MAX = 220;
+  let snowState = { raf: 0, last: 0, particles: [], spawning: false, acc: 0, w: 0, h: 0 };
 
   /* ==========================================================================
      THEME / BOOT / CHROME
@@ -18846,6 +19874,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (name !== 'inspect') dom.app.classList.remove('is-peek-dock');
     updateDockVisibility();
     syncRecommendationChrome();
+    /* 1.1.3: the snow easter egg only lives on the playing stage */
+    if (typeof syncSnowParticles === 'function') syncSnowParticles();
   }
   function updateDockVisibility() {
     const show = scene === 'inspect' && !busy && !searchOpen && !deckPeek && !caseDiscDrag && !loginOpen && !inspect.locked;
@@ -18864,7 +19894,28 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     updateDockVisibility();
   }
 
+  /* v1.1.3: libraries over 150 albums are wall-only. A shelf with hundreds of
+     full 3D jewel cases is too costly to build and scroll, so above the limit
+     the shelf view is unavailable and the cover wall is the only library view. */
+  const SHELF_ALBUM_LIMIT = 150;
+  function shelfModeAllowed() {
+    return !catalog || catalog.length <= SHELF_ALBUM_LIMIT;
+  }
+  function syncShelfAvailability() {
+    const allowed = shelfModeAllowed();
+    dom.viewBtns.forEach((b) => {
+      if (b.dataset.view !== 'shelf') return;
+      b.hidden = !allowed;
+      b.disabled = !allowed;
+      if (b.dataset.view === 'shelf') b.title = allowed ? '' : 'Libraries over ' + SHELF_ALBUM_LIMIT + ' albums are wall-only';
+    });
+    const layoutWrap = dom.layoutBtn && dom.layoutBtn.closest ? dom.layoutBtn.closest('.layout-wrap') : null;
+    if (layoutWrap) layoutWrap.hidden = !allowed;
+    if (!allowed) closeLayoutMenu();
+  }
+
   function syncTopbarControls() {
+    syncShelfAvailability();
     dom.viewBtns.forEach((b) => {
       const active = b.dataset.view === state.view;
       b.classList.toggle('is-active', active);
@@ -18899,6 +19950,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   function toggleSortMenu() { if (dom.sortMenu.hidden) openSortMenu(); else closeSortMenu(); }
   function openLayoutMenu() {
     if (!dom.layoutMenu) return;
+    if (!shelfModeAllowed()) return;
     closeSortMenu();
     dom.layoutMenu.hidden = false;
     dom.layoutBtn.setAttribute('aria-expanded', 'true');
@@ -18941,6 +19993,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
 
   function applyLayout(value) {
     closeMenus();
+    if (!shelfModeAllowed()) return;
     if (!LAYOUTS.includes(value) || value === state.layout) return;
     if (scene === 'shelf' && busy) return;
     if (scene === 'inspect' || scene === 'playing') return;
@@ -18966,6 +20019,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   function switchLibraryView(view, opts) {
     opts = opts || {};
     view = view === 'wall' ? 'wall' : 'shelf';
+    if (view === 'shelf' && !shelfModeAllowed()) {
+      if (opts.user) announce('Libraries over ' + SHELF_ALBUM_LIMIT + ' albums are wall-only');
+      view = 'wall';
+    }
     if (scene !== 'shelf' && scene !== 'wall') return;
     if (state.view === view && (scene === view)) { if (opts.user) return; }
     if (view === 'wall' && !entranceDone) finishEntranceInstant();
@@ -19240,6 +20297,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     window.clearTimeout(layoutAnimTimer);
     cancelShelfCameraGesture();
     resetShelfCamera({ direct: true });
+    if (!shelfModeAllowed()) {
+      dom.shelf.innerHTML = '';
+      dom.shelf.dataset.layout = state.layout;
+      shelfSlots = [];
+      return;
+    }
     dom.shelf.dataset.layout = state.layout;
     dom.shelf.innerHTML = catalog.map((a, i) => slotMarkup(a, i)).join('');
     shelfSlots = $$('.slot', dom.shelf).map((el) => {
@@ -19379,22 +20442,71 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (layout === 'ring') {
       const cx = vw / 2;
       const cy = vh * 0.52;
-      const ax = Math.min(vw * 0.30, 352);
-      const ay = Math.min(vh * 0.245, 196);
-      const rings = [];
-      if (n <= 12) rings.push({ ax, ay, count: n });
-      else {
-        const outer = Math.ceil(n * 0.58);
-        rings.push({ ax, ay, count: outer });
-        rings.push({ ax: ax * 0.58, ay: ay * 0.56, count: n - outer });
-      }
+      const baseAx = Math.min(vw * 0.30, 352);
+      const baseAy = Math.min(vh * 0.245, 196);
+      /* Halo (ring) layout: radius and ring count are dynamic.
+         - Few albums → one small ring, radius shrinks so the group stays compact.
+         - Many albums → add inner rings so albums keep a readable size instead
+           of shrinking forever. Ring counts are proportional to each ring's
+           perimeter so inner rings are never overcrowded. */
+      const grow = clamp(0.46 + n * 0.03, 0.46, 1);
+      const ax0 = baseAx * grow;
+      const ay0 = baseAy * grow;
+      const ringCount = n <= 10 ? 1 : n <= 24 ? 2 : n <= 42 ? 3 : n <= 64 ? 4 : 5;
+      const RING_RATIOS = {
+        1: [1],
+        2: [1, 0.62],
+        3: [1, 0.70, 0.42],
+        4: [1, 0.76, 0.54, 0.32],
+        5: [1, 0.80, 0.62, 0.45, 0.28]
+      };
+      const ratios = RING_RATIOS[ringCount];
       const perim = (a, b) => {
         const h = Math.pow(a - b, 2) / Math.pow(a + b, 2);
         return Math.PI * (a + b) * (1 + (3 * h) / (10 + Math.sqrt(4 - 3 * h)));
       };
+      const ringDefs = ratios.map((q, r) => ({
+        ax: ax0 * q, ay: ay0 * q, ratio: q
+      }));
+      let ringCounts;
+      if (n === 1) ringCounts = [1];
+      else {
+        const perims = ringDefs.map((ring) => perim(Math.max(ring.ax, 1), Math.max(ring.ay, 1)));
+        const totalP = perims.reduce((a, b) => a + b, 0) || 1;
+        const raws = perims.map((P) => (n * P) / totalP);
+        ringCounts = raws.map((v) => Math.max(1, Math.floor(v)));
+        let left = n - ringCounts.reduce((a, b) => a + b, 0);
+        if (left > 0) {
+          const order = raws
+            .map((v, i) => ({ i, frac: v - Math.floor(v) }))
+            .sort((a, b) => b.frac - a.frac);
+          for (let j = 0; left > 0 && j < order.length; j++, left--) ringCounts[order[j].i]++;
+        } else if (left < 0) {
+          /* extremely narrow viewport: fall back to proportional rounding */
+          ringCounts = raws.map((v) => Math.max(1, Math.round(v)));
+          let diff = n - ringCounts.reduce((a, b) => a + b, 0);
+          for (let j = 0; diff !== 0 && j < ringDefs.length * 2; j++) {
+            const idx = j % ringDefs.length;
+            if (diff > 0) { ringCounts[idx]++; diff--; }
+            else if (ringCounts[idx] > 1) { ringCounts[idx]--; diff++; }
+          }
+        }
+      }
+      const rings = ringDefs.map((ring, r) => ({ ...ring, count: ringCounts[r] }));
+      const minRingSize = ringCount >= 3 ? 44 : 58;
       rings.forEach((ring, r) => {
-        const P = perim(ring.ax, ring.ay);
-        const s = clamp(Math.round((P / ring.count) * (r === 0 ? 0.78 : 0.74)), 58, 152);
+        if (n === 1) {
+          const s = clamp(140, 44, 152);
+          const ch = Math.round(s * 0.885);
+          const cd = Math.max(7, Math.round(s * 0.10));
+          slots.push({
+            x: cx, y: cy, left: Math.round(cx - s / 2), top: Math.round(cy - ch / 2), w: s, h: ch,
+            cw: s, ch, cd, rz: 0, ry: -32, rx: 0, z: 100 + Math.round(cy / 2)
+          });
+          return;
+        }
+        const P = perim(Math.max(ring.ax, 1), Math.max(ring.ay, 1));
+        const s = clamp(Math.round((P / ring.count) * (r === 0 ? 0.78 : 0.74)), minRingSize, 152);
         const ch = Math.round(s * 0.885);
         const cd = Math.max(7, Math.round(s * 0.10));
         for (let k = 0; k < ring.count; k++) {
@@ -19409,7 +20521,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         }
       });
       return Object.assign(base, {
-        cw: slots[0].cw, ch: slots[0].ch, cd: slots[0].cd, slots, cx, cy, rowW: vw, scrollable: false
+        cw: slots[0].cw, ch: slots[0].ch, cd: slots[0].cd, slots, cx, cy, rowW: vw, scrollable: false,
+        ringAx: ax0, ringAy: ay0, ringCount,
+        ringGuides: ringDefs.map((ring) => ({ ax: Math.max(ring.ax, 1), ay: Math.max(ring.ay, 1) }))
       });
     }
 
@@ -19419,64 +20533,233 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       const sinY = Math.sin((yaw * Math.PI) / 180);
       const tr = 30 / 340; /* real closed-case depth of the shared 340×300×30 model */
       const gapRatio = 0.24;
-      const avail = Math.max(120, vw - pad * 2);
-      let cw = clamp(Math.floor((avail - 4 * n) / (n * (cosY + tr * sinY) + Math.max(0, n - 1) * gapRatio)), 118, 264);
-      let ch = Math.round(cw * 0.885);
-      let cd = Math.round(cw * tr);
-      let gap = Math.round(cw * gapRatio);
-      const footOf = () => Math.round(cw * cosY + cd * sinY + 4);
-      let foot = footOf();
-      let rowW = n * foot + Math.max(0, n - 1) * gap;
-      while (rowW > avail && cw > 118) {
-        cw -= 1; ch = Math.round(cw * 0.885); cd = Math.round(cw * tr); gap = Math.round(cw * gapRatio);
-        foot = footOf(); rowW = n * foot + Math.max(0, n - 1) * gap;
+      /* The resting shelf camera scales the whole shelf (side: 118%). Lay out
+         inside the zoomed-away viewport so the enlarged grid still fits edge to
+         edge instead of letting the outer albums push past the screen edges. */
+      const viewZoom = 1.18;
+      const avail = Math.max(120, (vw - pad * 2) / viewZoom);
+      const availH = Math.max(160, (vh - 2 * clamp(vh * 0.10, 56, 96)) / viewZoom);
+      const rowGapRatio = 0.20;
+      const minW = vw < 720 ? 96 : 100;
+      const maxW = 264;
+      /* How many rows does the collection need at the minimum width before it
+         can be laid out without overflowing sideways? That is also the row cap
+         we search: like front view, a huge collection grows downwards (the
+         shelf camera can pan the extra rows into view) instead of stretching
+         into one impossibly wide strip. */
+      const minFoot = Math.round(minW * cosY + Math.round(minW * tr) * sinY + 4);
+      const minGap = Math.floor(minW * gapRatio);
+      const colsAtMin = Math.max(1, Math.floor((avail + minGap) / (minFoot + minGap)));
+      const rowsNeeded = Math.ceil(n / colsAtMin);
+      const maxRows = Math.min(n, Math.max(6, rowsNeeded));
+      let best = null;
+      for (let r = 1; r <= maxRows; r++) {
+        const cols = Math.ceil(n / r);
+        const cwW = (avail - cols * 4) / (cols * (cosY + tr * sinY) + Math.max(0, cols - 1) * gapRatio);
+        const cwH = availH / (0.885 * (r + Math.max(0, r - 1) * rowGapRatio));
+        const cw = clamp(Math.floor(Math.min(cwW, cwH)), minW, maxW);
+        const chC = Math.round(cw * 0.885);
+        const cdC = Math.round(cw * tr);
+        const gapC = Math.floor(cw * gapRatio);
+        const footC = Math.round(cw * cosY + cdC * sinY + 4);
+        const rowGapC = Math.floor(chC * rowGapRatio);
+        const rowWC = cols * footC + Math.max(0, cols - 1) * gapC;
+        const totalHC = r * chC + Math.max(0, r - 1) * rowGapC;
+        const widthFits = rowWC <= avail + 1;
+        const heightFits = totalHC <= availH + 1;
+        const overflow = Math.max(rowWC / avail, totalHC / availH);
+        const cand = { rows: r, cols, cw, ch: chC, cd: cdC, gap: gapC, foot: footC, rowGap: rowGapC, rowW: rowWC, totalH: totalHC, widthFits, heightFits, overflow };
+        if (!best) { best = cand; continue; }
+        if (cand.widthFits !== best.widthFits) {
+          if (cand.widthFits) best = cand;
+          continue;
+        }
+        if (!cand.widthFits) {
+          if (cand.overflow < best.overflow - 0.005 ||
+              (Math.abs(cand.overflow - best.overflow) <= 0.005 && cand.cw > best.cw + 0.5)) best = cand;
+          continue;
+        }
+        if (cand.heightFits !== best.heightFits) {
+          if (cand.heightFits) best = cand;
+          continue;
+        }
+        if (cand.heightFits) {
+          if (cand.cw > best.cw + 0.5 || (Math.abs(cand.cw - best.cw) <= 0.5 && cand.rows < best.rows)) best = cand;
+        } else if (cand.totalH < best.totalH - 0.5 ||
+                   (Math.abs(cand.totalH - best.totalH) <= 0.5 && cand.cw > best.cw + 0.5)) {
+          /* vertical overflow is unavoidable: prefer the shortest (fewest-row)
+             arrangement so the initial view shows the most rows */
+          best = cand;
+        }
       }
+      const rows = best.rows;
+      const cw = best.cw;
+      const ch = best.ch;
+      const cd = best.cd;
+      const gap = best.gap;
+      const foot = best.foot;
+      const rowGap = best.rowGap;
+      const baseCount = Math.floor(n / rows);
+      const extra = n % rows;
+      const rowCounts = [];
+      for (let r = 0; r < rows; r++) rowCounts.push(baseCount + (r < extra ? 1 : 0));
+      const widest = Math.max.apply(null, rowCounts);
+      const rowW = widest * foot + Math.max(0, widest - 1) * gap;
       const scrollable = rowW > avail + 1;
-      const x0 = scrollable ? pad : (vw - rowW) / 2;
-      const cy = vh * 0.53;
-      for (let i = 0; i < n; i++) {
-        const left = x0 + i * (foot + gap);
-        slots.push({
-          x: left + foot / 2, y: cy, left, top: Math.round(cy - ch / 2), w: foot, h: ch,
-          cw, ch, cd, rz: 0, ry: -yaw, rx: 0,
-          /* side-on, every case shows its back / spine at an angle and overlaps
-             its neighbour. v9 #3: stacking is centre-symmetric across the N slots —
-             the middle case sits on top, the cases step down toward both ends
-             (N=9 → 36, 52, 68, 84, 100, 84, 68, 52, 36; even N ties the two middle
-             slots); the hovered slot still jumps to z-index 400 in styles.css */
-          z: 100 - Math.round(Math.abs(i - (n - 1) / 2) * 16)
-        });
+      const totalH = rows * ch + Math.max(0, rows - 1) * rowGap;
+      const overflowY = totalH > availH + 1;
+      const centerY = vh * 0.53;
+      /* In shelf space, a screen-top margin of `pad` after the resting camera
+         zoom sits at vh/2 + (pad - vh/2) / viewZoom. */
+      const topStart = overflowY ? vh / 2 + (pad - vh / 2) / viewZoom : centerY - totalH / 2;
+      let idx = 0;
+      for (let r = 0; r < rows; r++) {
+        const k = rowCounts[r];
+        const rw = k * foot + Math.max(0, k - 1) * gap;
+        const x0 = scrollable ? vw / 2 + (pad - vw / 2) / viewZoom : (vw - rw) / 2;
+        const y = topStart + r * (ch + rowGap) + ch / 2;
+        for (let c = 0; c < k; c++, idx++) {
+          const left = x0 + c * (foot + gap);
+          slots.push({
+            x: left + foot / 2, y, left, top: Math.round(y - ch / 2), w: foot, h: ch,
+            cw, ch, cd, rz: 0, ry: -yaw, rx: 0,
+            /* side-on, every case shows its back / spine at an angle and overlaps
+               its neighbour. v9 #3: stacking is centre-symmetric across each row —
+               the middle case sits on top, the cases step down toward both ends;
+               the hovered slot still jumps to z-index 400 in styles.css */
+            z: 100 - Math.round(Math.abs(c - (k - 1) / 2) * 16)
+          });
+        }
       }
-      return Object.assign(base, { cw, ch, cd, gap, rowW, scrollable, slots, cy });
-    }
-
-    const maxW = 176;
-    const minW = vw < 720 ? 76 : 86;
-    const gapRatio = 0.20;
-    const avail = Math.max(120, vw - pad * 2);
-    const cw = clamp(Math.floor(avail / (n + Math.max(0, n - 1) * gapRatio)), minW, maxW);
-    const gap = Math.round(cw * gapRatio);
-    const ch = Math.round(cw * 0.885);
-    const cd = Math.max(9, Math.round(cw * 0.09));
-    const rowW = n * cw + Math.max(0, n - 1) * gap;
-    const scrollable = rowW > avail + 1;
-    const x0 = scrollable ? pad : (vw - rowW) / 2;
-    const cy = vh * 0.53;
-    for (let i = 0; i < n; i++) {
-      const left = Math.round(x0 + i * (cw + gap));
-      const u = n > 1 ? (i - (n - 1) / 2) / ((n - 1) / 2) : 0;
-      slots.push({
-        x: left + cw / 2, y: cy, left, top: Math.round(cy - ch / 2), w: cw, h: ch,
-        cw, ch, cd, rz: 0, ry: -u * 3.6, rx: 0, z: 0
+      return Object.assign(base, {
+        cw, ch, cd, gap, rowW, scrollable, slots, cy: centerY,
+        rows, rowGap, overflowY, footprint: foot
       });
     }
-    return Object.assign(base, { cw, ch, cd, gap, rowW, scrollable, slots, cy });
+
+    const maxW = vw < 720 ? 132 : 184;
+    const minW = vw < 720 ? 38 : 60;
+    const gapRatio = 0.18;
+    /* front view rests at 112% — lay out inside the zoomed-away viewport so the
+       enlarged grid stays fully visible (same idea as side view). */
+    const viewZoom = 1.12;
+    const avail = Math.max(120, (vw - pad * 2) / viewZoom);
+    const availH = Math.max(160, (vh - 2 * clamp(vh * 0.10, 56, 96)) / viewZoom);
+    const rowGapRatio = 0.20;
+    /* Grow downwards when the collection is too large for a readable single
+       screen: the row cap is the number of rows needed at the minimum cover
+       width to keep every row inside the available width. Normal collections
+       still fit in <=10 rows; huge ones receive extra rows (and can be panned
+       /zoomed with the shelf camera) instead of shrinking covers to dust. */
+    const minGap = Math.floor(minW * gapRatio);
+    const colsAtMin = Math.max(1, Math.floor((avail + minGap) / (minW + minGap)));
+    const rowsNeeded = Math.ceil(n / colsAtMin);
+    const maxRows = Math.min(n, Math.max(10, rowsNeeded));
+    let best = null;
+    for (let r = 1; r <= maxRows; r++) {
+      const cols = Math.ceil(n / r);
+      const cwW = avail / (cols + Math.max(0, cols - 1) * gapRatio);
+      const cwH = availH / (0.885 * (r + Math.max(0, r - 1) * rowGapRatio));
+      const cw = clamp(Math.floor(Math.min(cwW, cwH)), minW, maxW);
+      const gapC = Math.floor(cw * gapRatio);
+      const chC = Math.round(cw * 0.885);
+      const rowGapC = Math.floor(chC * rowGapRatio);
+      const rowWC = cols * cw + Math.max(0, cols - 1) * gapC;
+      const totalHC = r * chC + Math.max(0, r - 1) * rowGapC;
+      const widthFits = rowWC <= avail + 1;
+      const heightFits = totalHC <= availH + 1;
+      const overflow = Math.max(rowWC / avail, totalHC / availH);
+      const cand = { rows: r, cols, cw, ch: chC, gap: gapC, rowGap: rowGapC, rowW: rowWC, totalH: totalHC, widthFits, heightFits, overflow };
+      if (!best) { best = cand; continue; }
+      if (cand.widthFits !== best.widthFits) {
+        if (cand.widthFits) best = cand;
+        continue;
+      }
+      if (!cand.widthFits) {
+        if (cand.overflow < best.overflow - 0.005 ||
+            (Math.abs(cand.overflow - best.overflow) <= 0.005 && cand.cw > best.cw + 0.5)) best = cand;
+        continue;
+      }
+      if (cand.heightFits !== best.heightFits) {
+        if (cand.heightFits) best = cand;
+        continue;
+      }
+      if (cand.heightFits) {
+        if (cand.cw > best.cw + 0.5 || (Math.abs(cand.cw - best.cw) <= 0.5 && cand.rows < best.rows)) best = cand;
+      } else if (cand.totalH < best.totalH - 0.5 ||
+                 (Math.abs(cand.totalH - best.totalH) <= 0.5 && cand.cw > best.cw + 0.5)) {
+        /* vertical overflow is unavoidable: prefer the shortest (fewest-row)
+           arrangement so the initial view shows the most rows */
+        best = cand;
+      }
+    }
+    const rows = best.rows;
+    const cw = best.cw;
+    const gap = best.gap;
+    const ch = best.ch;
+    const cd = Math.max(9, Math.round(cw * 0.09));
+    const rowGap = best.rowGap;
+    const baseCount = Math.floor(n / rows);
+    const extra = n % rows;
+    const rowCounts = [];
+    for (let r = 0; r < rows; r++) rowCounts.push(baseCount + (r < extra ? 1 : 0));
+    const widest = Math.max.apply(null, rowCounts);
+    const rowW = widest * cw + Math.max(0, widest - 1) * gap;
+    const scrollable = rowW > avail + 1;
+    const totalH = rows * ch + Math.max(0, rows - 1) * rowGap;
+    const overflowY = totalH > availH + 1;
+    const centerY = vh * 0.53;
+    /* Map a screen-top `pad` through the resting camera zoom. */
+    const topStart = overflowY ? vh / 2 + (pad - vh / 2) / viewZoom : centerY - totalH / 2;
+    let idx = 0;
+    for (let r = 0; r < rows; r++) {
+      const k = rowCounts[r];
+      const rw = k * cw + Math.max(0, k - 1) * gap;
+      const x0 = scrollable ? vw / 2 + (pad - vw / 2) / viewZoom : (vw - rw) / 2;
+      const y = topStart + r * (ch + rowGap) + ch / 2;
+      for (let c = 0; c < k; c++, idx++) {
+        const left = Math.round(x0 + c * (cw + gap));
+        const u = k > 1 ? (c - (k - 1) / 2) / ((k - 1) / 2) : 0;
+        slots.push({
+          x: left + cw / 2, y, left, top: Math.round(y - ch / 2), w: cw, h: ch,
+          cw, ch, cd, rz: 0, ry: -u * 3.6, rx: 0, z: 0
+        });
+      }
+    }
+    return Object.assign(base, {
+      cw, ch, cd, gap, rowW, scrollable, slots, cy: centerY,
+      rows, rowGap, overflowY
+    });
   }
 
   function shelfBaseCenter(rec, i) {
     const m = shelfMetrics;
     const s = m && m.slots[i];
     return s ? { x: s.x, y: s.y } : { x: m.vw / 2, y: m.vh / 2 };
+  }
+
+  function ensureHaloGuides(m, n) {
+    let wrap = dom.shelf.querySelector('.shelf-halo-guides');
+    const show = m.layout === 'ring' && n >= 3 && Array.isArray(m.ringGuides) && m.ringGuides.length;
+    if (!show) {
+      if (wrap) wrap.remove();
+      return;
+    }
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.className = 'shelf-halo-guides';
+      wrap.setAttribute('aria-hidden', 'true');
+      dom.shelf.insertBefore(wrap, dom.shelf.firstChild);
+    }
+    wrap.textContent = '';
+    m.ringGuides.forEach((g, i) => {
+      const el = document.createElement('span');
+      el.className = 'shelf-halo-guide';
+      el.style.width = Math.round(g.ax * 2) + 'px';
+      el.style.height = Math.round(g.ay * 2) + 'px';
+      el.style.opacity = i === 0 ? '0.65' : '0.5';
+      wrap.appendChild(el);
+    });
   }
 
   function layoutShelf() {
@@ -19489,6 +20772,15 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     dom.shelf.style.setProperty('--cd', m.cd + 'px');
     dom.shelf.classList.toggle('is-scrollable', m.scrollable);
     dom.shelf.style.overflowX = m.scrollable ? 'auto' : '';
+    dom.shelf.style.overflowY = m.overflowY ? 'auto' : '';
+    if (m.layout === 'ring') {
+      dom.shelf.style.setProperty('--halo-ax', (m.ringAx || 0) + 'px');
+      dom.shelf.style.setProperty('--halo-ay', (m.ringAy || 0) + 'px');
+    } else {
+      dom.shelf.style.removeProperty('--halo-ax');
+      dom.shelf.style.removeProperty('--halo-ay');
+    }
+    ensureHaloGuides(m, n);
     shelfSlots.forEach((rec, i) => {
       const s = m.slots[i];
       if (!s) return;
@@ -19504,13 +20796,15 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       rec.el.style.setProperty('--base-rx', s.rx + 'deg');
       /* the slot's jewel case is the 340×300 inspect model, scaled to the slot.
          --slot-lift / --slot-lift-press are world px inside the shelf lens:
-         .slot-stage scales x/y only (scale() = scale3d(s, s, 1)), so the
-         child .inspect-case translateZ is not multiplied by --slot-scale.
-         Centre lift is kept modest; it falls off toward the row ends so the
-         hovered case barely moves and raised neighbours never collide. */
+         .slot-stage uses scale3d so the whole model (including depth) follows
+         --slot-scale; divide by it so the child translateZ lift stays constant
+         on screen for small and large covers alike. Centre lift is kept modest;
+         it falls off toward the row ends so the hovered case barely moves and
+         raised neighbours never collide. */
       const edge = Math.abs(slotEdgeU(s, i, n, m));
-      const liftCss = 28 * (1 - 0.6 * edge);
-      const pressCss = 14 * (1 - 0.6 * edge);
+      const slotScale = Math.max(0.05, s.cw / 340);
+      const liftCss = 28 * (1 - 0.6 * edge) / slotScale;
+      const pressCss = 14 * (1 - 0.6 * edge) / slotScale;
       rec.el.style.setProperty('--slot-scale', (s.cw / 340).toFixed(5));
       rec.el.style.setProperty('--slot-lift', liftCss.toFixed(1) + 'px');
       rec.el.style.setProperty('--slot-lift-press', pressCss.toFixed(1) + 'px');
@@ -19528,6 +20822,13 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
      (hover card, inspect FLIP source, return target) already includes it.
      ========================================================================== */
   const SHELF_CAMERA = { zoom: 1, x: 0, y: 0 };
+  /* Initial (resting) zoom per shelf layout: front/side rows start slightly
+     enlarged so the albums read bigger in the viewport; halo keeps 100%. */
+  const SHELF_LAYOUT_ZOOM = { front: 1.12, side: 1.18, ring: 1 };
+  function shelfBaseZoom() {
+    const z = SHELF_LAYOUT_ZOOM[state.layout];
+    return typeof z === 'number' ? z : 1;
+  }
   const SHELF_ZOOM_MIN = 0.42;
   const SHELF_ZOOM_MAX = 3;
   let shelfPointerDrag = null;
@@ -19558,8 +20859,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     });
     if (m.layout === 'ring') {
       // include the decorative halo so the whole ring can be brought into view
-      const ax = Math.min(m.vw * 0.30, 352) + 14;
-      const ay = Math.min(m.vh * 0.245, 196) + 14;
+      const ax = (m.ringAx || Math.min(m.vw * 0.30, 352)) + 14;
+      const ay = (m.ringAy || Math.min(m.vh * 0.245, 196)) + 14;
       minX = Math.min(minX, m.cx - ax); maxX = Math.max(maxX, m.cx + ax);
       minY = Math.min(minY, m.cy - ay); maxY = Math.max(maxY, m.cy + ay);
     }
@@ -19595,7 +20896,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   }
 
   function shelfCameraIsIdle() {
-    return Math.abs(SHELF_CAMERA.zoom - 1) < 0.001 && Math.abs(SHELF_CAMERA.x) < 0.5 && Math.abs(SHELF_CAMERA.y) < 0.5;
+    return Math.abs(SHELF_CAMERA.zoom - shelfBaseZoom()) < 0.001 && Math.abs(SHELF_CAMERA.x) < 0.5 && Math.abs(SHELF_CAMERA.y) < 0.5;
   }
 
   function ensureShelfZoomHud() {
@@ -19630,7 +20931,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (!shelfZoomHud) return;
     if (idle == null) idle = shelfCameraIsIdle();
     const readout = shelfZoomHud.querySelector('.shelf-zoom-readout');
-    if (readout) readout.textContent = Math.round(SHELF_CAMERA.zoom * 100) + '%';
+    if (readout) readout.textContent = Math.round((SHELF_CAMERA.zoom / shelfBaseZoom()) * 100) + '%';
     shelfZoomHud.classList.toggle('is-panned', Math.abs(SHELF_CAMERA.x) > 0.5 || Math.abs(SHELF_CAMERA.y) > 0.5);
     shelfZoomHud.setAttribute('aria-hidden', String(idle));
   }
@@ -19638,8 +20939,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   function applyShelfCamera(opts) {
     opts = opts || {};
     if (!dom.shelf) return;
+    const base = shelfBaseZoom();
     const idle = shelfCameraIsIdle();
-    if (idle) { SHELF_CAMERA.zoom = 1; SHELF_CAMERA.x = 0; SHELF_CAMERA.y = 0; }
+    if (idle) { SHELF_CAMERA.zoom = base; SHELF_CAMERA.x = 0; SHELF_CAMERA.y = 0; }
     if (opts.direct) {
       dom.shelf.classList.add('is-camera-direct');
       window.clearTimeout(applyShelfCamera._timer);
@@ -19647,7 +20949,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         if (dom.shelf) dom.shelf.classList.remove('is-camera-direct');
       }, 90);
     }
-    if (idle) {
+    if (idle && Math.abs(base - 1) < 0.001) {
       dom.shelf.style.transform = '';
       dom.shelf.style.removeProperty('--shelf-zoom');
     } else {
@@ -19660,7 +20962,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   }
 
   function resetShelfCamera(opts) {
-    SHELF_CAMERA.zoom = 1; SHELF_CAMERA.x = 0; SHELF_CAMERA.y = 0;
+    SHELF_CAMERA.zoom = shelfBaseZoom(); SHELF_CAMERA.x = 0; SHELF_CAMERA.y = 0;
     applyShelfCamera(opts || { direct: true });
   }
 
@@ -19784,9 +21086,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       }
       return;
     }
-    // mouse / pen: only the blank stage pans, so a press on a sleeve still clicks it
-    if (onSlot) return;
-    shelfPointerDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, panX: SHELF_CAMERA.x, panY: SHELF_CAMERA.y, moved: false, touch: false, onSlot: false };
+    // mouse / pen: pan from anywhere on the rack (including a sleeve). A
+    // stationary press is still a click; once the pointer travels 5px the
+    // click is suppressed and the whole grid pans — this is how a tall
+    // multi-row shelf is brought into view.
+    shelfPointerDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, panX: SHELF_CAMERA.x, panY: SHELF_CAMERA.y, moved: false, touch: false, onSlot };
   }
 
   function onShelfCameraPointerMove(e) {
@@ -19946,10 +21250,17 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     shelfSettle = null;
   }
 
+  /* Pointer parallax (the shared lens) rewrites every slot's transform on each
+     frame — fine for a normal rack, wasteful for a 100+ album library. Above
+     this count the shelf keeps each slot's resting pose and lets CSS handle
+     hover lift; hover cards, clicks and the camera still work normally. */
+  const SHELF_PARALLAX_LIMIT = 72;
+
   function startShelfSettle() {
     cancelShelfSettle();
     if (reduceMotion.matches || !entranceDone || scene !== 'shelf') return;
     if (!shelfSlots.length || shelfFlightActive) return;
+    if (shelfSlots.length > SHELF_PARALLAX_LIMIT) return;
     if (dom.shelf.classList.contains('is-shelving') || dom.shelf.classList.contains('is-layout-animating')) return;
     if (parallaxRaf) { window.cancelAnimationFrame(parallaxRaf); parallaxRaf = 0; }
     pointer.nx = pointer.tx;
@@ -20002,6 +21313,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (!entranceDone || reduceMotion.matches || dom.shelf.classList.contains('is-shelving') || dom.shelf.classList.contains('is-layout-animating')) return;
     if (scene !== 'shelf') return;
     const n = shelfSlots.length;
+    if (n > SHELF_PARALLAX_LIMIT) {
+      if (activeSlot && dom.hoverCard.classList.contains('is-visible')) positionHoverCard(activeSlot.el);
+      return;
+    }
     shelfSlots.forEach((rec, i) => {
       rec.el.style.transform = computeSlotTransform(rec, i, n);
     });
@@ -20037,6 +21352,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (!entranceDone || reduceMotion.matches) return;
     /* the landing settle drives the slots itself and follows pointer.tx/ty */
     if (shelfSettle) return;
+    if (shelfSlots.length > SHELF_PARALLAX_LIMIT) return;
     if (!parallaxRaf) startParallaxLoop();
   }
 
@@ -21035,12 +22351,16 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   const CASE_FLAT_Z = -CASE_LID_Z; /* lid-front local z that lands on the wall plane (z 0) */
 
   function shelfCameraCss() {
-    if (shelfCameraIsIdle()) return 'translate3d(0px, 0px, 0px) scale(1)';
+    if (shelfCameraIsIdle()) {
+      const base = shelfBaseZoom();
+      return 'translate3d(0px, 0px, 0px) scale(' + (Math.abs(base - 1) < 0.001 ? '1' : base.toFixed(4)) + ')';
+    }
     return 'translate3d(' + SHELF_CAMERA.x.toFixed(2) + 'px, ' + SHELF_CAMERA.y.toFixed(2) + 'px, 0px) scale(' + SHELF_CAMERA.zoom.toFixed(4) + ')';
   }
 
   function baseStageTransform(s) {
-    return 'translate(-50%, -50%) rotateZ(' + s.rz + 'deg) rotateY(' + s.ry + 'deg) rotateX(' + s.rx + 'deg) scale(' + (s.cw / 340).toFixed(5) + ')';
+    const sc = (s.cw / 340).toFixed(5);
+    return 'translate(-50%, -50%) rotateZ(' + s.rz + 'deg) rotateY(' + s.ry + 'deg) rotateX(' + s.rx + 'deg) scale3d(' + sc + ', ' + sc + ', ' + sc + ')';
   }
 
   function buildShelfStage(album, opts) {
@@ -21066,6 +22386,18 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     root.appendChild(cam);
     setVars(root, paletteVars(album.palette, album.focal));
     return { root: root, cam: cam, slot: slot, stage: stage, model: stage.firstElementChild, shadow: shadow };
+  }
+
+  /* A flying shelf clone must start in the same projection as the live shelf:
+     the side layout uses a shorter shared lens than front/ring, so copy the
+     shelf's computed perspective onto the clone's own camera. */
+  function syncShelfFlightLens(cam) {
+    if (!cam || !dom.shelf) return;
+    const cs = window.getComputedStyle(dom.shelf);
+    if (cs && cs.perspective && cs.perspective !== 'none') {
+      cam.style.perspective = cs.perspective;
+      cam.style.perspectiveOrigin = cs.perspectiveOrigin || '';
+    }
   }
 
   function buildWallStage(album, ar, opts) {
@@ -21188,7 +22520,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     return true;
   }
 
-  function flyWallReturn(album, origin, targetRect, land) {
+  function flyWallReturn(album, origin, targetRect, land, targetTile) {
     const ar = clamp(targetRect.width / Math.max(1, targetRect.height), 0.4, 2.6);
     /* v112 batch6 m09894-1: the returning wall clone must be built with its
        leaves already folded on the right stack. At hand-off the lid is already
@@ -21209,10 +22541,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
        dissolves into the flat sleeve (the tray lives inside the base) */
     applyFlightTray(root, origin.tray);
     const H1 = CASE_W / ar;
-    const tileCx = targetRect.left + targetRect.width / 2;
-    const tileCy = targetRect.top + targetRect.height / 2;
+    let tileCx = targetRect.left + targetRect.width / 2;
+    let tileCy = targetRect.top + targetRect.height / 2;
     const s0 = origin.scale;
-    const s1 = targetRect.width / CASE_W;
+    let s1 = Math.max(0.02, targetRect.width / CASE_W);
     const DUR = 800;
     holder.style.transform = wallHolderTransform(origin.cx, origin.cy, s0);
     cover.style.height = CASE_H + 'px';
@@ -21228,9 +22560,25 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     let settled = false;
     const anims = [];
     let flatTimer = 0;
+    let rafId = 0;
+    const bezier = function (t, x1, y1, x2, y2) {
+      if (t <= 0) return 0;
+      if (t >= 1) return 1;
+      let lo = 0;
+      let hi = 1;
+      let u = t;
+      for (let i = 0; i < 10; i++) {
+        u = (lo + hi) / 2;
+        const x = 3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u;
+        if (x < t) lo = u; else hi = u;
+      }
+      const uu = (lo + hi) / 2;
+      return 3 * (1 - uu) * (1 - uu) * uu * y1 + 3 * (1 - uu) * uu * uu * y2 + uu * uu * uu;
+    };
     const done = function () {
       if (settled) return;
       settled = true;
+      if (rafId) { window.cancelAnimationFrame(rafId); rafId = 0; }
       window.clearTimeout(flatTimer);
       anims.forEach(function (a) { try { a.cancel(); } catch (err) { /* ignore */ } });
       try { root.remove(); } catch (err) { /* ignore */ }
@@ -21238,10 +22586,31 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     };
     window.setTimeout(done, 1500);
     try {
-      anims.push(holder.animate([
-        { transform: wallHolderTransform(origin.cx, origin.cy, s0) },
-        { transform: wallHolderTransform(tileCx, tileCy, s1) }
-      ], { duration: DUR, easing: 'cubic-bezier(.3,.72,.16,1)', fill: 'both' }));
+      /* The wall can scroll while the case is flying home, so the holder is
+         driven by rAF instead of a fixed destination keyframe: every frame
+         re-reads the tile and retargets the eased position/scale. */
+      const start = (window.performance && performance.now) ? performance.now() : Date.now();
+      const tick = function (now) {
+        if (settled) return;
+        if (targetTile && targetTile.isConnected) {
+          const tr = targetTile.getBoundingClientRect();
+          if (tr.width >= 2 && tr.height >= 2) {
+            tileCx = tr.left + tr.width / 2;
+            tileCy = tr.top + tr.height / 2;
+            s1 = Math.max(0.02, tr.width / CASE_W);
+          }
+        }
+        const tt = clamp((now - start) / DUR, 0, 1);
+        const e = bezier(tt, 0.3, 0.72, 0.16, 1);
+        holder.style.transform = wallHolderTransform(
+          origin.cx + (tileCx - origin.cx) * e,
+          origin.cy + (tileCy - origin.cy) * e,
+          origin.scale + (s1 - origin.scale) * e
+        );
+        if (tt >= 1) { done(); return; }
+        rafId = window.requestAnimationFrame(tick);
+      };
+      rafId = window.requestAnimationFrame(tick);
       /* the front face shrinks back to the tile's ratio and drops to the wall plane */
       anims.push(cover.animate([
         { height: CASE_H + 'px', marginTop: (-CASE_H / 2) + 'px', transform: 'translateZ(' + CASE_FACE_Z + 'px)' },
@@ -21354,6 +22723,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     let shadowOp = 0;
     if (liveShadow && getComputedStyle(liveShadow).display !== 'none') shadowOp = parseFloat(getComputedStyle(liveShadow).opacity) || 0;
     const parts = buildShelfStage(album, { shadow: !ring && !!liveShadow });
+    syncShelfFlightLens(parts.cam);
     shelfFlightActive = true;
     dom.flyLayer.appendChild(parts.root);
 
@@ -21365,7 +22735,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     parts.slot.style.height = s.h + 'px';
     const slotFrom = rec.el.style.transform || 'none';
     parts.slot.style.transform = slotFrom;
-    const stageFrom = baseStageTransform(s);
+    /* take the short way round: ring slots carry rz 0..360, so 300° must
+       turn +60° into the reading pose instead of spinning -300° the long way */
+    const stageFrom = ring
+      ? baseStageTransform(Object.assign({}, s, { rz: wrapInspectAngle(s.rz) }))
+      : baseStageTransform(s);
     parts.stage.style.transform = stageFrom;
     if (caseFrom !== 'none') parts.model.style.transform = caseFrom;
     if (parts.shadow) parts.shadow.style.opacity = String(shadowOp);
@@ -21436,6 +22810,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
        the spread the user was reading, so the page art stays in the box while
        the lid swings shut instead of vanishing the moment the flight starts. */
     const parts = buildShelfStage(album, { shadow: !ring, tray: true, page: page || 0 });
+    syncShelfFlightLens(parts.cam);
     shelfFlightActive = true;
     dom.flyLayer.appendChild(parts.root);
     /* the CD stays in the tray for the whole flight and only disappears in the
@@ -21448,7 +22823,15 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const stageFrom = 'translate(-50%, -50%) rotateZ(' + (origin.rz || 0).toFixed(2) + 'deg) rotateY(' + (origin.ry || 0).toFixed(2) + 'deg) rotateX(' + (origin.rx || 0).toFixed(2) + 'deg) scale(' + origin.scale.toFixed(4) + ')';
     const camTo = shelfCameraCss();
     const slotTo = rec.el.style.transform || 'none';
-    const stageTo = baseStageTransform(s);
+    /* the ring slot's rz lives in 0..360; choose the target equivalent closest
+       to the current inspect rz so the album turns back the short way too */
+    let stageTo = baseStageTransform(s);
+    if (ring) {
+      const fromRz = Number(origin.rz) || 0;
+      const toRz = fromRz + wrapInspectAngle((Number(s.rz) || 0) - fromRz);
+      const rsc = (s.cw / 340).toFixed(5);
+      stageTo = 'translate(-50%, -50%) rotateZ(' + toRz.toFixed(2) + 'deg) rotateY(' + s.ry + 'deg) rotateX(' + s.rx + 'deg) scale3d(' + rsc + ', ' + rsc + ', ' + rsc + ')';
+    }
     parts.cam.style.transform = 'translate3d(0px, 0px, 0px) scale(1)';
     parts.slot.style.left = s.left + 'px';
     parts.slot.style.top = s.top + 'px';
@@ -21690,16 +23073,19 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     applyInspectRotation();
   }
 
-  /* v112 batch4 #5: is the open sleeve turned so its inner pages / trays face
-     away from the viewer? The case rotates by ry (hand drag adds dx*0.42 with
-     no clamp), so |wrap(ry)| > 90 means the viewer is looking at the outer back
-     cover (ib-back) and a disc flying home would clip through the board. A
-     closed lid or a non-inspect scene has no visible tray, so it is never
+  /* Is the open sleeve turned so its front / inner pages no longer face the
+     viewer? The case rotates by ry (hand drag adds dx*0.42 with no clamp), so
+     |wrap(ry)| > threshold means the front is turned away and a disc entering
+     or leaving should straighten the case first. v1.1.3 lowered the threshold
+     from ±120° to ±60°: the auto-return now triggers across a much wider range
+     (60°–180° on each side of the reading pose) so it is easier to trigger.
+     A closed lid or a non-inspect scene has no visible tray, so it is never
      reported as "away" (the audio swap flow only runs with the sleeve open). */
+  const CASE_FACING_AWAY_ANGLE = 60;
   function caseInnerFacingAway() {
     if (!inspect.albumId || !inspect.open) return false;
     if (scene === 'shelf' || scene === 'wall') return false;
-    return Math.abs(wrapInspectAngle(inspect.ry)) > 90;
+    return Math.abs(wrapInspectAngle(inspect.ry)) > CASE_FACING_AWAY_ANGLE;
   }
   /* v112 batch4 #5: turn the case smoothly back to the reading pose (ry -14,
      rx -4, rz 0 — the same CSS 0.85s transition the hand drag uses) and, when
@@ -21728,6 +23114,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     /* only a case off the reading pose needs the rotation to run */
     const needRotate = Math.abs(inspect.rx + 4) > 0.01 || Math.abs(inspect.rz) > 0.01 || Math.abs(wrapInspectAngle(inspect.ry) + 14) > 0.01;
     if (needRotate) {
+      /* v1.1.3: normalize the stored angle to its short equivalent before the
+         return pose is written. A case dragged several turns (e.g. ry 730°)
+         would otherwise transition to -14° by spinning the long way round. */
+      normalizeInspectAngleSilently(els);
       inspect.rx = -4; inspect.ry = -14; inspect.rz = 0;
       /* a live drag class would suppress the CSS transition */
       dom.inspectRig.classList.remove('is-dragging');
@@ -22378,8 +23768,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   function applyCarriedDiscPose(d, target, e, snap) {
     if (e) { d.lastX = e.clientX; d.lastY = e.clientY; }
     /* over the case / deck the ghost is aimed by aimCarriedGhost() when the target
-       changes, so it settles parallel even if the pointer stops dead still */
-    const aimed = ghostTargetPose(target, { spin: d.sourceMode === 'deck' });
+       changes, so it settles parallel even if the pointer stops dead still.
+       v1.1.3: if this drag would make the case flip / turn to the viewer on
+       drop, hover over the case keeps the carried angle instead (no slot aim). */
+    const aimed = (target === 'case' && d.keepCasePose)
+      ? null
+      : ghostTargetPose(target, { spin: d.sourceMode === 'deck' });
     if (aimed) {
       d.mode = aimed.mode;
       if (typeof aimed.rx === 'number') d.rx = aimed.rx;
@@ -22525,6 +23919,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY,
       moved: false, ghost: null, inner: null, albumId: album.id, size: 0, anchorX: 0, anchorY: 0,
       sourceMode: 'case', mode: 'case', rx: 0, ry: 0, rz: 0, target: null, pickAnim: null,
+      keepCasePose: caseDropNeedsAutoAdjust(album, want, 'case'),
       disc: want, wrap: wrap, discEl: discEl
     };
     window.addEventListener('pointermove', onCaseDiscDragMove);
@@ -22586,7 +23981,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (target !== d.target) {
       d.target = target;
       setDiscCatchForSource('case', target);
-      const tp = ghostTargetPose(target);
+      const tp = (target === 'case' && d.keepCasePose) ? null : ghostTargetPose(target);
       if (tp) aimCarriedGhost(d, tp, tp.mode, 280);
     }
     applyCarriedDiscPose(d, target, e, false);
@@ -22846,7 +24241,9 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         const t = item.track || {};
         const i = item.index;
         const noRaw = Number(t.no);
-        const no = Number.isFinite(noRaw) && noRaw > 0 ? Math.trunc(noRaw) : pos + 1;
+        /* Multi-disc albums always number each disc from 01, even for legacy
+           snapshots whose upstream `no` was cumulative across discs. */
+        const no = multiDisc ? pos + 1 : (Number.isFinite(noRaw) && noRaw > 0 ? Math.trunc(noRaw) : pos + 1);
         trackRows.push('<li class="track-item" data-item-index="' + i + '" data-disc="' + group.disc + '">' +
           '<button class="panel-track" type="button" data-track-index="' + i + '">' +
             '<span class="track-no">' + pad2(no) + '</span>' +
@@ -22988,7 +24385,124 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (player.isPlaying && onDeck && !tickRaf) startTicker();
     renderDock();
     syncRecLibraryButton();
+    syncSnowParticles();
   }
+
+  /* ---------- v1.1.3 snow easter egg ---------------------------------------- */
+  function snowTrackWanted(info) {
+    if (!info || !info.track) return false;
+    return SNOW_TRACK_RE.test(String(info.track.name == null ? '' : info.track.name));
+  }
+  function snowShouldSpawn() {
+    if (reduceMotion.matches) return false;
+    if (scene !== 'playing' || !player.deckActive || !player.discOnDeck) return false;
+    if (player.state !== 'playing') return false;
+    return snowTrackWanted(currentTrackInfo());
+  }
+  function stopSnowParticles(clear) {
+    snowState.spawning = false;
+    snowState.acc = 0;
+    if (!clear) return;
+    snowState.particles = [];
+    if (snowState.raf) {
+      window.cancelAnimationFrame(snowState.raf);
+      snowState.raf = 0;
+    }
+    snowState.last = 0;
+    if (dom.snowParticles) {
+      try {
+        const ctx = dom.snowParticles.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, dom.snowParticles.width, dom.snowParticles.height);
+      } catch (err) { /* ignore */ }
+      dom.snowParticles.hidden = true;
+    }
+  }
+  function syncSnowParticles() {
+    const should = snowShouldSpawn();
+    snowState.spawning = should;
+    if (should) {
+      if (!dom.snowParticles) return;
+      if (!snowState.raf) {
+        snowState.last = 0;
+        dom.snowParticles.hidden = false;
+        snowState.raf = window.requestAnimationFrame(snowTick);
+      }
+      return;
+    }
+    snowState.acc = 0;
+    /* Not spawning any more. If we left the playing stage entirely the effect
+       no longer belongs on screen: clear it at once. When the song merely
+       ended / paused / changed, existing flakes keep falling and are removed
+       only after crossing the bottom edge. */
+    if (scene !== 'playing' || !player.deckActive || !player.discOnDeck) stopSnowParticles(true);
+  }
+  function snowTick(t) {
+    snowState.raf = 0;
+    const canvas = dom.snowParticles;
+    if (!canvas) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = Math.max(1, window.innerWidth);
+    const H = Math.max(1, window.innerHeight);
+    const pw = Math.max(1, Math.floor(W * dpr));
+    const ph = Math.max(1, Math.floor(H * dpr));
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+      snowState.w = W;
+      snowState.h = H;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const dt = Math.min(0.05, Math.max(0.001, ((t - snowState.last) / 1000) || 0.016));
+    snowState.last = t;
+    ctx.clearRect(0, 0, W, H);
+    const list = snowState.particles;
+    if (snowState.spawning) {
+      snowState.acc += dt * SNOW_RATE;
+      if (list.length >= SNOW_MAX) snowState.acc = 0;
+      while (snowState.acc >= 1 && list.length < SNOW_MAX) {
+        snowState.acc -= 1;
+        const r = 1.15 + Math.random() * 2.35;
+        list.push({
+          x: Math.random() * (W + 80) - 40,
+          y: -r - Math.random() * 36,
+          vx: (Math.random() - 0.5) * 18,
+          vy: 48 + Math.random() * 42,
+          r: r,
+          alpha: 0.32 + Math.random() * 0.56
+        });
+      }
+    } else {
+      snowState.acc = 0;
+    }
+    let alive = 0;
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      /* once fully below the bottom edge the flake is dropped for good */
+      if (p.y - p.r > H) continue;
+      list[alive++] = p;
+      ctx.globalAlpha = p.alpha;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    list.length = alive;
+    if (snowState.spawning || alive > 0) {
+      snowState.raf = window.requestAnimationFrame(snowTick);
+    } else {
+      ctx.clearRect(0, 0, W, H);
+      canvas.hidden = true;
+      snowState.last = 0;
+    }
+  }
+  window.EchosSnowDebug = function () {
+    return { spawning: snowState.spawning, count: snowState.particles.length, raf: !!snowState.raf };
+  };
 
   /* ==========================================================================
      BOTTOM DOCK — contextual, quiet, only where it helps
@@ -23942,6 +25456,21 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       return typeof window.caseInnerFacingAway === 'function' ? !!window.caseInnerFacingAway() : false;
     } catch (err) { return false; }
   }
+  /* v1.1.3: decided once at drag start. If dropping the carried disc on the
+     case would make the case turn to its page (opening the cover / folding
+     an inner leaf) or rotate a back-facing case to the viewer, the slot pose
+     visible now is stale. Aiming the ghost parallel to it first would be a
+     pointless spin: keep the carried disc's own angle over the case instead. */
+  function caseDropNeedsAutoAdjust(album, disc, sourceMode) {
+    if (!album) return false;
+    if (sourceMode === 'deck' && caseFacingAway()) return true;
+    /* a closed case opens its cover on drop, so nothing can be aligned to the
+       hidden tray inside the closed box */
+    if (!inspect.open) return sourceMode === 'deck';
+    const hasDisc = !!disc && caseDiscs(album).indexOf(disc) >= 0;
+    if (!hasDisc || !caseIsMulti(album)) return false;
+    return caseFlipsForDisc(album, disc) !== clamp(inspect.page, 0, caseMaxPage(album));
+  }
   function faceCaseForDisc(album, disc) {
     if (!caseFacingAway()) return Promise.resolve(false);
     const fn = typeof window.caseFaceViewer === 'function' ? window.caseFaceViewer : null;
@@ -24597,6 +26126,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     d.mode = 'deck';
     d.rx = 0; d.ry = 0; d.rz = 0;
     d.target = null;
+    d.keepCasePose = caseDropNeedsAutoAdjust(album, Math.max(1, Math.round(Number(player.disc) || 1)), 'deck');
     /* freeze the platter FIRST (pause the spin) and only then sample its real
        world rotation, so the lifted disc starts at the exact frozen angle */
     if (player.state === 'playing') pausePlayback();
@@ -24632,7 +26162,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     if (target !== d.target) {
       d.target = target;
       setDiscCatchForSource('deck', target);
-      const tp = ghostTargetPose(target, { spin: true });
+      const tp = (target === 'case' && d.keepCasePose) ? null : ghostTargetPose(target, { spin: true });
       if (tp) aimCarriedGhost(d, tp, tp.mode, 280);
     }
     applyCarriedDiscPose(d, target, e, false);
@@ -25099,6 +26629,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     const albumId = inspect.albumId;
     const origin = inspect.origin === 'wall' ? 'wall' : 'shelf';
     targetView = targetView === 'wall' ? 'wall' : (targetView === 'shelf' ? 'shelf' : origin);
+    if (!shelfModeAllowed()) targetView = 'wall';
     busy = true;
     packing.busy = true;
     inspect.locked = true;
@@ -25240,7 +26771,14 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
         } : null;
         dom.inspectLayer.classList.add('is-returning');
         dom.inspectLayer.style.visibility = 'hidden';
-        flyWallReturn(album, origin, targetRect, landTile);
+        /* the wall may have scrolled during the 430ms lid turn: re-measure the
+           destination tile right before take-off, then flyWallReturn keeps
+           tracking it every frame until landing */
+        if (tile && tile.isConnected) {
+          const fresh = tile.getBoundingClientRect();
+          if (fresh.width >= 2 && fresh.height >= 2) targetRect = fresh;
+        }
+        flyWallReturn(album, origin, targetRect, landTile, tile);
       }, 430);
       return;
     }
@@ -25350,7 +26888,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       inspect.albumId = null; inspect.open = false; inspect.locked = false; inspect.origin = 'shelf'; inspect.holdStage = false;
       inspect.page = 0; inspect.selectedDisc = 1;
       busy = false;
-      const view = originView === 'wall' ? 'wall' : 'shelf';
+      const view = originView === 'wall' || !shelfModeAllowed() ? 'wall' : 'shelf';
       state.view = view;
       dom.app.dataset.view = view;
       dom.shelfScene.hidden = view !== 'shelf';
@@ -25581,7 +27119,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     try {
       await fetchPublicRecommendations();
       if (scene !== 'shelf' && scene !== 'wall') return;
-      recState.returnScene = scene === 'wall' ? 'wall' : 'shelf';
+      recState.returnScene = scene === 'wall' || !shelfModeAllowed() ? 'wall' : 'shelf';
       if (!recState.items.length) openRecommendationEmpty();
       else openRecommendationById(recState.items[0].rec.id);
     } catch (err) {
@@ -25882,7 +27420,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
          variable at the remembered library view for the one synchronous call;
          openInspect immediately sets the DOM back to 'inspect' and the rail
          remains pinned open while the new case is prepared. */
-      scene = recState.returnScene === 'wall' ? 'wall' : 'shelf';
+      scene = recState.returnScene === 'wall' || !shelfModeAllowed() ? 'wall' : 'shelf';
       openInspect(item.album.id, { origin: 'recommend' });
       let tries = 0;
       while (busy && tries < 120) { await wait(30); tries++; }
@@ -25900,7 +27438,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   async function closeRecommendationView() {
     if (busy || packing.active || recState.switching) return;
     if (!recState.currentId && !recState.emptyOpen) return;
-    const view = recState.returnScene === 'wall' ? 'wall' : 'shelf';
+    const view = shelfModeAllowed() ? (recState.returnScene === 'wall' ? 'wall' : 'shelf') : 'wall';
     if (player.deckActive) {
       dom.deck.classList.add('is-leaving');
       stopPlaybackCore();
@@ -26646,6 +28184,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   /* ---- search history (batch 6): persisted in core.js SEARCH_HISTORY_KEY ---- */
   const SEARCH_HISTORY_MAX = 10;
   const SEARCH_HISTORY_MAX_LEN = 80;
+  const SEARCH_HISTORY_DISPLAY_MAX = 50;
   let searchHistory = loadSearchHistory();
   let searchPresetsHidden = false;
   let searchSuggestAnimSeq = 0;
@@ -26699,21 +28238,32 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     return searchHistory.length > 0 || !searchPresetsHidden;
   }
 
+  /* v1.1.3: a history pill shows at most 50 characters (code points, so an
+     emoji is never split) followed by three ASCII dots; the full query stays
+     in data-q and still runs when the pill is clicked. */
+  function searchHistoryLabel(q) {
+    const chars = Array.from(String(q == null ? '' : q));
+    return chars.length > SEARCH_HISTORY_DISPLAY_MAX
+      ? chars.slice(0, SEARCH_HISTORY_DISPLAY_MAX).join('') + '...'
+      : chars.join('');
+  }
+
   function renderSearchSuggest() {
     const el = dom.searchSuggest;
     if (!el) return;
-    /* batch7 #3: only mark the row as two-row when there is history to show;
-       with no history (initial or after clearing) clear+presets stay on one row. */
-    el.classList.toggle('has-history', searchHistory.length > 0);
     const old = el.querySelectorAll('.search-history-item');
     for (let i = 0; i < old.length; i++) old[i].remove();
-    const anchor = el.querySelector('.search-suggest-gap') || el.querySelector('.search-suggest-preset');
+    /* v1.1.3: history sits inline directly before the first preset; there is no
+       separate history row / row-breaking gap any more. */
+    const anchor = el.querySelector('.search-suggest-preset');
     searchHistory.forEach(function (q) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'search-history-item';
       btn.dataset.q = q;
-      btn.textContent = q;
+      const label = searchHistoryLabel(q);
+      btn.textContent = label;
+      if (label !== q) btn.setAttribute('aria-label', q);
       el.insertBefore(btn, anchor);
     });
     const presets = el.querySelectorAll('.search-suggest-preset');
@@ -26736,6 +28286,27 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     setSearchSuggestOpen(true, { fromHeight: before });
   }
 
+  /* v1.1.3: measure the fully-open suggestion row without touching the live
+     element. Reading `height: auto` right after removing `is-collapsed` returns
+     the pre-transition box (30px) because the row's 6px paddings are still
+     animating from 0, so the old code transitioned to 30px and then jumped to
+     42px when `height` settled back to `auto`. A hidden clone in the same
+     parent gives the true final height (and wraps at the real width). */
+  function measureSearchSuggestOpenHeight(el) {
+    if (!el || !el.parentNode) return 0;
+    const rect = el.getBoundingClientRect();
+    const clone = el.cloneNode(true);
+    clone.removeAttribute('id');
+    clone.classList.remove('is-collapsed');
+    clone.removeAttribute('aria-hidden');
+    clone.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;pointer-events:none;' +
+      'width:' + rect.width + 'px;height:auto;margin:0;transition:none;';
+    el.parentNode.appendChild(clone);
+    const h = clone.getBoundingClientRect().height;
+    clone.remove();
+    return h;
+  }
+
   function setSearchSuggestOpen(open, opts) {
     const el = dom.searchSuggest;
     if (!el) return;
@@ -26755,6 +28326,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       el.classList.toggle('is-collapsed', !show);
       if (show) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true');
       el.style.height = '';
+      el.style.marginTop = '';
+      el.style.marginBottom = '';
+      el.style.paddingTop = '';
+      el.style.paddingBottom = '';
       return;
     }
     /* batch7 #3: when the row is already open and only its content changed, start
@@ -26767,17 +28342,36 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       const before = opts.fromHeight != null && isFinite(opts.fromHeight)
         ? Math.max(0, Number(opts.fromHeight))
         : el.getBoundingClientRect().height;
-      el.classList.remove('is-collapsed');
-      el.removeAttribute('aria-hidden');
-      el.style.height = 'auto';
-      const target = el.scrollHeight;
+      const target = measureSearchSuggestOpenHeight(el);
       if (!wasCollapsed && Math.abs(target - before) <= 0.5) {
         el.style.height = '';
+        el.style.marginTop = '';
+        el.style.marginBottom = '';
+        el.style.paddingTop = '';
+        el.style.paddingBottom = '';
         return;
       }
+      el.classList.remove('is-collapsed');
+      el.removeAttribute('aria-hidden');
+      /* Start height, paddings and the -6px bottom margin from the compact
+         state whenever the row was collapsed; then let each transition to its
+         CSS value together. Without explicit start values the class change
+         would already jump the margins while only `height` was pinned. */
       el.style.height = (wasCollapsed ? 0 : before) + 'px';
+      if (wasCollapsed) {
+        el.style.marginTop = '0px';
+        el.style.marginBottom = '0px';
+        el.style.paddingTop = '0px';
+        el.style.paddingBottom = '0px';
+      }
       void el.offsetWidth;
       el.style.height = target + 'px';
+      if (wasCollapsed) {
+        el.style.marginTop = '';
+        el.style.marginBottom = '';
+        el.style.paddingTop = '';
+        el.style.paddingBottom = '';
+      }
     } else {
       const current = el.getBoundingClientRect().height;
       el.style.height = current + 'px';
@@ -26790,6 +28384,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       clearAnim();
       if (seq !== searchSuggestAnimSeq) return;
       el.style.height = '';
+      if (show) {
+        el.style.marginTop = '';
+        el.style.marginBottom = '';
+        el.style.paddingTop = '';
+        el.style.paddingBottom = '';
+      }
     };
     const onEnd = function (e) {
       if (e.target !== el || e.propertyName !== 'height') return;
@@ -26811,10 +28411,10 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     searchHistory = [];
     saveSearchHistory();
     /* batch7 #3/#4: collapse FIRST while the DOM still holds the old row, so
-       setSearchSuggestOpen(false) measures the real current height (118/80/42)
-       and the results below glide up over the 0.42s height transition; only
-       then drop the history nodes / hide the presets / toggle has-history while
-       the inline height is already pinned at 0px. */
+       setSearchSuggestOpen(false) measures the real current height and the
+       results below glide up over the 0.42s height transition; only then drop
+       the history nodes / hide the presets while the inline height is already
+       pinned at 0px. */
     setSearchSuggestOpen(false);
     renderSearchSuggest();
     if (searchOpen && dom.searchInput) {
@@ -27004,6 +28604,21 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     buildCatalog();
     saveState();
     syncTopbarControls();
+    if (!shelfModeAllowed()) {
+      const wasShelf = state.view === 'shelf' || scene === 'shelf';
+      state.view = 'wall';
+      dom.app.dataset.view = 'wall';
+      dom.shelfScene.hidden = true;
+      dom.wallScene.hidden = false;
+      if (wasShelf && (scene === 'shelf' || scene === 'wall')) {
+        hideHoverCard();
+        closeMenus();
+        entranceDone = true;
+        setAppScene('wall');
+      }
+      saveState();
+      syncTopbarControls();
+    }
     if (window.EchosLibraries && typeof window.EchosLibraries.refresh === 'function') window.EchosLibraries.refresh();
     if (scene !== 'shelf' && scene !== 'wall') return;
     if (!entranceDone) finishEntranceInstant();
@@ -27028,6 +28643,18 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       if (!result || !result.repaired || !result.repaired.length) return;
       refreshLibraryAfterChange();
     } catch (err) { /* offline / source failure: keep the saved data as-is */ }
+  }
+
+  /* Older playlist / user-collection imports were saved with a title-hashed
+     fallback palette. Re-derive those colours from each sleeve in the
+     background; the repair writes the album records + info cache itself. */
+  async function repairFallbackPalettesOnBoot() {
+    if (!window.Echos || typeof window.Echos.repairFallbackPalettes !== 'function') return;
+    try {
+      const result = await window.Echos.repairFallbackPalettes();
+      if (!result || !result.repaired) return;
+      refreshLibraryAfterChange();
+    } catch (err) { /* offline / source failure: keep the saved colours */ }
   }
 
   function viewAlbumFromToast(albumId) {
@@ -27587,11 +29214,11 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     }
     if (scene === 'playing') {
       if (packing.active) return;
-      if (returnReadyNow()) { returnCaseToLibraryView(inspect.origin === 'wall' ? 'wall' : 'shelf'); return; }
+      if (returnReadyNow()) { returnCaseToLibraryView(shelfModeAllowed() && inspect.origin !== 'wall' ? 'shelf' : 'wall'); return; }
       putAwayAll();
       return;
     }
-    switchLibraryView('shelf', { user: true });
+    switchLibraryView(shelfModeAllowed() ? 'shelf' : 'wall', { user: true });
   }
 
   function onDocPointerDown(e) {
@@ -27969,11 +29596,12 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       if (dom.loginLayer) { dom.loginLayer.hidden = true; dom.loginLayer.inert = true; }
       setAccountUI();
       dom.app.classList.remove('is-packing', 'is-peek-top', 'is-peek-dock', 'is-top-visible');
-      state.view = 'shelf';
-      dom.app.dataset.view = 'shelf';
-      dom.shelfScene.hidden = false;
-      dom.wallScene.hidden = true;
-      setAppScene('shelf');
+      const initialView = shelfModeAllowed() ? 'shelf' : 'wall';
+      state.view = initialView;
+      dom.app.dataset.view = initialView;
+      dom.shelfScene.hidden = initialView !== 'shelf';
+      dom.wallScene.hidden = initialView !== 'wall';
+      setAppScene(initialView);
 
       rebuildShelf(false);
       renderWall();
@@ -27984,6 +29612,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
       refreshLoginStatus();
       ensurePublicRecommendations();
       repairStaleDiscsOnBoot();
+      repairFallbackPalettesOnBoot();
     } catch (err) {
       showBootError(err);
     }
@@ -28743,7 +30372,8 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
           list.classList.add('is-multi');
           list.innerHTML = groups.map(function (disc) {
             var inner = byDisc[disc].map(function (t, i) {
-              return linerTrackHtml(t, linerTrackNo(t, i + 1));
+              /* Each disc restarts at 01, even for legacy cumulative `no`. */
+              return linerTrackHtml(t, i + 1);
             }).join('');
             return '<li class="liner-disc-group"><p class="liner-disc-title">Disc ' + escHtml(disc) + '</p><ol class="liner-disc-tracks">' + inner + '</ol></li>';
           }).join('');
@@ -29192,7 +30822,7 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   if (window.EchosSound) return;
 
-  var VERSION = '1.1.2';
+  var VERSION = '1.1.3';
   var settings = { volume: 0.62, hover: true };
 
   /* ---------- runtime state ---------- */
@@ -29201,7 +30831,6 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
   var noiseBuffer = null;
   var activeVoices = 0;
   var MAX_VOICES = 34;
-  var humStarted = false;
   var userGestured = false;
   var lastGestureAt = -1e9;
   var endedAt = -1e9;
@@ -29271,23 +30900,6 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     comp.connect(ctx.destination);
     noiseBuffer = makeNoiseBuffer(ctx);
     return ctx;
-  }
-
-  /* a whisper-quiet motor ambience under the player — the room tone of a hi-fi */
-  function startHum() {
-    if (!ctx || !master || humStarted) return;
-    humStarted = true;
-    try {
-      var g = ctx.createGain();
-      g.gain.value = 0.0042;
-      var lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass'; lp.frequency.value = 140; lp.Q.value = 0.4;
-      var o1 = ctx.createOscillator(); o1.type = 'sine'; o1.frequency.value = 58;
-      var o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = 116;
-      var g2 = ctx.createGain(); g2.gain.value = 0.32;
-      o1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(g); g.connect(master);
-      o1.start(); o2.start();
-    } catch (e) { /* ignore */ }
   }
 
   function connectOut(pan) {
@@ -29925,7 +31537,6 @@ window.ECHOS_SEED = {"source":"netease-cloud-music","generatedAt":"2026-12-16","
     autoMuteUntil = 0;
     var ac = ensureContext();
     if (!ac) return;
-    startHum();
     if (ac.state === 'suspended') {
       try {
         var p = ac.resume();

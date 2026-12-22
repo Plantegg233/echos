@@ -242,6 +242,54 @@ html.community-modal-open body { overflow: hidden; }
 .community-tab.is-active::before { color: var(--accent); opacity: 1; }
 .community-tab.is-active::after { transform: scaleX(1); }
 
+/* Admin-only dev data-source switch: sits to the right of the 01/02/03 tabs.
+   Hidden until /community/admin confirms the logged-in NetEase account. */
+.community-tabbar {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--line);
+}
+.community-tabbar .community-tabs {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border-bottom: 0;
+}
+.community-devmode-btn {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--glass, rgba(0, 0, 0, .03));
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  letter-spacing: .04em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color .25s, border-color .25s, background .25s;
+}
+.community-devmode-btn[hidden] { display: none !important; }
+.community-devmode-btn::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-faint);
+  flex: none;
+}
+.community-devmode-btn.is-online { color: var(--accent); border-color: var(--accent); }
+.community-devmode-btn.is-online::before { background: var(--accent); }
+.community-devmode-btn:hover { color: var(--ink); border-color: var(--line-strong); }
+
 /* ------------------------------------------------------ height-eased panes */
 
 .community-viewport {
@@ -899,7 +947,8 @@ html.community-modal-open body { overflow: hidden; }
 @media (max-width: 640px) {
   .community-head { padding: 22px 20px 14px; }
   .community-title { font-size: 30px; }
-  .community-tabs { padding: 0 20px; gap: 18px; }
+  .community-tabbar { padding: 0 20px; gap: 10px; }
+  .community-tabbar .community-tabs { gap: 18px; }
   .community-pane--stats { padding-left: 20px; padding-right: 20px; }
   .community-pane--log { padding-left: 20px; padding-right: 20px; }
   .community-pane--data { padding: 20px 20px 22px; }

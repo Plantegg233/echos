@@ -116,7 +116,7 @@ try {
     };
   })()`);
   check('data tab open with the real 清除信息缓存 button visible', panelState.dataSelected === 'true' && panelState.paneHidden === false && panelState.btnVisible === true && panelState.btnText === '清除信息缓存', JSON.stringify(panelState));
-  check('clear-info card keeps copy + history note', /同时清除搜索历史记录/.test(panelState.note || ''), panelState.note);
+  check('clear-info card keeps copy + history note', /同时清除信息缓存与搜索历史记录/.test(panelState.note || ''), panelState.note);
   check('before click: seeded search keys + old empty info cache present', panelState.before.searchPresetsHidden === '1' && /周杰伦/.test(panelState.before.searchHistory || '') && panelState.before.info === '{"version":1,"albums":{}}', JSON.stringify(panelState.before));
   await c.shot(OUT + 'community-search-clear-01-before-click.png');
 

@@ -25,7 +25,23 @@
      sandboxed viewer or a static host. Otherwise a recipient who opens the
      shared HTML over HTTP would be stuck with the local-service error. */
   const IS_STANDALONE = !!(document.querySelector && document.querySelector('meta[name="echos-standalone"]'));
+  /* A standalone build served over HTTP(S) is a published page: it must always
+     use the online services and never probe or fall back to the developer's
+     local Echos service. A standalone file opened straight from disk (file://)
+     keeps the local-first behaviour so it can still use the local service for
+     login and full audio when one is running. */
+  const PUBLISHED_STANDALONE = IS_STANDALONE && !IS_FILE;
   const REMOTE_CAPABLE = IS_FILE || IS_STANDALONE;
+  /* Development page (multi-file, served by the local Echos server) defaults
+     to the local service. Append ?mode=online to the dev URL (or use the
+     header's data-source switch) to view the online data instead; the
+     published standalone page ignores the parameter. */
+  const DEV_ONLINE = !REMOTE_CAPABLE && (function () {
+    try {
+      const params = new URLSearchParams(location.search);
+      return params.get('mode') === 'online' || params.get('online') === '1';
+    } catch (err) { return false; }
+  })();
   const LOCAL_API_BASE = 'http://127.0.0.1:4173';
   const API_BASE = REMOTE_CAPABLE ? LOCAL_API_BASE : '';
   /* Optional serverless login backend (Netlify Functions / equivalent). When it is
@@ -181,6 +197,7 @@
     searchSuggest: byId('searchSuggest'), searchStatus: byId('searchStatus'), searchStatusText: byId('searchStatusText'),
     searchResults: byId('searchResults'),
 
+    snowParticles: byId('snowParticles'),
     recStarBtn: byId('recStarBtn'), recNotice: byId('recNotice'), recParticles: byId('recParticles'),
     recEmptyLayer: byId('recEmptyLayer'), recEmptyHome: byId('recEmptyHome'), recEmptyAdmin: byId('recEmptyAdmin'),
     recRail: byId('recRail'), recRailTab: byId('recRailTab'), recRailPanel: byId('recRailPanel'),
@@ -496,6 +513,116 @@
     return { ok: true, count: done, failed: failedCount };
   }
 
+  /* Older bulk imports (playlists / a user's collected albums) were saved
+     without a sleeve palette, so their records carry a title-hashed fallback
+     (source === 'fallback') that has nothing to do with the cover art. Repair
+     those in the background: extract the real colours from the sleeve once,
+     persist them on the album record, and patch any fallback that a cached
+     info override may still be imposing. New imports extract directly, so
+     this only ever does work for libraries saved by earlier versions. */
+  let paletteRepairInFlight = null;
+  async function repairFallbackPalettes(options) {
+    options = options || {};
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+    if (!libraryLoaded) return { repaired: 0, failed: 0, total: 0, skipped: true };
+    if (paletteRepairInFlight) return paletteRepairInFlight;
+    const paletteApi = window.EchosPalette || PAL;
+    if (!paletteApi || typeof paletteApi.extractFromUrl !== 'function') {
+      return { repaired: 0, failed: 0, total: 0 };
+    }
+    paletteRepairInFlight = (async function () {
+      const currentInfo = readInfoCache();
+      infoCache = currentInfo;
+      const infoAlbums = Object.assign({}, currentInfo.albums || {});
+      const targets = [];
+      customAlbums.forEach(function (album) {
+        if (!album || album.id == null) return;
+        const info = infoAlbums[String(album.id)];
+        const infoPalette = info && info.palette && typeof info.palette === 'object' ? info.palette : null;
+        const basePalette = album.palette && typeof album.palette === 'object' ? album.palette : null;
+        const baseFallback = !basePalette || basePalette.source === 'fallback';
+        const infoFallback = !!(infoPalette && infoPalette.source === 'fallback');
+        if (!baseFallback && !infoFallback) return;
+        targets.push({ album: album, baseFallback: baseFallback, info: info || null, infoFallback: infoFallback });
+      });
+      const total = targets.length;
+      if (!total) return { repaired: 0, failed: 0, total: 0 };
+      let repaired = 0;
+      let failed = 0;
+      let done = 0;
+      let cursor = 0;
+      let infoDirty = false;
+      const notify = function (album) {
+        done += 1;
+        if (!onProgress) return;
+        try { onProgress({ done: done, total: total, current: album && album.name ? album.name : '' }); } catch (err) { /* ignore */ }
+      };
+      const runTarget = async function (target) {
+        const album = target.album;
+        let resolved = null;
+        if (target.baseFallback) {
+          try {
+            const url = infoCoverUrl(album);
+            if (url) {
+              const found = await paletteApi.extractFromUrl(url, 4200);
+              if (found && typeof found === 'object') {
+                const normalized = typeof paletteApi.normalizePalette === 'function'
+                  ? paletteApi.normalizePalette(found, album.name)
+                  : found;
+                if (normalized && normalized.source === 'cover') resolved = normalized;
+              }
+            }
+          } catch (err) { resolved = null; }
+          if (resolved) {
+            album.palette = resolved;
+            if (typeof album.focal !== 'string' || !album.focal) album.focal = resolved.focal || '50% 50%';
+            repaired += 1;
+          } else {
+            failed += 1;
+          }
+        } else {
+          /* The record itself already has a real sleeve palette; only the
+             info-cache override was a stale title fallback. */
+          resolved = makePalette(album.palette, album.name);
+          repaired += 1;
+        }
+        const info = target.info;
+        if (info && target.infoFallback) {
+          const id = String(album.id);
+          if (resolved) {
+            infoAlbums[id] = Object.assign({}, info, { palette: resolved });
+          } else {
+            delete infoAlbums[id];
+          }
+          infoDirty = true;
+        }
+        notify(album);
+      };
+      const worker = async function () {
+        while (cursor < targets.length) {
+          const target = targets[cursor];
+          cursor += 1;
+          await runTarget(target);
+        }
+      };
+      const workers = [];
+      for (let w = 0; w < Math.min(3, total); w++) workers.push(worker());
+      await Promise.all(workers);
+      if (infoDirty) {
+        try {
+          infoCache = { version: 1, albums: infoAlbums };
+          localStorage.setItem(INFO_KEY, JSON.stringify(infoCache));
+        } catch (err) { /* storage unavailable: the session still repairs visually */ }
+      }
+      if (repaired > 0) saveState();
+      if (repaired > 0 || infoDirty) {
+        try { buildCatalog(); } catch (err) { /* ignore */ }
+      }
+      return { repaired: repaired, failed: failed, total: total };
+    })();
+    try { return await paletteRepairInFlight; } finally { paletteRepairInFlight = null; }
+  }
+
   /* 「清除信息缓存」: drop the info cache (palettes fall back to the base
      records), the local search history AND the "presets hidden" marker. Other
      echos.* data (library state, NetEase auth/session, recommendations, …) is
@@ -565,6 +692,12 @@
     const releaseYear = Number(raw.releaseYear != null ? raw.releaseYear : raw.year) || null;
     const palette = makePalette(raw.palette, name);
     const rawTracks = Array.isArray(raw.tracks) ? raw.tracks : [];
+    /* Only renumber when the snapshot actually carries disc numbers. A legacy
+       no-disc snapshot must keep its flattened duplicate track numbers so
+       albumNeedsDiscRepair() still recognises it and refetches the real discs. */
+    const hasExplicitDisc = rawTracks.some(function (t) {
+      return t && (t.disc != null || t.cd != null);
+    });
     const tracks = rawTracks.map(function (t, i) {
       t = t || {};
       const discRaw = t.disc != null ? t.disc : t.cd;
@@ -585,6 +718,29 @@
         durationMs: Math.max(0, Number(t.durationMs != null ? t.durationMs : (t.duration != null ? t.duration : 0)) || 0)
       };
     }).sort(function (a, b) { return (a.disc - b.disc) || (a.no - b.no); });
+    /* Upstream `no` is cumulative across discs (Disc 2 may start at 6);
+       renumber each disc from 1 so saved snapshots and new fetches agree.
+       Exception: a legacy flattened multi-disc snapshot saved back by an older
+       build carries disc=1 on every track with duplicate `no`s — keeping those
+       duplicates is what lets albumNeedsDiscRepair() refetch the real discs. */
+    if (hasExplicitDisc) {
+      const seenPos = {};
+      let duplicatePos = false;
+      let multiDisc = false;
+      tracks.forEach(function (t) {
+        if (t.disc > 1) multiDisc = true;
+        const key = t.disc + ':' + t.no;
+        if (seenPos[key]) duplicatePos = true;
+        seenPos[key] = true;
+      });
+      if (multiDisc || !duplicatePos) {
+        const discSeq = {};
+        tracks.forEach(function (t) {
+          discSeq[t.disc] = (discSeq[t.disc] || 0) + 1;
+          t.no = discSeq[t.disc];
+        });
+      }
+    }
     const addedAt = Number(meta.addedAt != null ? meta.addedAt : raw.addedAt);
     return {
       id: id,
@@ -804,10 +960,17 @@
         durationMs: isFinite(durRaw) && durRaw > 0 ? Math.trunc(durRaw) : 0
       });
     });
-    return list
+    const sorted = list
       .map(function (t, i) { return { t: t, i: i }; })
       .sort(function (a, b) { return (a.t.disc - b.t.disc) || (a.t.no - b.t.no) || (a.i - b.i); })
       .map(function (x) { return x.t; });
+    /* Renumber per disc from 1 (upstream `no` is cumulative across discs). */
+    const discSeq = {};
+    sorted.forEach(function (t) {
+      discSeq[t.disc] = (discSeq[t.disc] || 0) + 1;
+      t.no = discSeq[t.disc];
+    });
+    return sorted;
   }
 
   let discRepairPromise = null;
@@ -1052,7 +1215,7 @@
     const sized = withParam(url, size + 'y' + size);
     // A single-file / remote-capable page can load the music.126.net CDN directly
     // (images are not subject to CORS), so covers do not depend on a local proxy.
-    if (REMOTE_CAPABLE) return sized;
+    if (REMOTE_CAPABLE || DEV_ONLINE) return sized;
     return API_BASE + '/api/netease/cover?url=' + encodeURIComponent(sized);
   }
 
@@ -1108,20 +1271,23 @@
   }
 
   /* --------------------------------------------------------------------------
-     single-file online mode
-     When the page is opened from file:// and the local Echos service does not
-     answer its health probe, the API surface below is fulfilled remotely:
-       - search / album metadata  -> NetEase API through public CORS relays
-       - playback                 -> GDStudio resolver, then Meting redirects
-       - covers                   -> music.126.net CDN directly (see proxiedCover)
-     The local service always stays the first choice for login and full audio.
+     online mode
+     - Published standalone (HTTP/HTTPS): always online; never probes local.
+     - Standalone opened from file://: probes the local Echos service first.
+       When it does not answer, the API surface below is fulfilled remotely:
+         - search / album metadata  -> NetEase API through public CORS relays
+         - playback                 -> GDStudio resolver, then Meting redirects
+         - covers                   -> music.126.net CDN directly (see proxiedCover)
+       The local service stays the first choice for login and full audio.
+     - Development page with ?mode=online: forces online without probing local.
      -------------------------------------------------------------------------- */
-  const NET = { mode: REMOTE_CAPABLE ? 'probing' : 'local', promise: null };
+  const NET = { mode: (PUBLISHED_STANDALONE || DEV_ONLINE) ? 'remote' : (REMOTE_CAPABLE ? 'probing' : 'local'), promise: null };
   const NET_ENTITY_MAP = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ensp: ' ', emsp: ' ', middot: '·', hellip: '…', mdash: '—', ndash: '–', copy: '©' };
 
   function probeLocalService() {
     return new Promise(function (resolve) {
       if (!REMOTE_CAPABLE) { resolve(true); return; }
+      if (PUBLISHED_STANDALONE || DEV_ONLINE) { resolve(false); return; }
       const ctrl = new AbortController();
       let done = false;
       let timer = 0;
@@ -1145,7 +1311,7 @@
   }
 
   function resolveNetworkMode() {
-    if (!REMOTE_CAPABLE) return Promise.resolve('local');
+    if (!REMOTE_CAPABLE && !DEV_ONLINE) return Promise.resolve('local');
     if (NET.mode !== 'probing') return Promise.resolve(NET.mode);
     if (!NET.promise) {
       NET.promise = probeLocalService().then(function (ok) {
@@ -1330,6 +1496,13 @@
     const ordered = ascending ? tracks : tracks.map(function (t, i) { return { t: t, i: i }; })
       .sort(function (x, y) { return x.t.disc - y.t.disc || x.t.no - y.t.no || x.i - y.i; })
       .map(function (x) { return x.t; });
+    /* Upstream `no` is cumulative across discs (Disc 2 may start at 6);
+       renumber each disc from 1 so every multi-disc album exposes per-disc ordinals. */
+    const discSeq = {};
+    ordered.forEach(function (t) {
+      discSeq[t.disc] = (discSeq[t.disc] || 0) + 1;
+      t.no = discSeq[t.disc];
+    });
     const declared = Number(al.size);
     return {
       id: albumId,
@@ -1941,7 +2114,7 @@
 
   function recommendApi(path, opts) {
     opts = opts || {};
-    if (!REMOTE_CAPABLE) return requestJson(API_BASE + '/api' + path, opts);
+    if (!REMOTE_CAPABLE && !DEV_ONLINE) return requestJson(API_BASE + '/api' + path, opts);
     return resolveNetworkMode().then(function (mode) {
       if (mode === 'remote') return onlineApiJson(path, opts);
       return requestJson(LOCAL_API_BASE + '/api' + path, opts);
@@ -1951,7 +2124,7 @@
   function apiGet(path, opts) {
     opts = opts || {};
     if (/^https?:/i.test(path)) return requestJson(path, opts);
-    if (!REMOTE_CAPABLE) return requestJson(API_BASE + path, opts);
+    if (!REMOTE_CAPABLE && !DEV_ONLINE) return requestJson(API_BASE + path, opts);
     return resolveNetworkMode().then(function (mode) {
       if (opts.signal && opts.signal.aborted) {
         const e = new Error('Request cancelled');
@@ -2029,7 +2202,7 @@
     if (err.cancelled) return '';
     if (err.remote) return err.message || '在线模式暂时不可用，请稍后再试。';
     if (err.timeout) return '请求超时了。网易云音乐或本地服务反应有点慢，请稍后再试。';
-    if (err.network) return REMOTE_CAPABLE
+    if (err.network) return (REMOTE_CAPABLE || DEV_ONLINE)
       ? '在线模式：网络或公共代理暂时不可用，请稍后重试。'
       : '无法连接本地服务。请确认已运行 node server.mjs，然后再试一次。';
     if (err.status === 429) return '请求太频繁了，请稍等片刻再试。';
@@ -2146,9 +2319,12 @@
   /* expose the shared surface (app.js is loaded in the same global scope and
      simply references these identifiers; window.Echos is a small debug hook) */
   window.Echos = {
-    version: '1.1.2',
+    version: '1.1.3',
     keys: { STORAGE_KEY: STORAGE_KEY, LEGACY_KEY: LEGACY_KEY, INFO_KEY: INFO_KEY, SEARCH_HISTORY_KEY: SEARCH_HISTORY_KEY, SEARCH_PRESETS_HIDDEN_KEY: SEARCH_PRESETS_HIDDEN_KEY, API_BASE: API_BASE, LOCAL_API_BASE: LOCAL_API_BASE },
     get networkMode() { return NET.mode; },
+    get devOnline() { return DEV_ONLINE; },
+    get devModeAvailable() { return !REMOTE_CAPABLE; },
+    get publishedStandalone() { return PUBLISHED_STANDALONE; },
     resolveNetworkMode: resolveNetworkMode,
     state: state, get catalog() { return catalog; }, get player() { return player; },
     get inspect() { return inspect; }, get packing() { return packing; },
@@ -2166,6 +2342,7 @@
     albumNeedsDiscRepair: albumNeedsDiscRepair,
     albumNeedsDescriptionRefresh: albumNeedsDescriptionRefresh,
     repairStaleDiscs: repairStaleDiscs,
+    repairFallbackPalettes: repairFallbackPalettes,
     saveState: saveState,
     fmtTime: fmtTime, shortError: shortError
   };
@@ -2176,11 +2353,19 @@
     refresh: refreshInfo,
     clear: clearInfo,
     resetSite: resetSite,
+    logout: function () { return apiGet('/api/netease/logout', { timeout: 8000 }); },
     key: INFO_KEY
   };
   /* extras.js's liner reader resolves albums through window.getAlbum; keep
      recommendation snapshots and library records reachable from there. */
   window.getAlbum = getAlbum;
+
+  /* The dev-only data-source switch lives in the Echo Community modal and is
+     rendered ONLY after the server has verified the logged-in NetEase account
+     as the admin (community.js checks /community/admin). The URL parameter
+     stays the source of truth; the button just toggles ?mode=online and
+     reloads. `devModeAvailable` is false on the published standalone page,
+     where there is no local service to switch back to. */
 
   /* core.js is a classic script: its top-level declarations share the global
      lexical scope with app.js, which is loaded after it. */

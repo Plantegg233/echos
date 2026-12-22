@@ -544,6 +544,15 @@ export function normalizeAlbumDetail(payload, requestedId) {
       .sort((a, b) => a.t.disc - b.t.disc || a.t.no - b.t.no || a.i - b.i)
       .map((x) => x.t);
 
+  // NetEase's `song.no` is cumulative across discs (Disc 2 may start at 6);
+  // renumber each disc from 1 so every multi-disc album exposes per-disc ordinals.
+  const discSeq = new Map();
+  for (const track of ordered) {
+    const next = (discSeq.get(track.disc) || 0) + 1;
+    discSeq.set(track.disc, next);
+    track.no = next;
+  }
+
   const declared = Number(al.size);
   const trackCount = ordered.length || (Number.isFinite(declared) && declared > 0 ? Math.trunc(declared) : 0);
   const description = cleanDescription(al.description || al.briefDesc || '');

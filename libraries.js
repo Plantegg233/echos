@@ -15,7 +15,9 @@
   var CODE_PREFIX = 'ECHOSLIB1.';
   var MAX_LIBRARIES = 24;
   var MAX_ALBUMS = 500;
-  var MAX_IMPORT_ALBUMS = 300;
+  /* A shared library can hold as many albums as a local one; the v2 binary
+     codec keeps a full 500-album list short enough to paste. */
+  var MAX_IMPORT_ALBUMS = MAX_ALBUMS;
   var DEFAULT_LIBRARY_NAME = '我的唱片架';
   var DEFAULT_LIBRARY_ID = 'lib_default';
   var XOR_KEY = 'echos-libraries-v1:local-first';
@@ -45,6 +47,7 @@
     open: false, mode: 'edit', libId: '', form: { name: '', author: '', intro: '', tags: '' },
     creatingName: '', albumQuery: '', dirty: false, error: '', notice: '',
     confirmDelete: false, importText: '', importBusy: false, importStatus: '',
+    neteaseSource: 'playlist', neteaseInput: '', neteaseBusy: false, neteaseStatus: '', neteasePct: -1,
     share: { open: false, code: '', busy: false, copied: false, error: '' },
     searchSeq: 0, searchAc: null, searchTimer: 0, searchResults: [], searchState: 'idle', searchError: '',
     lastFocus: null, viewSig: '', drag: null, renderQueued: false
@@ -80,7 +83,10 @@
 
   function cleanAuthor(value) {
     var s = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
-    return s.slice(0, 30);
+    /* 60 (was 30) so a shared NetEase playlist can list every contributor
+       (creator + sharedUsers, e.g. "A / B / C"). Purely additive: older
+       libraries and share codes keep their shorter authors. */
+    return s.slice(0, 60);
   }
 
   function cleanText(value, max) {
@@ -816,36 +822,175 @@
     return new Uint8Array(buf);
   }
 
-  function sharePayload(lib, albums) {
-    var payload = {
-      v: 1,
+  /* Library metadata shared by the legacy JSON (P/D) and compact binary (B/Z)
+     payloads. */
+  function shareMeta(lib) {
+    return {
       n: cleanName(lib && lib.name),
       a: cleanAuthor(lib && lib.author),
       i: cleanIntro(lib && lib.intro),
-      t: parseTags(lib && lib.tags),
-      b: []
+      t: parseTags(lib && lib.tags)
     };
+  }
+
+  /* Canonical album list for sharing: numeric NetEase ids only (a numeric local
+     id is used when neteaseId is absent), in library order. Names and artists
+     are kept for the legacy JSON payload only: the binary payload drops them
+     because import hydrates them from the album detail API and falls back to
+     the NetEase id for any entry that cannot be fetched. */
+  function shareAlbums(albums) {
+    var out = [];
     (Array.isArray(albums) ? albums : []).forEach(function (a) {
-      if (!a || payload.b.length >= MAX_ALBUMS) return;
+      if (!a || out.length >= MAX_ALBUMS) return;
       var raw = a.neteaseId != null && a.neteaseId !== '' ? a.neteaseId : a.id;
       var nid = cleanId(raw);
       if (!nid || !/^\d+$/.test(nid)) return;
-      var entry = { i: nid, n: cleanText(a.name, 80), r: cleanText(a.artist, 60) };
       var aid = cleanId(a.id);
-      if (aid && aid !== nid) entry.d = aid;
+      if (aid === nid) aid = ''; // v1 omitted d when it matched the NetEase id
       var y = Number(a.releaseYear || a.year || 0);
-      if (y > 0) entry.y = Math.round(y);
+      out.push({
+        neteaseId: nid, id: aid,
+        name: cleanText(a.name, 80), artist: cleanText(a.artist, 60),
+        year: y > 0 ? Math.round(y) : 0
+      });
+    });
+    return out;
+  }
+
+  /* Legacy v1 JSON payload shape (still decoded by P/D and exposed for tests). */
+  function sharePayload(lib, albums) {
+    var meta = shareMeta(lib);
+    var payload = { v: 1, n: meta.n, a: meta.a, i: meta.i, t: meta.t, b: [] };
+    shareAlbums(albums).forEach(function (a) {
+      var entry = { i: a.neteaseId, n: a.name, r: a.artist };
+      if (a.id && a.id !== a.neteaseId) entry.d = a.id;
+      if (a.year > 0) entry.y = a.year;
       payload.b.push(entry);
     });
     return payload;
   }
 
+  /* ---- Compact binary payload (mode B plain, Z deflated) --------------------
+     Layout, all integers unsigned LEB128 varints and all strings UTF-8 with a
+     varint byte length:
+       byte   version = 2
+       str    library name, author, intro
+       varint tag count, then one str per tag
+       varint album count, then per album:
+         byte flags: bits 0-1 local-id mode (0 none, 1 = 'ne' + NetEase id,
+                     2 = explicit str follows), bit 2 = NetEase id stored as a
+                     str (leading zero / too large for a JS number), bit 3 = year
+         varint NetEase id, or str when bit 2 is set
+         str    local id when mode 2
+         year   (bit 3) one byte = year - 1900 for 1900..2154, else 0xFF + varint
+     Per-album names/artists are intentionally absent (see shareAlbums); the
+     local id is only stored when it is not already implied by the NetEase id. */
+  var SHARE_BIN_VERSION = 2;
+
+  function binPushVarint(out, value) {
+    var n = Math.floor(Number(value) || 0);
+    while (n >= 0x80) { out.push((n % 128) | 0x80); n = Math.floor(n / 128); }
+    out.push(n);
+  }
+
+  function binPushString(out, value) {
+    var bytes = utf8Encode(value == null ? '' : String(value));
+    binPushVarint(out, bytes.length);
+    for (var i = 0; i < bytes.length; i++) out.push(bytes[i]);
+  }
+
+  function binPushYear(out, year) {
+    if (year >= 1900 && year <= 2154) out.push(year - 1900);
+    else { out.push(0xff); binPushVarint(out, year); }
+  }
+
+  function binPushAlbum(out, a) {
+    var nid = a.neteaseId;
+    var big = nid.charAt(0) === '0' || Number(nid) > 9007199254740991;
+    var idMode = 0;
+    if (a.id) idMode = a.id === 'ne' + nid ? 1 : (a.id !== nid ? 2 : 0);
+    out.push(idMode | (big ? 4 : 0) | (a.year > 0 ? 8 : 0));
+    if (big) binPushString(out, nid); else binPushVarint(out, Number(nid));
+    if (idMode === 2) binPushString(out, a.id);
+    if (a.year > 0) binPushYear(out, a.year);
+  }
+
+  function encodeShareBinary(lib, albums) {
+    var meta = shareMeta(lib);
+    var list = shareAlbums(albums);
+    var out = [SHARE_BIN_VERSION];
+    binPushString(out, meta.n);
+    binPushString(out, meta.a);
+    binPushString(out, meta.i);
+    binPushVarint(out, meta.t.length);
+    meta.t.forEach(function (tag) { binPushString(out, tag); });
+    binPushVarint(out, list.length);
+    list.forEach(function (a) { binPushAlbum(out, a); });
+    return new Uint8Array(out);
+  }
+
+  function binReadByte(r) {
+    if (r.offset >= r.bytes.length) throw new Error('truncated');
+    return r.bytes[r.offset++];
+  }
+
+  function binReadVarint(r) {
+    var value = 0, mul = 1, count = 0, b;
+    do {
+      b = binReadByte(r);
+      value += (b & 0x7f) * mul;
+      mul *= 128;
+      if (++count > 8) throw new Error('malformed');
+    } while (b & 0x80);
+    return value;
+  }
+
+  function binReadString(r) {
+    var len = binReadVarint(r);
+    if (len > r.bytes.length - r.offset) throw new Error('truncated');
+    var str = utf8Decode(r.bytes.subarray(r.offset, r.offset + len));
+    r.offset += len;
+    return str;
+  }
+
+  function binReadYear(r) {
+    var b = binReadByte(r);
+    return b === 0xff ? binReadVarint(r) : b + 1900;
+  }
+
+  /* Rebuild the v1 JSON payload shape so decodeShare can run it through the
+     same decodeShareObject validation/cleaning as legacy codes. */
+  function decodeShareBinary(bytes) {
+    var r = { bytes: bytes, offset: 0 };
+    if (binReadByte(r) !== SHARE_BIN_VERSION) throw new Error('分享码版本不受支持，请确认分享码来自新版 Echos。');
+    var obj = {
+      v: 1, n: binReadString(r), a: binReadString(r), i: binReadString(r), t: [], b: []
+    };
+    var tagCount = binReadVarint(r);
+    if (tagCount > 64) throw new Error('malformed');
+    for (var t = 0; t < tagCount; t++) obj.t.push(binReadString(r));
+    var count = binReadVarint(r);
+    if (count > MAX_ALBUMS) count = MAX_ALBUMS; // never decode more than a library can hold
+    for (var k = 0; k < count; k++) {
+      var flags = binReadByte(r);
+      if (flags & ~0x0f) throw new Error('malformed');
+      var idMode = flags & 3;
+      if (idMode === 3) throw new Error('malformed');
+      var nid = (flags & 4) ? binReadString(r) : String(binReadVarint(r));
+      var entry = { i: nid };
+      if (idMode === 1) entry.d = 'ne' + nid;
+      else if (idMode === 2) entry.d = binReadString(r);
+      if (flags & 8) entry.y = binReadYear(r);
+      obj.b.push(entry);
+    }
+    return obj;
+  }
+
   async function encodeShare(lib, albums) {
-    var payload = sharePayload(lib, albums);
-    var raw = utf8Encode(JSON.stringify(payload));
+    var raw = encodeShareBinary(lib, albums);
     var packed = await deflateBytes(raw);
-    var mode = 'P', data = raw;
-    if (packed && packed.length + 8 < raw.length) { mode = 'D'; data = packed; }
+    var mode = 'B', data = raw;
+    if (packed && packed.length + 8 < raw.length) { mode = 'Z'; data = packed; }
     var ob = xorBytes(data);
     return CODE_PREFIX + mode + b64FromBytes(ob) + '.' + checksum(ob);
   }
@@ -883,21 +1028,30 @@
     if (dot <= 1) throw new Error('分享码不完整，请重新复制整段分享码。');
     var body = rest.slice(0, dot), sum = rest.slice(dot + 1).toLowerCase();
     var mode = body.charAt(0);
-    if (mode !== 'P' && mode !== 'D') throw new Error('分享码版本不受支持，请确认分享码来自新版 Echos。');
+    /* P/D = legacy JSON payload (plain / deflated), B/Z = compact binary
+       payload (plain / deflated). Unknown modes are rejected up front. */
+    if (mode !== 'P' && mode !== 'D' && mode !== 'B' && mode !== 'Z') throw new Error('分享码版本不受支持，请确认分享码来自新版 Echos。');
     var ob;
     try { ob = bytesFromB64(body.slice(1)); } catch (err) { throw new Error('分享码格式有误，无法解码，请确认复制完整。'); }
     if (!ob.length) throw new Error('分享码内容为空。');
     if (checksum(ob) !== sum) throw new Error('分享码校验失败，可能没有复制完整。');
     var data = xorBytes(ob);
     var rawBytes = data;
-    if (mode === 'D') {
+    if (mode === 'D' || mode === 'Z') {
       try { rawBytes = await inflateBytes(data); } catch (err) {
         if (err && /不支持解压/.test(err.message)) throw err;
         throw new Error('分享码解压失败，请重新复制完整分享码。');
       }
     }
     var obj;
-    try { obj = JSON.parse(utf8Decode(rawBytes)); } catch (err) { throw new Error('分享码内容无法识别，可能来自不兼容的版本。'); }
+    if (mode === 'B' || mode === 'Z') {
+      try { obj = decodeShareBinary(rawBytes); } catch (err) {
+        if (err && /版本不受支持/.test(err.message)) throw err;
+        throw new Error('分享码内容无法识别，可能来自不兼容的版本。');
+      }
+    } else {
+      try { obj = JSON.parse(utf8Decode(rawBytes)); } catch (err) { throw new Error('分享码内容无法识别，可能来自不兼容的版本。'); }
+    }
     return decodeShareObject(obj);
   }
 
@@ -1038,6 +1192,107 @@
     };
   }
 
+  /* --------------------------------------------------------------------------
+     NetEase playlist / collection → library (pure helpers)
+     -------------------------------------------------------------------------- */
+
+  /* Accept a full music.163.com link or a bare numeric ID. kind is 'playlist'
+     or 'user'. Returns the digits as a string, or '' when nothing plausible
+     was found. Links may carry the id in the hash route (#/playlist?id=…) or
+     in the query string (/playlist?id=…, y.music.163.com/m/playlist?id=…). */
+  function parseNeteaseId(raw, kind) {
+    var text = String(raw == null ? '' : raw).trim();
+    if (!text) return '';
+    if (/^\d{1,15}$/.test(text)) return text;
+    var url = text;
+    if (!/^https?:\/\//i.test(url)) {
+      if (!/^(?:[a-z0-9-]+\.)*music\.163\.com(?:[/?#]|$)/i.test(url)) return '';
+      url = 'https://' + url;
+    }
+    var hostMatch = /^https?:\/\/([^/?#]+)/i.exec(url);
+    var host = hostMatch ? hostMatch[1].toLowerCase() : '';
+    if (!/(^|\.)music\.163\.com$/.test(host)) return '';
+    var hashAt = url.indexOf('#');
+    var scopes = hashAt >= 0 ? [url.slice(hashAt + 1), url.slice(0, hashAt)] : [url];
+    var pathOk = kind === 'user' ? /\/user(?:\/home)?(?:[/?#]|$)/i : /\/playlist(?:[/?#]|$)/i;
+    var idRe = /[?&]id=(\d{1,15})(?:&|#|$)/;
+    for (var i = 0; i < scopes.length; i++) {
+      var scope = scopes[i];
+      if (!pathOk.test(scope)) continue;
+      var m = idRe.exec(scope);
+      if (m) return m[1];
+    }
+    return '';
+  }
+
+  function neteaseDelay(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  function neteaseErrorMessage(err, source) {
+    if (!err) return '生成失败，请稍后再试。';
+    var msg = String(err.message || '');
+    if (err.status === 400) return msg || '链接或 ID 格式不正确，请检查后再试。';
+    if (err.status === 401) return msg || '读取网易云收藏需要登录，请先在 Echos 中扫码登录网易云音乐后再试。';
+    if (err.status === 403) return msg || '只能读取当前登录账号自己的网易云收藏。';
+    if (err.status === 404) return msg || (source === 'user' ? '没有找到当前网易云账号的收藏，请确认登录状态后再试。' : '没有找到这个网易云歌单，请检查链接或 ID。');
+    if (err.status === 429) return msg || '网易云音乐请求太频繁了，请稍等片刻再试。';
+    if (err.cancelled) return '已取消。';
+    if (err.timeout || /abort|timeout|timed out|超时/i.test(msg)) return '请求超时，请检查网络后重试。';
+    if (err.network) return '网络错误：无法连接到本地 Echos 服务，请确认服务正在运行后重试。';
+    return '生成失败：' + (msg ? msg + '。' : '网易云音乐暂时不可用，请稍后重试。');
+  }
+
+  /* One batch call: /api/netease/albums?ids=a,b,c → { albums: {id: normalizedDetail}, failed: [] } */
+  async function fetchNeteaseAlbumBatch(ids) {
+    var api = win.apiGet;
+    if (typeof api !== 'function') throw new Error('无法获取专辑详情。');
+    var data = await api('/api/netease/albums?ids=' + encodeURIComponent(ids.join(',')), { timeout: 45000 });
+    return data && data.albums ? data.albums : {};
+  }
+
+  /* Hydrate missing albums in batches of 12 (server caps at 12 ids per call).
+     A failed batch is retried once; 4xx answers are not retried. onProgress is
+     called after every batch with { done, total }. */
+  async function fetchNeteaseAlbumDetails(ids, onProgress) {
+    var list = Array.isArray(ids) ? ids.slice() : [];
+    var albums = {}, failed = [], done = 0;
+    var BATCH = 12;
+    for (var i = 0; i < list.length; i += BATCH) {
+      var chunk = list.slice(i, i + BATCH);
+      var got = null, lastErr = null;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          got = await fetchNeteaseAlbumBatch(chunk);
+          lastErr = null;
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (err && (err.status === 400 || err.status === 401 || err.status === 403)) break;
+          if (attempt === 0) await neteaseDelay(600);
+        }
+      }
+      if (!got) {
+        /* 4xx answers are actionable (bad ids, logged out, forbidden) — surface them
+           instead of silently skipping every album in the batch. */
+        if (lastErr && (lastErr.status === 400 || lastErr.status === 401 || lastErr.status === 403)) throw lastErr;
+        for (var c = 0; c < chunk.length; c++) failed.push({ id: chunk[c], error: 'batch_failed' });
+      } else {
+        for (var k = 0; k < chunk.length; k++) {
+          var id = String(chunk[k]);
+          var detail = got[id];
+          if (detail && Array.isArray(detail.tracks) && detail.tracks.length) albums[id] = detail;
+          else failed.push({ id: id, error: 'not_found' });
+        }
+      }
+      done += chunk.length;
+      if (typeof onProgress === 'function') {
+        try { onProgress({ done: done, total: list.length }); } catch (err2) { /* ignore */ }
+      }
+    }
+    return { albums: albums, failed: failed };
+  }
+
   async function shareCodeForLibrary(libId) {
     ensureLoaded();
     var lib = findLib(libId == null ? store.activeId : libId);
@@ -1065,6 +1320,7 @@
     importIco: svg('<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>'),
     folder: svg('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>'),
     share: svg('<path d="M12 15V3M8 7l4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>'),
+    netease: svg('<path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/>'),
     check: svg('<path d="m4.5 12.5 5 5 10-11"/>')
   };
 
@@ -1306,7 +1562,7 @@
     }
     var addTile = managerEl ? managerEl.querySelector('[data-lib-add-tile]') : null;
     if (addTile) {
-      var adding = mgr.mode === 'chooser' || mgr.mode === 'create' || mgr.mode === 'import';
+      var adding = mgr.mode === 'chooser' || mgr.mode === 'create' || mgr.mode === 'import' || mgr.mode === 'netease';
       addTile.classList.toggle('is-active', adding);
       addTile.setAttribute('aria-pressed', adding ? 'true' : 'false');
     }
@@ -1338,7 +1594,7 @@
             '<button type="button" class="lib-mini-btn" data-lib-mgr-action="album-down" data-key="' + escHtml(row.key) + '" aria-label="下移《' + escHtml(name) + '》" title="下移一位（分享码顺序）"' + (i === rows.length - 1 ? ' disabled' : '') + '>' + ICON.down + '</button>' +
             /* Long-press drag handle: right beside the remove (X) button, as asked
                for; the up/down arrows stay as the keyboard / accessibility fallback. */
-            '<button type="button" class="lib-mini-btn lib-album-grip" data-lib-drag-handle aria-label="按住拖动《' + escHtml(name) + '》调整顺序" title="按住拖动排序">' + ICON.grip + '</button>' +
+            '<button type="button" class="lib-mini-btn lib-album-grip" data-lib-drag-handle aria-label="拖动《' + escHtml(name) + '》调整顺序" title="拖动排序">' + ICON.grip + '</button>' +
             '<button type="button" class="lib-mini-btn lib-mini-btn--remove" data-lib-mgr-action="album-remove" data-key="' + escHtml(row.key) + '" aria-label="把《' + escHtml(name) + '》移出这张唱片库" title="移出唱片库">' + ICON.close + '</button>' +
           '</span>' +
         '</li>';
@@ -1373,7 +1629,7 @@
           '<div class="lib-field-row">' +
             '<label class="lib-field">' +
               '<span class="lib-field-label">作者 <em>可选</em></span>' +
-              '<input type="text" class="lib-input" data-lib-author-input maxlength="30" autocomplete="off" placeholder="谁整理的这张唱片库" value="' + escHtml(mgr.form.author) + '">' +
+              '<input type="text" class="lib-input" data-lib-author-input maxlength="60" autocomplete="off" placeholder="谁整理的这张唱片库" value="' + escHtml(mgr.form.author) + '">' +
             '</label>' +
             '<label class="lib-field">' +
               '<span class="lib-field-label">标签 <em>可选 · 用逗号分隔</em></span>' +
@@ -1389,7 +1645,7 @@
         '<section class="lib-albums" aria-label="收录唱片">' +
           '<header class="lib-albums-head">' +
             '<h4 class="lib-albums-title">收录唱片 <span class="lib-albums-count" data-lib-albums-count>' + rows.length + '</span></h4>' +
-            '<p class="lib-albums-hint">按住每行右侧、叉号左边的三横杠把手可拖动排序（顺序也会写进分享码）；箭头可以上下微调，叉号把唱片移出这张库，也可以从下面搜索添加。</p>' +
+            '<p class="lib-albums-hint">拖动每行右侧、叉号左边的三横杠把手可排序（鼠标直接拖动，触屏或触控笔长按约 0.3 秒再拖；顺序也会写进分享码）；箭头可以上下微调，叉号把唱片移出这张库，也可以从下面搜索添加。</p>' +
           '</header>' +
           '<div class="lib-album-search">' +
             '<input type="search" class="lib-input lib-album-query" data-lib-album-query placeholder="搜索唱片名或音乐人，添加到这张库…" value="' + escHtml(mgr.albumQuery) + '" autocomplete="off" aria-label="搜索要添加到这张唱片库的唱片">' +
@@ -1414,7 +1670,7 @@
           '<div class="lib-edit-heading">' +
             '<p class="lib-kicker">ADD A LIBRARY</p>' +
             '<h3 class="lib-edit-title">添加唱片库</h3>' +
-            '<p class="lib-section-desc">新建一张自己的唱片库，或者用朋友分享的分享码导入一张。创建或导入后会立刻切换到新库，并出现在唱片架底部的切换条里。</p>' +
+            '<p class="lib-section-desc">新建一张自己的唱片库，用朋友分享的分享码导入一张，或者根据网易云歌单、网易云收藏直接生成一张。</p>' +
           '</div>' +
         '</header>' +
         '<div class="lib-chooser">' +
@@ -1425,7 +1681,12 @@
           '</button>' +
           '<button type="button" class="lib-choice" data-lib-mgr-action="choose-import">' +
             '<span class="lib-choice-ico" aria-hidden="true">' + ICON.importIco + '</span>' +
-            '<span class="lib-choice-text"><span class="lib-choice-title">导入分享码</span><span class="lib-choice-desc">粘贴以 ECHOSLIB1. 开头的分享码，本机没有的唱片会自动尝试重新获取。</span></span>' +
+            '<span class="lib-choice-text"><span class="lib-choice-title">导入分享码</span><span class="lib-choice-desc">粘贴以 ECHOSLIB1. 开头的分享码。</span></span>' +
+            '<span class="lib-choice-arrow" aria-hidden="true">' + ICON.arrow + '</span>' +
+          '</button>' +
+          '<button type="button" class="lib-choice" data-lib-mgr-action="choose-netease">' +
+            '<span class="lib-choice-ico" aria-hidden="true">' + ICON.netease + '</span>' +
+            '<span class="lib-choice-text"><span class="lib-choice-title">根据网易云歌单或收藏生成唱片库</span><span class="lib-choice-desc">粘贴网易云歌单链接，按歌单顺序收集专辑；或一键读取当前登录的网易云账号收藏的专辑，自动生成唱片库。</span></span>' +
             '<span class="lib-choice-arrow" aria-hidden="true">' + ICON.arrow + '</span>' +
           '</button>' +
         '</div>' +
@@ -1449,7 +1710,7 @@
         '<form class="lib-form" data-lib-form novalidate>' +
           '<label class="lib-field">' +
             '<span class="lib-field-label">名称 <em>必填</em></span>' +
-            '<input type="text" class="lib-input" data-lib-create-name maxlength="40" autocomplete="off" placeholder="例如：深夜的车窗" value="' + escHtml(mgr.creatingName) + '">' +
+            '<input type="text" class="lib-input" data-lib-create-name maxlength="40" autocomplete="off" placeholder="例如：有品有品" value="' + escHtml(mgr.creatingName) + '">' +
           '</label>' +
           formErrorHtml() +
         '</form>' +
@@ -1471,7 +1732,7 @@
           '<div class="lib-edit-heading">' +
             '<p class="lib-kicker">IMPORT SHARE CODE</p>' +
             '<h3 class="lib-edit-title">导入分享码</h3>' +
-            '<p class="lib-section-desc">把朋友发来的分享码整段粘贴到下面。本机已有的唱片会直接对应上，本机没有的会自动尝试重新获取；实在取不到的那些会在完成后列出来并跳过。</p>' +
+            '<p class="lib-section-desc">把朋友发来的分享码整段粘贴到下面，本机已有的唱片会直接对应上。</p>' +
           '</div>' +
         '</header>' +
         '<form class="lib-form" data-lib-form novalidate>' +
@@ -1488,6 +1749,57 @@
         '<div class="lib-foot-right">' +
           '<button type="button" class="lib-btn lib-btn--ghost" data-lib-mgr-action="cancel-mode"' + (busy ? ' disabled' : '') + '>取消</button>' +
           '<button type="button" class="lib-btn lib-btn--primary" data-lib-mgr-action="import-confirm"' + (busy ? ' disabled' : '') + '>' + (busy ? '导入中…' : '导入唱片库') + '</button>' +
+        '</div>' +
+      '</footer>';
+  }
+
+  function neteaseMainHtml() {
+    var busy = mgr.neteaseBusy;
+    var source = mgr.neteaseSource === 'user' ? 'user' : 'playlist';
+    var isUser = source === 'user';
+    var title = isUser ? '从网易云收藏生成唱片库' : '从网易云歌单生成唱片库';
+    var kicker = isUser ? 'FROM NETEASE COLLECTION' : 'FROM NETEASE PLAYLIST';
+    var desc = isUser
+      ? '一键读取当前登录的网易云账号收藏的专辑，生成一张唱片库。开始前请先在 Echos 中扫码登录网易云音乐。'
+      : '粘贴网易云歌单链接或数字 ID，Echos 会按歌曲顺序收集歌单里出现的专辑（重复的只留第一次出现的那张）。';
+    var label = '网易云歌单';
+    var placeholder = 'https://music.163.com/#/playlist?id=… 或歌单 ID';
+    var hint = isUser
+      ? '网易云没有公开接口可以读取其他用户收藏的专辑，因此这里只能读取当前 Echos 已登录的网易云账号自己的收藏；登录后点击下方“生成唱片库”即可，无需填写链接。'
+      : '支持 music.163.com/#/playlist?id=…、music.163.com/playlist?id=…、y.music.163.com/m/playlist?id=… 和纯数字 ID。';
+    var status = busy ? (mgr.neteaseStatus || (isUser ? '正在读取网易云收藏…' : '正在解析歌单…')) : mgr.neteaseStatus;
+    var pct = Math.max(0, Math.min(100, Number(mgr.neteasePct) || 0));
+    var fieldHtml = isUser ? '' :
+      '<label class="lib-field">' +
+        '<span class="lib-field-label">' + label + ' <em>链接或数字 ID</em></span>' +
+        '<input type="text" class="lib-input" data-lib-netease-input maxlength="300" autocomplete="off" spellcheck="false" placeholder="' + placeholder + '" value="' + escHtml(mgr.neteaseInput) + '"' + (busy ? ' disabled' : '') + '>' +
+      '</label>';
+    return '' +
+      '<div class="lib-main-scroll">' +
+        '<header class="lib-edit-head">' +
+          '<div class="lib-edit-heading">' +
+            '<p class="lib-kicker">' + kicker + '</p>' +
+            '<h3 class="lib-edit-title">' + title + '</h3>' +
+            '<p class="lib-section-desc">' + desc + '</p>' +
+          '</div>' +
+        '</header>' +
+        '<div class="lib-ne-sources" role="tablist" aria-label="网易云来源">' +
+          '<button type="button" class="lib-ne-source' + (isUser ? '' : ' is-active') + '" role="tab" aria-selected="' + (isUser ? 'false' : 'true') + '" data-lib-mgr-action="netease-source" data-source="playlist"' + (busy ? ' disabled' : '') + '>网易云歌单</button>' +
+          '<button type="button" class="lib-ne-source' + (isUser ? ' is-active' : '') + '" role="tab" aria-selected="' + (isUser ? 'true' : 'false') + '" data-lib-mgr-action="netease-source" data-source="user"' + (busy ? ' disabled' : '') + '>网易云收藏</button>' +
+        '</div>' +
+        '<form class="lib-form" data-lib-form novalidate>' +
+          fieldHtml +
+          '<p class="lib-ne-hint">' + hint + '</p>' +
+          '<p class="lib-import-status" data-lib-netease-status role="status">' + escHtml(status) + '</p>' +
+          '<div class="lib-ne-progress" data-lib-netease-progress' + (busy ? '' : ' hidden') + '><span class="lib-ne-progress-bar" data-lib-netease-bar style="width:' + pct + '%"></span></div>' +
+          formErrorHtml() +
+        '</form>' +
+      '</div>' +
+      '<footer class="lib-main-foot">' +
+        '<div class="lib-foot-left"></div>' +
+        '<div class="lib-foot-right">' +
+          '<button type="button" class="lib-btn lib-btn--ghost" data-lib-mgr-action="cancel-mode"' + (busy ? ' disabled' : '') + '>取消</button>' +
+          '<button type="button" class="lib-btn lib-btn--primary" data-lib-mgr-action="netease-confirm"' + (busy ? ' disabled' : '') + '>' + (busy ? '正在生成…' : '生成唱片库') + '</button>' +
         '</div>' +
       '</footer>';
   }
@@ -1515,12 +1827,13 @@
     if (mgr.drag || grabPending) { mgr.renderQueued = true; return; }
     var lib = mgr.mode === 'edit' ? findLib(mgr.libId) : null;
     if (mgr.mode === 'edit' && !lib) mgr.mode = 'chooser';
-    var sig = mgr.mode + '|' + (mgr.mode === 'edit' ? (mgr.libId || '') : '');
+    var sig = mgr.mode + '|' + (mgr.mode === 'edit' ? (mgr.libId || '') : '') + (mgr.mode === 'netease' ? '|' + mgr.neteaseSource : '');
     var keepScroll = !!mgr.viewSig && mgr.viewSig === sig;
     var scroll = keepScroll ? captureManagerScroll() : null;
     var html;
     if (mgr.mode === 'create') html = createMainHtml();
     else if (mgr.mode === 'import') html = importMainHtml();
+    else if (mgr.mode === 'netease') html = neteaseMainHtml();
     else if (mgr.mode === 'chooser') html = chooserMainHtml();
     else html = editMainHtml(lib);
     mainEl.innerHTML = html;
@@ -1683,7 +1996,10 @@
     mgr.error = '';
     mgr.notice = '';
     mgr.confirmDelete = false;
-    if (mode === 'chooser') { mgr.creatingName = ''; mgr.importText = ''; mgr.importBusy = false; mgr.importStatus = ''; }
+    if (mode === 'chooser') {
+      mgr.creatingName = ''; mgr.importText = ''; mgr.importBusy = false; mgr.importStatus = '';
+      mgr.neteaseSource = 'playlist'; mgr.neteaseInput = ''; mgr.neteaseBusy = false; mgr.neteaseStatus = ''; mgr.neteasePct = -1;
+    }
     renderManager();
     return true;
   }
@@ -1701,6 +2017,12 @@
   function beginImport() {
     if (!switchManagerMode('import')) return;
     var input = mainEl && mainEl.querySelector('[data-lib-import-input]');
+    if (input) { try { input.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+  }
+
+  function beginNetease() {
+    if (!switchManagerMode('netease')) return;
+    var input = mainEl && mainEl.querySelector('[data-lib-netease-input]');
     if (input) { try { input.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
   }
 
@@ -1786,6 +2108,279 @@
       renderManager();
     }
     try { if (typeof win.showToast === 'function') win.showToast('已导入《' + lib.name + '》· ' + result.imported + ' 张', { icon: 'check' }); } catch (err) { /* ignore */ }
+  }
+
+  function setNeteaseStatus(text) {
+    mgr.neteaseStatus = String(text || '');
+    if (managerEl) {
+      var el = managerEl.querySelector('[data-lib-netease-status]');
+      if (el) el.textContent = mgr.neteaseStatus;
+    }
+  }
+
+  function setNeteasePct(pct) {
+    mgr.neteasePct = Math.max(0, Math.min(100, Number(pct) || 0));
+    if (managerEl) {
+      var bar = managerEl.querySelector('[data-lib-netease-bar]');
+      if (bar) bar.style.width = mgr.neteasePct + '%';
+    }
+  }
+
+  /* 「根据网易云歌单或收藏生成唱片库」 — one flow, two sources:
+       playlist: /api/netease/playlist?id=…   (server collects albums in song order)
+       user    : /api/netease/user-albums?uid=… (only the logged-in account's own collection)
+     Albums already on the shelf (seed / custom) reuse their local record; the
+     rest are hydrated in batches of 12 through /api/netease/albums so a 100+
+     album library does not go through the 1.5 s rate-limited single-album route. */
+  async function generateFromNetease() {
+    if (mgr.mode !== 'netease' || mgr.neteaseBusy) return;
+    var source = mgr.neteaseSource === 'user' ? 'user' : 'playlist';
+    var isUser = source === 'user';
+    var raw = String(mgr.neteaseInput || '').trim();
+    var inputSelector = isUser ? '' : '[data-lib-netease-input]';
+    /* 收藏 (user) reads the currently logged-in NetEase account — NetEase has
+       no public API for another user's favorite albums, so there is no input
+       to validate. The playlist source still accepts a link or numeric ID. */
+    var neteaseId = '';
+    if (!isUser) {
+      if (!raw) {
+        showManagerError('请先粘贴网易云歌单链接，或直接填歌单 ID。', inputSelector);
+        return;
+      }
+      neteaseId = parseNeteaseId(raw, source);
+      if (!neteaseId) {
+        showManagerError('没有识别出歌单 ID：请粘贴网易云歌单链接（如 https://music.163.com/#/playlist?id=…）或纯数字 ID。', inputSelector);
+        return;
+      }
+    }
+    if (store.libraries.length >= MAX_LIBRARIES) {
+      showManagerError('最多只能保存 ' + MAX_LIBRARIES + ' 张唱片库，请先删除一张再生成。', inputSelector);
+      return;
+    }
+    clearManagerError();
+    mgr.neteaseBusy = true;
+    mgr.neteaseStatus = isUser ? '正在读取网易云收藏…' : '正在解析歌单…';
+    mgr.neteasePct = -1;
+    renderManager();
+    var failure = null;
+    var autoName = '', autoAuthor = '', autoTags = [], autoIntro = '';
+    var keys = [], pending = [], truncated = false, collectedTotal = 0, extraTruncated = false;
+    var hydrated = {};
+    try {
+      var albums;
+      if (isUser) {
+        /* Older local servers require ?uid=<self>; newer ones read the session
+           directly. Read the logged-in profile first so both work: pass our own
+           uid when we have it, and fall back to the session-only call. */
+        var selfId = '';
+        try {
+          var loginStatus = await win.apiGet('/api/netease/login/status', { timeout: 8000 });
+          if (loginStatus && loginStatus.loggedIn && loginStatus.profile && loginStatus.profile.userId != null) {
+            selfId = String(loginStatus.profile.userId).trim();
+          }
+        } catch (statusErr) { /* fall through to the session-only request */ }
+        var userData;
+        try {
+          userData = await win.apiGet('/api/netease/user-albums' + (selfId ? '?uid=' + encodeURIComponent(selfId) : ''), { timeout: 30000 });
+        } catch (userErr) {
+          if (!selfId) throw userErr;
+          userData = await win.apiGet('/api/netease/user-albums', { timeout: 30000 });
+        }
+        var user = (userData && userData.user) || {};
+        var uname = cleanName(user.nickname) || '当前网易云账号';
+        albums = Array.isArray(userData && userData.albums) ? userData.albums.slice() : [];
+        if (!albums.length) throw new Error('这个网易云账号还没有收藏任何专辑。');
+        collectedTotal = albums.length;
+        extraTruncated = !!(userData && userData.truncated === true);
+        truncated = extraTruncated || collectedTotal > MAX_ALBUMS;
+        if (albums.length > MAX_ALBUMS) albums = albums.slice(0, MAX_ALBUMS);
+        autoName = cleanName(uname + ' 收藏的专辑');
+        autoAuthor = '';
+        autoTags = [];
+        autoIntro = cleanIntro('根据 ' + uname + ' 收藏的专辑自动生成的唱片库');
+      } else {
+        var playlistData = await win.apiGet('/api/netease/playlist?id=' + encodeURIComponent(neteaseId), { timeout: 45000 });
+        var pl = (playlistData && playlistData.playlist) || {};
+        albums = Array.isArray(playlistData && playlistData.albums) ? playlistData.albums.slice() : [];
+        if (!albums.length) throw new Error('这个歌单里没有可以生成唱片库的专辑。');
+        collectedTotal = albums.length;
+        truncated = collectedTotal > MAX_ALBUMS;
+        if (albums.length > MAX_ALBUMS) albums = albums.slice(0, MAX_ALBUMS);
+        var creator = pl.creator || {};
+        autoName = cleanName(pl.name) || '网易云歌单';
+        autoAuthor = cleanAuthor((playlistData && playlistData.author) || creator.nickname || '');
+        autoTags = parseTags(Array.isArray(pl.tags) ? pl.tags : []);
+        autoIntro = cleanIntro(pl.description || '');
+      }
+      /* Map every collected album to the key its library entry should use:
+         a seed / custom album that is already on the shelf keeps its own id,
+         everything else gets a stable "ne<neteaseId>" id and is hydrated below. */
+      var seenKeys = {};
+      var i;
+      for (i = 0; i < albums.length; i++) {
+        var entry = {
+          neteaseId: String((albums[i] && albums[i].id) || ''),
+          name: (albums[i] && albums[i].name) || '',
+          artist: (albums[i] && albums[i].artist) || '',
+          cover: (albums[i] && albums[i].cover) || ''
+        };
+        if (!entry.neteaseId) continue;
+        var found = findCatalogForEntry(entry);
+        var seed = null;
+        if (!found) {
+          seed = seedByNeteaseId(entry.neteaseId);
+          if (seed && seed.id) {
+            /* The user explicitly wants this album back: lift a former seed removal. */
+            try { if (typeof removedSeeds !== 'undefined' && removedSeeds && typeof removedSeeds.delete === 'function') removedSeeds.delete(seed.id); } catch (err) { /* ignore */ }
+          }
+        }
+        var key = found && found.id ? found.id : (seed && seed.id ? seed.id : ('ne' + entry.neteaseId));
+        if (seenKeys[key]) continue;
+        seenKeys[key] = 1;
+        keys.push(key);
+        if (!found && !seed) pending.push({ entry: entry, key: key });
+      }
+      if (!keys.length) throw new Error('没有找到可以生成唱片库的专辑。');
+      var pendingIds = pending.map(function (p) { return p.entry.neteaseId; });
+      if (pendingIds.length) {
+        setNeteaseStatus('已收集 ' + keys.length + ' 张专辑，正在载入专辑 0 / ' + pendingIds.length);
+        var detailResult = await fetchNeteaseAlbumDetails(pendingIds, function (info) {
+          if (!mgr.neteaseBusy) return;
+          mgr.neteasePct = Math.round(info.done / info.total * 100);
+          setNeteaseStatus('已收集 ' + keys.length + ' 张专辑，正在载入专辑 ' + info.done + ' / ' + info.total);
+          setNeteasePct(mgr.neteasePct);
+        });
+        hydrated = detailResult.albums || {};
+      }
+      /* Palette truth lives in the sleeve, not in the album title: extract it
+         here for every newly imported case so bulk imports never land with the
+         title-hashed fallback palette. */
+      var palettes = {};
+      var paletteApi = win.EchosPalette;
+      if (paletteApi && typeof paletteApi.extractFromUrl === 'function' && typeof win.proxiedCover === 'function') {
+        var paletteTargets = pending.filter(function (p) {
+          var d = hydrated[String(p.entry.neteaseId)];
+          return !!(d && (d.cover || p.entry.cover));
+        });
+        if (paletteTargets.length) {
+          var paletteDone = 0;
+          setNeteaseStatus('已收集 ' + keys.length + ' 张专辑，正在提取封面配色 0 / ' + paletteTargets.length);
+          await runPool(paletteTargets, 3, async function (item) {
+            var d = hydrated[String(item.entry.neteaseId)] || {};
+            var cover = d.cover || item.entry.cover || '';
+            try {
+              var extracted = await paletteApi.extractFromUrl(win.proxiedCover(cover, 600), 3000);
+              if (extracted) {
+                var normalizedPalette = typeof paletteApi.normalizePalette === 'function'
+                  ? paletteApi.normalizePalette(extracted, item.entry.name || d.name)
+                  : extracted;
+                if (normalizedPalette && normalizedPalette.source === 'cover') {
+                  palettes[String(item.entry.neteaseId)] = normalizedPalette;
+                }
+              }
+            } catch (err) { /* the fallback-palette repair retries this on next boot */ }
+            paletteDone++;
+            if (mgr.neteaseBusy) {
+              mgr.neteasePct = Math.round(paletteDone / paletteTargets.length * 100);
+              setNeteaseStatus('已收集 ' + keys.length + ' 张专辑，正在提取封面配色 ' + paletteDone + ' / ' + paletteTargets.length);
+              setNeteasePct(mgr.neteasePct);
+            }
+          });
+        }
+      }
+      var normalize = win.normalizeAlbum;
+      if (typeof normalize !== 'function') throw new Error('唱片数据不可用，请刷新页面后再试。');
+      var nextCode = win.nextCatalogCode;
+      var failedKeys = {}, failures = [];
+      for (i = 0; i < pending.length; i++) {
+        var item = pending[i];
+        var detail = hydrated[item.entry.neteaseId];
+        if (!detail || !Array.isArray(detail.tracks) || !detail.tracks.length) {
+          failedKeys[item.key] = 1;
+          failures.push({ name: item.entry.name || item.entry.neteaseId, neteaseId: item.entry.neteaseId });
+          continue;
+        }
+        /* Album-list entries carry the freshest name/artist; the bulk detail fills
+           tracks, release date, company, description, etc. */
+        var merged = Object.assign({}, { name: item.entry.name || '', artist: item.entry.artist || '' }, detail);
+        if (!merged.cover) merged.cover = item.entry.cover || '';
+        if (palettes[String(item.entry.neteaseId)]) merged.palette = palettes[String(item.entry.neteaseId)];
+        if (!merged.name) merged.name = item.entry.name || 'Untitled';
+        var album = null;
+        try {
+          album = normalize(merged, {
+            isSeed: false,
+            id: item.key,
+            neteaseId: String(item.entry.neteaseId),
+            catalog: typeof nextCode === 'function' ? (nextCode() || '') : '',
+            addedAt: now()
+          });
+        } catch (err) { album = null; }
+        if (!album || !Array.isArray(album.tracks) || !album.tracks.length) {
+          failedKeys[item.key] = 1;
+          failures.push({ name: item.entry.name || item.entry.neteaseId, neteaseId: item.entry.neteaseId });
+          continue;
+        }
+        try {
+          if (typeof customAlbums !== 'undefined' && Array.isArray(customAlbums) && !customAlbums.some(function (a) { return a && a.id === album.id; })) {
+            customAlbums.push(album);
+          }
+        } catch (err) { /* ignore */ }
+      }
+      var albumIds = keys.filter(function (k) { return !failedKeys[k]; });
+      if (!albumIds.length) {
+        var missingNames = failures.slice(0, 3).map(function (f) { return f.name || f.neteaseId; }).join('、');
+        throw new Error('没有生成任何唱片' + (missingNames ? '：《' + missingNames + '》' + (failures.length > 3 ? ' 等 ' + failures.length + ' 张' : '') + '暂时无法获取，请稍后再试。' : '。'));
+      }
+      if (store.libraries.length >= MAX_LIBRARIES) throw new Error('最多只能保存 ' + MAX_LIBRARIES + ' 张唱片库，请先删除一张再生成。');
+      var stamp = nextCreatedAt();
+      var lib = sanitizeLibrary({
+        name: uniqueName(autoName || '网易云歌单'),
+        author: autoAuthor,
+        intro: autoIntro,
+        tags: autoTags,
+        albumIds: albumIds,
+        createdAt: stamp,
+        updatedAt: stamp
+      }, stamp);
+      while (findLib(lib.id)) lib.id = uid();
+      lib.createdAt = stamp;
+      lib.updatedAt = stamp;
+      store.libraries.unshift(lib);
+      store.activeId = lib.id;
+      writeStore();
+      render();
+      notify();
+      var failCount = failures.length;
+      var failNames = failures.slice(0, 3).map(function (f) { return f.name || f.neteaseId; }).join('、');
+      var note = '已根据' + (isUser ? '网易云收藏' : '网易云歌单') + '生成《' + lib.name + '》：' + albumIds.length + ' 张专辑' +
+        (truncated ? '（共收集到 ' + collectedTotal + (extraTruncated ? '+' : '') + ' 张专辑，受上限 ' + MAX_ALBUMS + ' 张限制只取前 ' + MAX_ALBUMS + ' 张）' : '') +
+        (failCount ? '；' + failCount + ' 张暂时无法获取并已跳过（' + failNames + (failCount > 3 ? ' 等' : '') + '）' : '') + '。';
+      mgr.neteaseBusy = false;
+      mgr.neteasePct = -1;
+      mgr.neteaseStatus = '';
+      if (mgr.open) {
+        mgr.mode = 'edit';
+        mgr.libId = lib.id;
+        mgr.neteaseInput = '';
+        syncFormFromLib();
+        mgr.notice = note;
+        renderManager();
+      }
+      try { if (typeof win.showToast === 'function') win.showToast('已生成《' + lib.name + '》· ' + albumIds.length + ' 张', { icon: 'check' }); } catch (err) { /* ignore */ }
+      return;
+    } catch (err) {
+      failure = neteaseErrorMessage(err, source);
+    }
+    mgr.neteaseBusy = false;
+    mgr.neteasePct = -1;
+    mgr.neteaseStatus = '';
+    if (mgr.open && mgr.mode === 'netease') {
+      renderManager();
+      showManagerError(failure, inputSelector);
+    } else {
+      try { if (typeof win.showToast === 'function') win.showToast(failure, { icon: 'info' }); } catch (err) { /* ignore */ }
+    }
   }
 
   function requestDelete() {
@@ -2078,11 +2673,12 @@
   /* --------------------------------------------- manager: drag-to-reorder */
   /*
    * Every row has a grip handle right beside the remove (X) button (m09894-4:
-   * "在「删除此唱片」按钮的左侧"). Holding it for ~300 ms lifts
-   * the row into drag mode; pointer movement then swaps it with its neighbours
-   * in real time (pointer events cover mouse, touch and pen). The new order is
-   * saved on release; Esc / pointercancel restores the managed order. The
-   * up/down arrow buttons stay as the keyboard-accessible fallback.
+   * "在「删除此唱片」按钮的左侧"). A mouse drag starts on pointerdown; touch and
+   * pen hold for ~300 ms to lift the row into drag mode, so a swipe over the
+   * list does not grab a row by accident. Pointer movement then swaps the row
+   * with its neighbours in real time. The new order is saved on release;
+   * Esc / pointercancel restores the managed order. The up/down arrow buttons
+   * stay as the keyboard-accessible fallback.
    */
   var DRAG_HOLD_MS = 300;
   var DRAG_EDGE_ZONE = 56;
@@ -2297,7 +2893,11 @@
       startX: e.clientX, startY: e.clientY, lastY: e.clientY, timer: 0
     };
     try { capture.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    grabPending.timer = win.setTimeout(beginAlbumDrag, DRAG_HOLD_MS);
+    /* Mouse drags start right away; touch/pen keep the hold so scrolling the
+       list does not lift a row. A mouse press that never moves still ends as a
+       harmless no-op drag on release. */
+    if (grabPending.pointerType === 'mouse') beginAlbumDrag();
+    else grabPending.timer = win.setTimeout(beginAlbumDrag, DRAG_HOLD_MS);
     if (e.cancelable) e.preventDefault(); // no text selection / compatibility mouse events
   }
 
@@ -2429,6 +3029,9 @@
     mgr.notice = '';
     mgr.importBusy = false;
     mgr.importStatus = '';
+    mgr.neteaseBusy = false;
+    mgr.neteaseStatus = '';
+    mgr.neteasePct = -1;
     mgr.share = { open: false, code: '', busy: false, copied: false, error: '' };
     mgr.albumQuery = '';
     resetAlbumSearch();
@@ -2649,6 +3252,7 @@
         var target = e.target;
         if (target && target.matches) {
           if (target.matches('[data-lib-create-name]')) { e.preventDefault(); createFromForm(); return; }
+          if (target.matches('[data-lib-netease-input]')) { e.preventDefault(); generateFromNetease(); return; }
           if (target.matches('[data-lib-import-input]')) {
             if (e.ctrlKey || e.metaKey) { e.preventDefault(); importFromForm(); }
             return;
@@ -2756,10 +3360,24 @@
       case 'share': requestShare(); break;
       case 'choose-create': beginCreate(); break;
       case 'choose-import': beginImport(); break;
+      case 'choose-netease': beginNetease(); break;
+      case 'netease-source': {
+        if (mgr.neteaseBusy) return;
+        var nextSource = target.getAttribute('data-source') === 'user' ? 'user' : 'playlist';
+        if (nextSource !== mgr.neteaseSource) {
+          mgr.neteaseSource = nextSource;
+          clearManagerError();
+          renderManager();
+          var srcInput = mainEl && mainEl.querySelector('[data-lib-netease-input]');
+          if (srcInput) { try { srcInput.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+        }
+        break;
+      }
+      case 'netease-confirm': generateFromNetease(); break;
       case 'create-confirm': createFromForm(); break;
       case 'import-confirm': importFromForm(); break;
       case 'cancel-mode':
-        if (mgr.importBusy) return;
+        if (mgr.importBusy || mgr.neteaseBusy) return;
         if (mgr.mode === 'edit' || mgr.mode === 'chooser') { switchManagerMode('edit'); }
         else { switchManagerMode('chooser'); }
         break;
@@ -2804,6 +3422,9 @@
       clearManagerError();
     } else if (target.matches('[data-lib-import-input]')) {
       mgr.importText = target.value;
+      clearManagerError();
+    } else if (target.matches('[data-lib-netease-input]')) {
+      mgr.neteaseInput = target.value;
       clearManagerError();
     } else if (target.matches('[data-lib-album-query]')) {
       mgr.albumQuery = target.value;
@@ -3046,8 +3667,15 @@
       sanitizeLibrary: sanitizeLibrary,
       parseTags: parseTags,
       cleanName: cleanName,
+      cleanAuthor: cleanAuthor,
+      parseNeteaseId: parseNeteaseId,
+      neteaseErrorMessage: neteaseErrorMessage,
+      fetchNeteaseAlbumDetails: fetchNeteaseAlbumDetails,
+      fetchNeteaseAlbumBatch: fetchNeteaseAlbumBatch,
       checksum: checksum,
       sharePayload: sharePayload,
+      encodeShareBinary: encodeShareBinary,
+      decodeShareBinary: decodeShareBinary,
       decodeShareObject: decodeShareObject,
       resolveAlbums: resolveAlbums,
       latestAlbum: latestAlbum,

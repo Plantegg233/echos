@@ -355,7 +355,7 @@ test('share code round-trip and tamper/corruption handling', async () => {
 
   const codeStr = await libs.shareCodeForLibrary(lib.id);
   assert.ok(codeStr.startsWith('ECHOSLIB1.'), 'prefix: ' + codeStr.slice(0, 12));
-  assert.ok(/^ECHOSLIB1\.[PD][A-Za-z0-9_-]+\.[0-9a-z]+$/.test(codeStr), 'shape: ' + codeStr.slice(0, 24) + '…');
+  assert.ok(/^ECHOSLIB1\.[PDBZ][A-Za-z0-9_-]+\.[0-9a-z]+$/.test(codeStr), 'shape: ' + codeStr.slice(0, 24) + '…');
 
   const decoded = await libs.decodeShare(codeStr);
   assert.strictEqual(decoded.name, '夜行歌单');
